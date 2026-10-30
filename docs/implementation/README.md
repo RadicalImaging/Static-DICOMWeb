@@ -15,3 +15,4 @@ the change in the implementation document.
 | --- | --- | --- |
 | [Series index rebuild](series-index-rebuild.md) | `SQR-I` | [Updates of derived data](../specs/derived-data-updates.md) |
 | [Lambda DICOMweb proxy](lambda-proxy.md) | `PRX-IMP` | [Lambda DICOMweb proxy](../specs/lambda-proxy.md) |
+| [Command line tools](command-line-tools.md) | `CLI-I` | [Results of the command line tools](../specs/command-line-tools.md) |
