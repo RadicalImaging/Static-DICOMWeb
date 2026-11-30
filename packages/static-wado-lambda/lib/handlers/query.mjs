@@ -88,47 +88,29 @@ async function seriesList(studyUID, context) {
 
 /**
  * Series query (PRX-USR-6). `studies/<s>/series` with no filter is the series list of the
- * study. An exact SeriesInstanceUID (in the path or the query string), with no filter other
- * than the StudyInstanceUID, gets the upstream series record and stores it as
+ * study. `studies/<s>/series/<x>`, or `studies/<s>/series?SeriesInstanceUID=<x>`, with no other
+ * filter, gets the upstream series record and stores it as
  * `studies/<s>/series/<x>/series-singleton.json.gz`, the form that `create-dicomweb` writes.
- * With no StudyInstanceUID in the request, the record gives the study; a record with no study
- * passes through. Other series queries pass through.
- * With an allowlist, a request that names no study gets 403 with no upstream search (D10).
+ * Only the forms that the edge maps are stored (PRX-IMP-2, PRX-IMP-26); other series queries
+ * pass through. `handle` has checked the study of the path against the allowlist (D10).
  */
 export async function seriesQuery(route, request, context) {
   const query = edgeQuery(route.query);
+  const { studyUID } = route;
   const seriesUID = route.seriesUID || exactUID(findKey(query, ...SERIES_KEYS));
-  if (!seriesUID && route.studyUID && onlyFilter(query, [])) {
-    return seriesList(route.studyUID, context);
+  if (studyUID && !seriesUID && onlyFilter(query, [])) {
+    return seriesList(studyUID, context);
   }
-  const requestStudyUID = route.studyUID || exactUID(findKey(query, ...STUDY_KEYS));
-  if (
-    !seriesUID ||
-    !onlyFilter(query, [...SERIES_KEYS, ...STUDY_KEYS]) ||
-    (!requestStudyUID && findKey(query, ...STUDY_KEYS))
-  ) {
+  if (!studyUID || !seriesUID || !onlyFilter(query, SERIES_KEYS)) {
     return passThrough(route, request, context);
   }
-  // D10: no upstream search for a refused study; with no study in the request, an allowlist refuses.
-  if (
-    requestStudyUID ? !(await context.upstream.isAllowed(requestStudyUID)) : context.upstream.allow
-  ) {
-    return errorResponse({ status: 403 });
-  }
   const series = withUID(
-    await context.upstream.search(
-      requestStudyUID ? `studies/${requestStudyUID}/series` : 'series',
-      { SeriesInstanceUID: seriesUID }
-    ),
+    await context.upstream.search(`studies/${studyUID}/series`, { SeriesInstanceUID: seriesUID }),
     Tags.SeriesInstanceUID,
     seriesUID
   );
   if (!series.length) {
     return errorResponse({ status: 404 });
-  }
-  const studyUID = requestStudyUID || Tags.getValue(series[0], Tags.StudyInstanceUID);
-  if (!studyUID) {
-    return Response.json(series, { headers: { 'Cache-Control': SHORT_CACHE } });
   }
   return storeJson(context.store, [
     [`studies/${studyUID}/series/${seriesUID}/series-singleton.json.gz`, series],

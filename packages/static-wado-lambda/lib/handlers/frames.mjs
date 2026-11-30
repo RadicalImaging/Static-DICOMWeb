@@ -14,7 +14,7 @@ import uids from '@radicalimaging/static-wado-util/uids.mjs';
 import { Tags } from '@radicalimaging/static-wado-util/dictionary/Tags.mjs';
 import { errorResponse } from '../handle.mjs';
 import { decodedBody, storedJson } from '../stores/decodedBody.mjs';
-import { instanceMetadata } from './metadata.mjs';
+import { storeInstanceMetadata } from './metadata.mjs';
 import { instanceDir } from './instance.mjs';
 import { boundaryOf, firstPart, storeParts, storedResponse } from './parts.mjs';
 
@@ -137,15 +137,58 @@ async function fetchFrame(route, frame, accept, context) {
   return firstPart(await context.upstream.retrieveFrames(studyUID, seriesUID, sopUID, frame));
 }
 
-/** The stored instance metadata, from the metadata handler on a miss; undefined when unknown. */
-export async function loadInstanceMetadata(route, context) {
+/**
+ * The stored instance metadata, from the metadata handler on a miss. On a miss, also the
+ * upstream instance before the rewrite. Both undefined for an unknown instance.
+ */
+async function loadMetadata(route, context) {
   const stored = await context.store.get(`${instanceDir(route)}/metadata`);
   if (stored) {
-    return (await storedJson(stored))[0];
+    return { metadata: (await storedJson(stored))[0] };
   }
-  const response = await instanceMetadata(route, undefined, context);
-  return response.ok ? (await storedJson(response))[0] : undefined;
+  const { response, upstream } = await storeInstanceMetadata(route, context);
+  return response.ok ? { metadata: (await storedJson(response))[0], upstream } : {};
 }
+
+/** The stored instance metadata, from the metadata handler on a miss; undefined when unknown. */
+export async function loadInstanceMetadata(route, context) {
+  return (await loadMetadata(route, context)).metadata;
+}
+
+const NATIVE_SYNTAXES = ['1.2.840.10008.1.2', EXPLICIT_LITTLE_ENDIAN];
+
+/**
+ * The image description of an upstream frame, for the encode. The stored metadata holds the
+ * header of the stored frames (D6), so for a native colour frame of a native upstream instance,
+ * PhotometricInterpretation and PlanarConfiguration come from the upstream metadata. Only a
+ * stored-metadata hit fetches it, so a frame miss stays within PRX-USR-7.
+ */
+async function sourceImageInfo(route, { metadata, upstream }, incoming, context) {
+  const info = imageInfoFromDict(metadata);
+  if (info.samplesPerPixel === 1 || !NATIVE_SYNTAXES.includes(incoming)) {
+    return info;
+  }
+  const original =
+    upstream ??
+    (await context.upstream.retrieveMetadata(route.studyUID, route.seriesUID, route.sopUID))[0];
+  const originalSyntax =
+    original &&
+    (Tags.getValue(original, Tags.AvailableTransferSyntaxUID) ?? original['00020010']?.Value?.[0]);
+  if (!NATIVE_SYNTAXES.includes(originalSyntax)) {
+    return info;
+  }
+  const { photometric, planarConfiguration } = imageInfoFromDict(original);
+  return { ...info, photometric, planarConfiguration };
+}
+
+/**
+ * True for lossy frame data (Q20): a lossy syntax, `.111` (its source is JPEG baseline), or
+ * LossyImageCompression (0028,2110) "01".
+ */
+const isLossyData = (syntax, metadata) =>
+  Boolean(uids[syntax]?.lossy) ||
+  syntax === JPEG_XL_JPEG_RECOMPRESSION ||
+  metadata?.['00282110']?.Value?.[0] === '01';
 
 /**
  * One frame in its stored form: from the store, or on a miss fetched, put through the rule
@@ -165,7 +208,8 @@ async function storedFrame(route, frame, context) {
     }
     return { stored: hit, part };
   }
-  const metadata = await loadInstanceMetadata(route, context);
+  const loaded = await loadMetadata(route, context);
+  const { metadata } = loaded;
   if (!metadata) {
     return undefined;
   }
@@ -184,17 +228,23 @@ async function storedFrame(route, frame, context) {
   const incoming =
     fetched.transferSyntaxUid ?? partSyntax(fetched, context.config.upstreamSyntaxes) ?? assumed;
   let part = { body: fetched.body, contentType: fetched.contentType, transferSyntaxUid: incoming };
-  const { target, reason } = video
-    ? {}
-    : selectTargetSyntax(metadata, {
-        incomingTransferSyntax: incoming,
-        rules: context.config.rules,
-      });
+  // With no syntax in the metadata, its header was not rewritten (D6): an encode would interleave
+  // planar data that the header still calls planar.
+  const keepPlanar =
+    !Tags.getValue(metadata, Tags.AvailableTransferSyntaxUID) &&
+    imageInfoFromDict(metadata).planarConfiguration === 1;
+  const { target, reason } =
+    video || keepPlanar
+      ? {}
+      : selectTargetSyntax(metadata, {
+          incomingTransferSyntax: incoming,
+          rules: context.config.rules,
+        });
   if (target) {
     try {
       const body = await context.compute.encode({
         frame: fetched.body,
-        imageInfo: imageInfoFromDict(metadata),
+        imageInfo: await sourceImageInfo(route, loaded, incoming, context),
         sourceUid: incoming,
         targetUid: target,
       });
@@ -264,7 +314,11 @@ export async function frames(route, request, context) {
   const sent = context.config.upstreamSyntaxes ?? UPSTREAM_SYNTAXES;
   const variantSyntax = variantSyntaxes.find(uid => sent[uid]);
   // Q20: no lossy variant of lossless data.
-  if (!variantSyntax || (uids[variantSyntax].lossy && !uids[part.transferSyntaxUid]?.lossy)) {
+  if (
+    !variantSyntax ||
+    (uids[variantSyntax].lossy &&
+      !isLossyData(part.transferSyntaxUid, await loadInstanceMetadata(route, context)))
+  ) {
     return errorResponse({ status: 406 });
   }
   const { contentType } = uids[variantSyntax];

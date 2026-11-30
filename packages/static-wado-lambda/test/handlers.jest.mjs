@@ -8,6 +8,7 @@ import { createVerboseLog } from '@radicalimaging/static-wado-util';
 import { fileToKey } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import { createContext } from '../lib/context.mjs';
 import { handle } from '../lib/handle.mjs';
+import { mapRequest } from '../lib/edge/mapRequest.mjs';
 import { directoryStore } from '../lib/stores/directory.mjs';
 import { createLocalServer } from '../lib/localServer.mjs';
 import { listen } from './listen.mjs';
@@ -150,21 +151,38 @@ describe('metadata and query handlers', () => {
     expect(await store.exists('studies/9.8.7')).toBe(false);
   });
 
-  // User behaviour: PRX-USR-6, an exact-UID series query, with and without the study
-  it('stores an exact-UID series query, with and without the study in the request', async () => {
+  // API contract: PRX-IMP-2, PRX-IMP-26, only the series query forms that the edge maps are stored
+  it('stores an exact-UID series query only in the forms that the edge maps', async () => {
     const record = series => [
       { '0020000D': { vr: 'UI', Value: [studyUID] }, '0020000E': { vr: 'UI', Value: [series] } },
     ];
     responses[`/studies/${studyUID}/series?SeriesInstanceUID=1.2.3.5`] = record('1.2.3.5');
     responses['/series?SeriesInstanceUID=1.2.3.6'] = record('1.2.3.6');
-    for (const [request, series] of [
-      [`studies/${studyUID}/series/1.2.3.5`, '1.2.3.5'],
-      ['series?SeriesInstanceUID=1.2.3.6', '1.2.3.6'],
+    responses[
+      `/studies/${studyUID}/series?SeriesInstanceUID=1.2.3.7&StudyInstanceUID=${studyUID}`
+    ] = record('1.2.3.7');
+    for (const [request, series, stored] of [
+      [`studies/${studyUID}/series/1.2.3.5`, '1.2.3.5', true],
+      ['series?SeriesInstanceUID=1.2.3.6', '1.2.3.6', false],
+      [
+        `studies/${studyUID}/series?SeriesInstanceUID=1.2.3.7&StudyInstanceUID=${studyUID}`,
+        '1.2.3.7',
+        false,
+      ],
     ]) {
+      const url = new URL(`${proxyUrl}/${request}`);
+      const querystring = Object.fromEntries(
+        [...url.searchParams].map(([k, v]) => [k, { value: v }])
+      );
+      const mapped = mapRequest(
+        { uri: url.pathname, querystring, headers: {} },
+        { root: '/dicomweb' }
+      );
+      expect(mapped.uri.endsWith('series-singleton.json')).toBe(stored);
       const response = await fetch(`${proxyUrl}/${request}`);
       expect(await response.json()).toEqual(record(series));
       const key = `studies/${studyUID}/series/${series}/series-singleton.json`;
-      expect(await readStored(store, key)).toEqual(record(series));
+      expect(await store.exists(key)).toBe(stored);
     }
   });
 

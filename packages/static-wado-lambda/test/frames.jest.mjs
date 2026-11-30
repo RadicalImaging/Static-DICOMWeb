@@ -71,6 +71,22 @@ describe('frame and bulkdata handlers', () => {
     photometric: 'YBR_PARTIAL_420',
     bits: 8,
   });
+  const rgb = (sop, columns, planar) => ({
+    ...instance(sop, '1.2.840.10008.5.1.4.1.1.7', EXPLICIT_LE, {
+      rows: 1,
+      columns,
+      samples: 3,
+      photometric: 'RGB',
+      bits: 8,
+    }),
+    '00280006': value('US', planar),
+  });
+  // Native RGB of 4 pixels with PlanarConfiguration 1 (RRRR GGGG BBBB), and interleaved
+  const planarRgb = rgb('1.2.3.4.8', 4, 1);
+  const planarPixels = Buffer.from([255, 0, 0, 10, 0, 255, 0, 20, 0, 0, 255, 30]);
+  const interleavedPixels = Buffer.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 10, 20, 30]);
+  // 3 columns: the test compute fails this encode
+  const failingRgb = rgb('1.2.3.4.9', 3, 0);
   const ctPixels = Buffer.from(Uint16Array.from({ length: 16 }, (_, i) => i * 300).buffer);
   const videoBytes = Buffer.from('not really an mpeg-4 stream');
   /** Path to the stored frame of the fake upstream: `{transferSyntaxUid, contentType, body}` */
@@ -154,6 +170,22 @@ describe('frame and bulkdata handlers', () => {
         { transferSyntaxUid: EXPLICIT_LE, contentType: 'application/octet-stream', body: ctPixels },
       ],
       [jlsNoParameter, { contentType: 'image/jls', body: Buffer.from('a JPEG-LS codestream') }],
+      [
+        planarRgb,
+        {
+          transferSyntaxUid: EXPLICIT_LE,
+          contentType: 'application/octet-stream',
+          body: planarPixels,
+        },
+      ],
+      [
+        failingRgb,
+        {
+          transferSyntaxUid: EXPLICIT_LE,
+          contentType: 'application/octet-stream',
+          body: interleavedPixels.subarray(0, 9),
+        },
+      ],
     ]) {
       const dirOf = instanceDir(dict['00080018'].Value[0]);
       responses[`/${dirOf}/metadata`] = [dict];
@@ -177,6 +209,9 @@ describe('frame and bulkdata handlers', () => {
         compute: {
           encode: options => {
             encodes.push(options);
+            if (options.imageInfo.columns === 3) {
+              throw new Error('a test encode failure');
+            }
             return options.targetUid === JXL_JPEG
               ? Buffer.from('a JPEG XL codestream')
               : inProcessCompute.encode(options);
@@ -402,6 +437,37 @@ describe('frame and bulkdata handlers', () => {
   });
 
   // User behaviour: a Part 10 miss stores the instance in the form of create-dicomweb
+  // User behaviour: PRX-USR-7, PRX-IMP-16, a planar colour frame is encoded as planar data.
+  // The stored metadata says planar 0 (the final form); the upstream frame is planar 1.
+  it('encodes a native planar colour frame with the upstream header, within 3 upstream requests', async () => {
+    const dirOf = instanceDir('1.2.3.4.8');
+    expect((await fetch(`${proxyUrl}/${dirOf}/metadata`)).status).toBe(200);
+    const [metadata] = await (await fetch(`${proxyUrl}/${dirOf}/metadata`)).json();
+    expect(metadata['00280006'].Value[0]).toBe(0);
+    requests = [];
+    encodes.length = 0;
+    expect((await fetch(`${proxyUrl}/${dirOf}/frames/1`)).status).toBe(200);
+    expect(requests.length).toBeLessThanOrEqual(3);
+    expect(encodes[0].imageInfo).toMatchObject({ planarConfiguration: 1, photometric: 'RGB' });
+    expect(encodes[0].frame).toEqual(planarPixels);
+  });
+
+  // User behaviour: Q16, an encode failure stores the original frame in its own syntax
+  it('stores the original frame when the encode fails', async () => {
+    const dirOf = instanceDir('1.2.3.4.9');
+    expect((await fetch(`${proxyUrl}/${dirOf}/frames/1`)).status).toBe(200);
+    const part = await storedPart(`${dirOf}/frames/1`);
+    expect(part.transferSyntaxUid).toBe(EXPLICIT_LE);
+    expect(part.body).toEqual(interleavedPixels.subarray(0, 9));
+  });
+
+  // User behaviour: Q20, PRX-USR-5, a lossy variant of data that is already lossy
+  it('gives the JPEG variant of a frame stored as JPEG XL recompression of JPEG', async () => {
+    const response = await fetch(`${proxyUrl}/${instanceDir('1.2.3.4.2')}/frames/1.jpeg`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/jpeg');
+  });
+
   it('stores a Part 10 instance with transfer-syntax=*', async () => {
     const response = await fetch(`${proxyUrl}/${instanceDir('1.2.3.4.1')}`);
     expect(response.status).toBe(200);

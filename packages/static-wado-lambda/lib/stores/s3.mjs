@@ -43,15 +43,25 @@ export function s3Store({ bucket, prefix = '', client = new S3Client({}) }) {
         throw error;
       }
     },
+    /** Writes a new object only: stored data is final (PRX-IMP-26). An existing key is kept. */
     async put(key, body, { contentType, contentEncoding } = {}) {
-      await client.send(
-        new PutObjectCommand({
-          ...target(key),
-          Body: body,
-          ContentType: contentType,
-          ContentEncoding: contentEncoding,
-        })
-      );
+      try {
+        await client.send(
+          new PutObjectCommand({
+            ...target(key),
+            Body: body,
+            ContentType: contentType,
+            ContentEncoding: contentEncoding,
+            IfNoneMatch: '*',
+          })
+        );
+      } catch (error) {
+        // 412: the key exists. 409: a concurrent conditional write of the same key.
+        const status = error.$metadata?.httpStatusCode;
+        if (status !== 412 && status !== 409) {
+          throw error;
+        }
+      }
     },
     async exists(key) {
       try {

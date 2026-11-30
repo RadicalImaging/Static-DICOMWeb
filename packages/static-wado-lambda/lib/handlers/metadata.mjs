@@ -77,21 +77,29 @@ export async function seriesMetadata({ studyUID, seriesUID }, request, context) 
 }
 
 /**
- * Instance metadata miss: the same as `seriesMetadata` for one instance, stored in
- * `studies/<s>/series/<x>/instances/<sop>/metadata.gz`.
+ * Stores the metadata of one instance, as `instanceMetadata` does.
+ * @returns {Promise<{response: Response, upstream?: Object}>} The response, and the upstream
+ *   instance before the rewrite, which holds the header of the upstream frames
  */
-export async function instanceMetadata({ studyUID, seriesUID, sopUID }, request, context) {
-  const metadata = withoutFileMeta(
-    await context.upstream.retrieveMetadata(studyUID, seriesUID, sopUID),
-    context.config.rules
-  );
+export async function storeInstanceMetadata({ studyUID, seriesUID, sopUID }, context) {
+  const upstream = await context.upstream.retrieveMetadata(studyUID, seriesUID, sopUID);
+  const metadata = withoutFileMeta(upstream, context.config.rules);
   if (!metadata.length) {
-    return errorResponse({ status: 404 });
+    return { response: errorResponse({ status: 404 }) };
   }
-  return storeJson(context.store, [
+  const response = await storeJson(context.store, [
     [
       `studies/${studyUID}/series/${seriesUID}/instances/${sopUID}/metadata.gz`,
       rewriteBulkDataUris(metadata, 'instance'),
     ],
   ]);
+  return { response, upstream: upstream[0] };
+}
+
+/**
+ * Instance metadata miss: the same as `seriesMetadata` for one instance, stored in
+ * `studies/<s>/series/<x>/instances/<sop>/metadata.gz`.
+ */
+export async function instanceMetadata(route, request, context) {
+  return (await storeInstanceMetadata(route, context)).response;
 }

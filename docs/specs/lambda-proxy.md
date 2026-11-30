@@ -74,7 +74,10 @@ Retrieval:
   permits. The default configuration gives the stored multipart form only. A request with an
   Accept header for a variant that the configuration does not permit gets the stored multipart
   form, with status 200. The Static-DICOMweb web server gives the same answer. (The client
-  reads the transfer syntax from the response: section "Assumptions".) (D13)
+  reads the transfer syntax from the response: section "Assumptions".) (D13) When the
+  configuration permits a lossy variant, a request for that variant of lossless data gets
+  406. Lossy data is data in a lossy transfer syntax, data that the deployment recompressed
+  from a lossy syntax, or data with LossyImageCompression "01" (Q20).
 - **PRX-USR-6** A query with an exact UID at study or series level returns the stored index
   file of that UID, the whole file. A query for the series of one study
   (`studies/<uid>/series`) with no filter returns the stored series list of that study, the
@@ -120,8 +123,13 @@ Retrieval:
   - an error response;
   - a variant that the deployment does not store.
 - **PRX-USR-15** The metadata has no `AvailableTransferSyntaxUID` when the upstream gives no
-  transfer syntax for the instance (D6). (The related assumption about the client is in the
-  section "Assumptions".)
+  transfer syntax for the instance (D6). When the metadata has an
+  `AvailableTransferSyntaxUID`, the value is a suggestion: a stored frame can have a different
+  transfer syntax. The other pixel attributes of the metadata (for example
+  PlanarConfiguration) describe each stored frame. One known exception: when the deployment
+  cannot compress a native colour frame with PlanarConfiguration 1, the stored frame keeps
+  PlanarConfiguration 1. (The related assumption about the client is in the section
+  "Assumptions".)
 
 Storage:
 
