@@ -1,6 +1,6 @@
 {
   "name": "@radicalimaging/static-wado-lambda",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "description": "DICOMweb read-through proxy between CloudFront and S3: the platform-neutral core",
@@ -44,11 +44,11 @@
     "@aws-sdk/client-s3": "3.975.0",
     "@aws-sdk/client-secrets-manager": "3.975.0",
     "@dcmjs-org/commands": "0.1.1",
-    "@radicalimaging/static-wado-util": ">=1.8.1",
-    "dcmjs": "npm:@dcmjs-org/dcmjs@1.0.0-beta.17"
+    "@radicalimaging/static-wado-util": ">=1.9.0",
+    "dcmjs": "1.1.0"
   },
   "devDependencies": {
-    "@radicalimaging/create-dicomweb": ">=1.8.1",
+    "@radicalimaging/create-dicomweb": ">=1.9.0",
     "esbuild": "0.27.7"
   }
 }
