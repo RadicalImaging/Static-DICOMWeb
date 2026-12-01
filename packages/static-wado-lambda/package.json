@@ -1,8 +1,10 @@
 {
   "name": "@radicalimaging/static-wado-lambda",
   "version": "1.9.1",
-  "private": true,
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "DICOMweb read-through proxy between CloudFront and S3: the platform-neutral core",
   "keywords": [
     "StaticWado",
