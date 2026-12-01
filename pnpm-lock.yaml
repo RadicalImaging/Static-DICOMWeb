@@ -509,14 +509,14 @@ importers:
         specifier: 1.1.0
         version: 1.1.0(supports-color@8.1.1)
       '@radicalimaging/static-wado-util':
-        specifier: '>=1.9.0'
+        specifier: '>=1.9.1'
         version: link:../static-wado-util
       dcmjs:
         specifier: 1.1.0
         version: 1.1.0
     devDependencies:
       '@radicalimaging/create-dicomweb':
-        specifier: '>=1.9.0'
+        specifier: '>=1.9.1'
         version: link:../create-dicomweb
       esbuild:
         specifier: 0.27.7
