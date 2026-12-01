@@ -148,7 +148,7 @@ Storage format:
   a hashed key, the proxy reads the upstream metadata of that instance, finds the BulkDataURI
   with the same hash, and gets that URI from the upstream. When no URI has the hash, or the
   URI is not a valid URI, the proxy returns 404 with no bulkdata request.
-- **PRX-IMP-12** Transcoding uses `@dcmjs-org/commands` (dcmjs-commands, 0.1.1 or later) as a
+- **PRX-IMP-12** Transcoding uses `@dcmjs-org/commands` (dcmjs-commands, 1.1.0 or later, on dcmjs 1.1.0) as a
   library, through the subpath export `@dcmjs-org/commands/pixel` of the per-frame codec API. dcmjs-commands gets JPEG-LS and HTJ2K
   targets, and the compression rule as `selectTargetSyntax(metadata, rules)`.
 - **PRX-IMP-22** The proxy uses small functions of this repository for the metadata rewrite,

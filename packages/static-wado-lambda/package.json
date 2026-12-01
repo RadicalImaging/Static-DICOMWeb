@@ -43,7 +43,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "3.975.0",
     "@aws-sdk/client-secrets-manager": "3.975.0",
-    "@dcmjs-org/commands": "0.1.1",
+    "@dcmjs-org/commands": "1.1.0",
     "@radicalimaging/static-wado-util": ">=1.9.0",
     "dcmjs": "1.1.0"
   },

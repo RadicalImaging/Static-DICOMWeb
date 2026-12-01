@@ -506,8 +506,8 @@ importers:
         specifier: 3.975.0
         version: 3.975.0
       '@dcmjs-org/commands':
-        specifier: 0.1.1
-        version: 0.1.1(supports-color@8.1.1)
+        specifier: 1.1.0
+        version: 1.1.0(supports-color@8.1.1)
       '@radicalimaging/static-wado-util':
         specifier: '>=1.9.0'
         version: link:../static-wado-util
@@ -1593,16 +1593,13 @@ packages:
   '@dabh/diagnostics@2.0.9':
     resolution: {integrity: sha512-R6siwR65Hm+3yfgP7o8DKhNvputQAwfoz9zTc3kyDudnomj2/BcLmD+uGQQPICjuFUp8ounPBU+jmKsocwVVAg==}
 
-  '@dcmjs-org/commands@0.1.1':
-    resolution: {integrity: sha512-+2zW94H0dgoSLRiVKvYng0mCHYHFcO5kns3rxcw+LhgALNOapjQYoB3atp++eGvM0rdqgy1wEijJ/kztfYhd+Q==}
+  '@dcmjs-org/commands@1.1.0':
+    resolution: {integrity: sha512-ryCIz5LuI+qn6YYUIq3EvZxYumYtxMXC7E5p7D5dZgMlVMqXU4epFT8EZl62yAfdo0rqJEMOdBxoYjBEte6i+g==}
     engines: {node: '>=22.13'}
     hasBin: true
     bundledDependencies:
       - dcmjs
       - dcmjs-dimse
-
-  '@dcmjs-org/core@1.0.0-beta.17':
-    resolution: {integrity: sha512-wribtSOCYxrhlXce+cxt1v2X+pi6e4r3usAtDPDBT/pS5kcMahJs8/DkPfVNvlrGyahSkgkydhmkamqjJZF/Pg==}
 
   '@dcmjs-org/core@1.1.0':
     resolution: {integrity: sha512-bn0i7F32Taj3Hd0fvTybtkDoeDRs0ChBr0iP21aL6+BgM76BQ5IxH6z9yCHOj+r1xhx7DRuZj+bPaKdSt2um6A==}
@@ -1611,41 +1608,23 @@ packages:
     resolution: {integrity: sha512-Zk7Wgd/oZ/dBozB1mT7bkZ6JoUx4DpOuxLrBV3nMg2/sDey7N1Lb3NCqGT1eJgiSw62xUihj0tTdi2FjotN0Hg==}
     engines: {node: '>=22.13'}
 
-  '@dcmjs-org/dicomdir@1.0.0-beta.17':
-    resolution: {integrity: sha512-cROac3zhj4B91ZaJLiUyhWMKEBBrrv+tGuEAEKrSwQJKcb+X3QAcUdckve17IdjjJ11FHqw9yKKGReBIi92ATQ==}
-
   '@dcmjs-org/dicomdir@1.1.0':
     resolution: {integrity: sha512-7mkI8stUdMfg1BvEcAxVF/YiHZWn+52FwZhUC8n725n0Z6KLEaARCJlVmL5l9Mh5T73ODf7YEL3aHUQT8+F4Wg==}
-
-  '@dcmjs-org/encapsulated@1.0.0-beta.17':
-    resolution: {integrity: sha512-1k2w2xV/VVw7N8hVvY1rfiJu2at5RwZvoXxyy/8HDKMgI7Tc4YCZAW2aVV1pWWEnFCizb69xhyEzIFkmk2X2Lw==}
 
   '@dcmjs-org/encapsulated@1.1.0':
     resolution: {integrity: sha512-T6BHDLVQosZbQb8BwogNTMXqO457OIlAAXFYaIZcRMkH6Y1jDrTibUjNuaAwkp7MM2Rqe+K/2r7Q3nacGoWnrQ==}
 
-  '@dcmjs-org/fhir@1.0.0-beta.17':
-    resolution: {integrity: sha512-dSBjOXfmtfLIVeQ3Rb2fnkaozRhQN/tI/KD8BZbF69eVOt6iG5eIzrLVJsPafrmMDLiMIMq0SI+XElch5RNwmA==}
-
-  '@dcmjs-org/imaging@1.0.0-beta.17':
-    resolution: {integrity: sha512-ZqizbtUU9lmYDku6sgSY3p1UrpgpJ2ZVK6h0i8KD77748ibvst5EoRrT2Ss0KSJxKVSECmxasKBv0zUN34ks/Q==}
+  '@dcmjs-org/fhir@1.1.0':
+    resolution: {integrity: sha512-teR3fPUOV873eRvQdwtkp4z+S23Wx9Yc+tmoGqoh4sBWV2S2H5BXBJ9MN+JdZ7GrKsZKxr9JFA4ro9Ja7TySNA==}
 
   '@dcmjs-org/imaging@1.1.0':
     resolution: {integrity: sha512-m9qQs/5B7bEwIjIqEMLMRhmYPm+9tPW1jGEl46j3/JIyibiMqBfk7AGFGc30T/3gA3o3cERGKo3rZMoqiQGGaw==}
 
-  '@dcmjs-org/media@1.0.0-beta.17':
-    resolution: {integrity: sha512-sLU1CIogfr/9s7+88oF9ZGESFHv0dGtxc4Vib+mzqO5kS+ILfpgf6qzPi3NN1Ipbw9Dbj4Sbzg/fxSh6GoI3NQ==}
-
   '@dcmjs-org/media@1.1.0':
     resolution: {integrity: sha512-91N4qb2SdBCDD1EuJgku1ubiWyBVbUV4YNac/CI4wcc86BKPJn9donxfGysb0YMaFVPHMecMkVdpDmxN8OJx/Q==}
 
-  '@dcmjs-org/parser@1.0.0-beta.17':
-    resolution: {integrity: sha512-qYZX5AVLi/Z4/qEwG2bk44tUFFgYUgjjJl403BZoyULjvUXIUiUcCIHJ9Mse4HbsITX7o/35k8MdK0ySk/K+0A==}
-
   '@dcmjs-org/parser@1.1.0':
     resolution: {integrity: sha512-gagKY9MOdHhYH+9VwhEogB43spRt+rKCE8v6VbIHCzy8rNFHLCZQHCX6D/q3hNXyXRkCTWm+b6wg2YdV0Adapg==}
-
-  '@dcmjs-org/video@1.0.0-beta.17':
-    resolution: {integrity: sha512-6eczS4RYga91UeFQJL56QxGQ7wxNbliukQDL8obtGeFYnCI5DJC+aZ0kOxnOeyM64G6AGLbudmNDI+T6rg0M9g==}
 
   '@dcmjs-org/video@1.1.0':
     resolution: {integrity: sha512-eCL+W3fHQoSGCq0gYn88UPSKpDNUNbnOjJ5TmYHD3fmwcmRFYk3zYUzOVB+y1HGvklQEcGT5QZfSpGEdeMGAoQ==}
@@ -6208,11 +6187,11 @@ snapshots:
       enabled: 2.0.0
       kuler: 2.0.0
 
-  '@dcmjs-org/commands@0.1.1(supports-color@8.1.1)':
+  '@dcmjs-org/commands@1.1.0(supports-color@8.1.1)':
     dependencies:
       '@cornerstonejs/dicom-codec': 1.2.0
-      '@dcmjs-org/fhir': 1.0.0-beta.17
-      '@dcmjs-org/media': 1.0.0-beta.17
+      '@dcmjs-org/fhir': 1.1.0
+      '@dcmjs-org/media': 1.1.0
       '@modelcontextprotocol/sdk': 1.32.2(supports-color@8.1.1)(zod@4.6.7)
       commander: 12.1.0
       jpeg-js: 0.4.4
@@ -6222,11 +6201,6 @@ snapshots:
     transitivePeerDependencies:
       - '@cfworker/json-schema'
       - supports-color
-
-  '@dcmjs-org/core@1.0.0-beta.17':
-    dependencies:
-      loglevel: 1.9.2
-      pako: 2.1.0
 
   '@dcmjs-org/core@1.1.0':
     dependencies:
@@ -6248,41 +6222,22 @@ snapshots:
       ndarray: 1.0.19
       pako: 2.1.0
 
-  '@dcmjs-org/dicomdir@1.0.0-beta.17':
-    dependencies:
-      '@dcmjs-org/core': 1.0.0-beta.17
-
   '@dcmjs-org/dicomdir@1.1.0':
     dependencies:
       '@dcmjs-org/core': 1.1.0
-
-  '@dcmjs-org/encapsulated@1.0.0-beta.17':
-    dependencies:
-      '@dcmjs-org/core': 1.0.0-beta.17
 
   '@dcmjs-org/encapsulated@1.1.0':
     dependencies:
       '@dcmjs-org/core': 1.1.0
 
-  '@dcmjs-org/fhir@1.0.0-beta.17':
+  '@dcmjs-org/fhir@1.1.0':
     dependencies:
-      '@dcmjs-org/core': 1.0.0-beta.17
-      '@dcmjs-org/encapsulated': 1.0.0-beta.17
-
-  '@dcmjs-org/imaging@1.0.0-beta.17':
-    dependencies:
-      '@dcmjs-org/core': 1.0.0-beta.17
+      '@dcmjs-org/core': 1.1.0
+      '@dcmjs-org/encapsulated': 1.1.0
 
   '@dcmjs-org/imaging@1.1.0':
     dependencies:
       '@dcmjs-org/core': 1.1.0
-
-  '@dcmjs-org/media@1.0.0-beta.17':
-    dependencies:
-      '@dcmjs-org/dicomdir': 1.0.0-beta.17
-      '@dcmjs-org/encapsulated': 1.0.0-beta.17
-      '@dcmjs-org/imaging': 1.0.0-beta.17
-      '@dcmjs-org/video': 1.0.0-beta.17
 
   '@dcmjs-org/media@1.1.0':
     dependencies:
@@ -6291,21 +6246,10 @@ snapshots:
       '@dcmjs-org/imaging': 1.1.0
       '@dcmjs-org/video': 1.1.0
 
-  '@dcmjs-org/parser@1.0.0-beta.17':
-    dependencies:
-      '@dcmjs-org/core': 1.0.0-beta.17
-      pako: 2.1.0
-
   '@dcmjs-org/parser@1.1.0':
     dependencies:
       '@dcmjs-org/core': 1.1.0
       pako: 2.1.0
-
-  '@dcmjs-org/video@1.0.0-beta.17':
-    dependencies:
-      '@dcmjs-org/core': 1.0.0-beta.17
-      '@dcmjs-org/imaging': 1.0.0-beta.17
-      '@dcmjs-org/parser': 1.0.0-beta.17
 
   '@dcmjs-org/video@1.1.0':
     dependencies:
