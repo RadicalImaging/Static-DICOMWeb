@@ -29,7 +29,7 @@
     "./*": "./lib/*"
   },
   "files": [
-    "bin",
+    "bin/local.mjs",
     "lib"
   ],
   "bin": {
