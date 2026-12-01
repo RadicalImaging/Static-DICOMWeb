@@ -79,6 +79,14 @@ Miss handling:
   `image/jpeg` the SOF marker of the codestream (`.50`, `.51`, or `.57`). Only when none of
   these gives a transfer syntax, the rule assumes Explicit VR Little Endian
   (`1.2.840.10008.1.2.1`) for images, and JPEG baseline (`1.2.840.10008.1.2.4.50`) for WSI.
+  The encode reads the image description from the stored metadata. For a native colour frame
+  of a native upstream instance, PhotometricInterpretation and PlanarConfiguration come from
+  the upstream metadata, because the stored metadata holds the values of the final form. A
+  frame miss gets that upstream metadata only when the stored metadata was already in S3, so
+  the count of `PRX-USR-7` holds. When the stored metadata has no (0008,3002) and the frame
+  has PlanarConfiguration 1, the rule does not apply, and the frame is stored as it arrived.
+  After an encode failure, the stored frame has the syntax of the source, and (0008,3002)
+  keeps its value (`PRX-USR-15`: the value is a suggestion).
   The metadata handler removes every group 0002 element.
   It writes `AvailableTransferSyntaxUID` (0008,3002) only when the upstream gives a transfer
   syntax in (0008,3002) or (0002,0010): the destination transfer syntax when the rule
@@ -110,8 +118,10 @@ Miss handling:
   upstream does not send a syntax of that extension. That path is not a DICOMweb form. A
   variant in the stored syntax is stored at `frames/<n>.<extension>`. A variant in another
   syntax comes from the upstream, and the proxy does not store it. The proxy also returns 406
-  for a variant in a lossy syntax when the stored syntax, or the syntax of the source frame, is
-  lossless (Q20). The proxy site template sets no `variants`, so the CloudFront Function of that
+  for a variant in a lossy syntax when the stored frame is lossless (Q20). A stored frame is
+  lossy when its syntax has the `lossy` flag of the `uids` table, when its syntax is `.111`
+  (the source is JPEG baseline), or when the metadata has LossyImageCompression (0028,2110)
+  "01". The proxy site template sets no `variants`, so the CloudFront Function of that
   deployment maps no variant, and a DICOMweb request never gets one of these 406 answers. When
   an operator permits a lossy extension, for example `jpeg`, the edge maps a DICOMweb request
   with `Accept: image/jpeg` to the variant path. For lossless data that request gets 406, not
@@ -125,7 +135,10 @@ Storage format:
   Lambda function does not import deploy code. The stored index forms (`PRX-USR-6`) are the
   files that `create-dicomweb` writes: `studies/<s>/index.json.gz`,
   `studies/<s>/series/index.json.gz` (the series list, from one upstream answer with no
-  paging), and `studies/<s>/series/<x>/series-singleton.json.gz`.
+  paging), and `studies/<s>/series/<x>/series-singleton.json.gz`. The proxy stores an index
+  file only for a request form that the edge maps to that key (`PRX-IMP-2`). For a series,
+  the forms are `studies/<s>/series/<x>` and `studies/<s>/series?SeriesInstanceUID=<x>`, with
+  no other filter. Every other series query passes through.
 - **PRX-IMP-11** The metadata rewrite emits BulkDataURI values in the S3 key form (without
   `.mht.gz`), relative to the metadata document (`PRX-USR-3`). Proxied non-pixel bulkdata has
   the key of D7, for the instance that the upstream URI names. Every other BulkDataURI with no
@@ -135,7 +148,7 @@ Storage format:
   a hashed key, the proxy reads the upstream metadata of that instance, finds the BulkDataURI
   with the same hash, and gets that URI from the upstream. When no URI has the hash, or the
   URI is not a valid URI, the proxy returns 404 with no bulkdata request.
-- **PRX-IMP-12** Transcoding uses `@dcmjs-org/commands` (dcmjs-commands, 0.1.1 or later) as a
+- **PRX-IMP-12** Transcoding uses `@dcmjs-org/commands` (dcmjs-commands, 1.1.0 or later, on dcmjs 1.1.0) as a
   library, through the subpath export `@dcmjs-org/commands/pixel` of the per-frame codec API. dcmjs-commands gets JPEG-LS and HTJ2K
   targets, and the compression rule as `selectTargetSyntax(metadata, rules)`.
 - **PRX-IMP-22** The proxy uses small functions of this repository for the metadata rewrite,
@@ -161,7 +174,8 @@ Storage format:
   `Retry-After` through and logs each 429 with the request key.
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
-  object that S3 holds. The proxy reads a stored object with its `Content-Encoding` (gzip),
+  object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key
+  exists) and 409 (a concurrent write of the key) as success. The proxy reads a stored object with its `Content-Encoding` (gzip),
   for example a frame that `create-dicomweb` wrote as `frames/<n>.mht.gz`. When the proxy
   cannot read a stored object, the request fails with 500, and the object stays unchanged.
 - **PRX-IMP-27** One upstream series metadata response writes the series metadata and every
