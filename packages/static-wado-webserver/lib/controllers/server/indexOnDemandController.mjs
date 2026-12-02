@@ -342,7 +342,7 @@ export function handleBuildError(err, res, next, label) {
   if (reason) {
     console.warn(`${label}: ${err.message}`);
     res.setHeader('Retry-After', String(err.retryAfterSeconds ?? 10));
-    res.status(503).send(`Service Unavailable: ${reason}, retry later`);
+    res.status(503).type('text/plain').send(`Service Unavailable: ${reason}, retry later`);
     return;
   }
   console.error(`${label}:`, err?.message || err);

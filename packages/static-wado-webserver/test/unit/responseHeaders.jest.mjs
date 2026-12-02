@@ -4,7 +4,7 @@ import path from 'path';
 import zlib from 'zlib';
 import { once } from 'events';
 import express from 'express';
-import { qidoMap, otherJsonMap } from '../../lib/adapters/requestAdapters.mjs';
+import { qidoMap, otherJsonMap, thumbnailMap } from '../../lib/adapters/requestAdapters.mjs';
 import { indexingStaticController } from '../../lib/controllers/server/staticControllers.mjs';
 import { defaultNotFoundController } from '../../lib/controllers/server/notFoundControllers.mjs';
 
@@ -19,12 +19,14 @@ describe('response content types', () => {
     store('studies/1.2/index.json.gz', []);
     store('studies/1.2/series/3/instances/4/metadata.gz', [{}]);
     store('studies/1.2/metadataTree.json.gz', {});
+    store('studies/1.2/series/3/instances/4/thumbnail.gz', {});
     const app = express();
     app.use((req, res, next) => {
       req.staticWadoPath = req.path;
       next();
     });
     app.get('/studies/:studyUID/metadataTree.json', otherJsonMap);
+    app.get('/studies/:studyUID/series/:seriesUID/instances/:sopUID/thumbnail', thumbnailMap);
     app.get('/studies/:studyUID', qidoMap);
     app.use(indexingStaticController(root), defaultNotFoundController);
     const server = app.listen(0);
@@ -41,6 +43,11 @@ describe('response content types', () => {
         'application/dicom+json',
       ]);
       expect(await typeOf('/studies/1.2/metadataTree.json')).toEqual([200, 'application/json']);
+      // A route whose handler set a type keeps it
+      expect(await typeOf('/studies/1.2/series/3/instances/4/thumbnail')).toEqual([
+        200,
+        'image/jpeg',
+      ]);
       const [status, type] = await typeOf('/studies/9.9');
       expect(status).toBe(404);
       expect(type).toMatch(/^text\/plain/);

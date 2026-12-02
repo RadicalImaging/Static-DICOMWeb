@@ -4,7 +4,7 @@ const extensions = {
 };
 
 /** The content type of a DICOM JSON answer: a query answer or metadata */
-export const DICOM_JSON = 'application/dicom+json; charset=utf-8';
+export const DICOM_JSON = 'application/dicom+json';
 
 /**
  * Maps QIDO queries for studies, series and instances to the index.json.gz file.

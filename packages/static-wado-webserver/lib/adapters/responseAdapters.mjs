@@ -16,5 +16,7 @@ export const gzipHeaders = (res, path) => {
   } else {
     return;
   }
+  // shortcut: serve-static gives the absolute path, so a root path that contains a layout word
+  // (frames, bulkdata) can change the type; pass the root-relative path if that happens
   if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', fileToContentType(path));
 };

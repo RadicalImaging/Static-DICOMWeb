@@ -34,7 +34,6 @@ export default async function setQueryProxy(routerExpress, level, params, key) {
     });
   } catch (e) {
     console.error('Unable to load study query plugin', name, 'because', e);
-
     process.exit(-1);
   }
 }

@@ -31,10 +31,12 @@ async function passThrough(route, request, context) {
   const response = await context.upstream.request(`${path}${search}`, JSON_ACCEPT);
   // Buffered, so that an upstream body that fails gives an error and not a cut 200.
   const body = response.status === 204 ? null : await response.arrayBuffer();
+  const type = response.headers.get('content-type');
   return new Response(body, {
     status: response.status,
     headers: {
-      'Content-Type': response.headers.get('content-type') || 'application/dicom+json',
+      // A JSON answer is DICOM JSON (PRX-USR-22)
+      'Content-Type': !type || type.includes('json') ? 'application/dicom+json' : type,
       'Cache-Control': SHORT_CACHE,
     },
   });

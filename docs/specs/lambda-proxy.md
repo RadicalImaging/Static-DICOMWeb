@@ -55,8 +55,8 @@ Retrieval:
   or not. The client does nothing different on a miss, and cannot tell whether the response
   came from S3 or from the upstream DICOMweb service through the proxy. (Which responses have
   the same bytes: `PRX-USR-14`.)
-- **PRX-USR-22** The proxy and the Static-DICOMweb web server answer with the same response
-  headers. A metadata document and a query answer have the media type
+- **PRX-USR-22** The proxy and the Static-DICOMweb web server answer with the same media
+  type. A metadata document and a query answer have the media type
   `application/dicom+json`. The `Content-Type` of an error response matches its body, so that
   a client that reads the body of an error does not fail. The client must accept
   `Content-Encoding: gzip`.
