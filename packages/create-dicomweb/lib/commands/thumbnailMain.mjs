@@ -236,6 +236,24 @@ export async function readPixelData(
 }
 
 /**
+ * Renders one frame to a 256 x 256 JPEG with cs3d (the render of this command).
+ * @param {Uint8Array} imageFrame - The frame bytes
+ * @param {Object} metadata - The instance metadata
+ * @param {string} transferSyntaxUid
+ * @returns {Promise<Buffer>}
+ */
+export async function cs3dRender(imageFrame, metadata, transferSyntaxUid) {
+  let rendered;
+  await StaticWado.internalGenerateImage(imageFrame, null, metadata, transferSyntaxUid, buffer => {
+    rendered = buffer;
+  });
+  if (!rendered) {
+    throw new Error('The cs3d render gave no image');
+  }
+  return Buffer.from(rendered);
+}
+
+/**
  * Main function for creating thumbnails
  * @param {string} studyUID - Study Instance UID
  * @param {Object} options - Options object

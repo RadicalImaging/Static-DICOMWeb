@@ -8,6 +8,7 @@ import path from 'path';
 import { createVerboseLog } from '@radicalimaging/static-wado-util';
 import { wrapMultipart } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import {
+  jpegSize,
   renderFixtures,
   STUDY,
   SERIES,
@@ -43,7 +44,7 @@ describe('rendered resources of the web server', () => {
   afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
   /** Runs the middleware for `staticWadoPath`, and resolves to the response double */
-  async function request(staticWadoPath, params) {
+  async function request(staticWadoPath, params, query = {}) {
     const res = { headers: {}, status: jest.fn(() => res), json: jest.fn() };
     res.setHeader = (name, value) => {
       res.headers[name] = value;
@@ -53,16 +54,20 @@ describe('rendered resources of the web server', () => {
     const req = {
       staticWadoPath,
       params: { studyUID: STUDY, seriesUID: SERIES, ...params },
-      query: {},
+      query,
       header: () => undefined,
     };
     await createMissingThumbnail({ dir: root, createIndexOnDemand: false })(req, res, res.next);
     return res;
   }
 
-  // API contract: PRX-IMP-33 (rule a), a stored 8-bit JPEG baseline frame goes out unchanged
-  it('sends the stored JPEG baseline bytes of an 8-bit frame unchanged', async () => {
+  // API contract: PRX-IMP-33 (rule a), a stored 8-bit JPEG baseline frame that fits goes out
+  // unchanged; a larger one is fitted into the viewport, and is not stored
+  it('sends an 8-bit JPEG frame unchanged when it fits, and fits a larger one', async () => {
     const key = `${seriesPath}/instances/${SOP.jpeg}/frames/1/rendered`;
+    const small = await request(key, { instanceUID: SOP.jpeg, frame: '1' }, { viewport: '32,32' });
+    expect(jpegSize(small.send.mock.calls[0][0])).toEqual({ rows: 32, columns: 32 });
+    expect(fs.existsSync(path.join(root, key))).toBe(false);
     const res = await request(key, { instanceUID: SOP.jpeg, frame: '1' });
     expect(res.headers['content-type']).toBe('image/jpeg');
     expect(res.send.mock.calls[0][0].equals(frameOf(SOP.jpeg))).toBe(true);

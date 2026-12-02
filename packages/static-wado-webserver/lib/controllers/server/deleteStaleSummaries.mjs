@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import {
   FileDicomWebReader,
@@ -5,6 +6,31 @@ import {
   generationTracker,
   seriesGenerationKey,
 } from '@radicalimaging/create-dicomweb';
+
+/** Deletes the rendered files of an instance directory; a directory named rendered stays */
+function deleteRendered(instanceDir) {
+  const framesDir = path.join(instanceDir, 'frames');
+  let frames = [];
+  try {
+    frames = fs
+      .readdirSync(framesDir, { withFileTypes: true })
+      .filter(entry => entry.isDirectory());
+  } catch (err) {
+    if (err?.code !== 'ENOENT') {
+      console.warn(`Could not list ${framesDir}:`, err?.message || err);
+    }
+  }
+  const files = [instanceDir, ...frames.map(entry => path.join(framesDir, entry.name))];
+  for (const file of files.map(dir => path.join(dir, 'rendered'))) {
+    try {
+      if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+        fs.unlinkSync(file);
+      }
+    } catch (err) {
+      console.warn(`Could not delete ${file}:`, err?.message || err);
+    }
+  }
+}
 
 /**
  * Deletes the derived files that new data makes stale, so that the next build
@@ -26,6 +52,8 @@ import {
  * Per instance (for each info with a sopInstanceUid):
  * - Instance thumbnail: .../instances/{sopInstanceUID}/thumbnail. The server makes a missing
  *   thumbnail on request. The thumbnail-<n> files of the CLI are not deleted.
+ * - Rendered files (PRX-IMP-37): .../instances/{sopInstanceUID}/rendered and
+ *   .../frames/<n>/rendered. The older rendered/ directory stays.
  *
  * Per study (once per studyUID):
  * - Study-level series index: studies/{studyUID}/series/index.json[.gz]
@@ -93,6 +121,7 @@ export function deleteStaleSummaries(dicomdir, seriesMap, options = {}) {
   }
   for (const instanceRelativePath of instanceThumbnails) {
     writer.delete(instanceRelativePath, 'thumbnail');
+    deleteRendered(path.join(baseDir, instanceRelativePath));
   }
 
   // Delete study-level files for each studyUID (series index + study singleton)

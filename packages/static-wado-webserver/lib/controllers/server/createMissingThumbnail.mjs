@@ -2,12 +2,15 @@ import { handleHomeRelative, Tags } from '@radicalimaging/static-wado-util';
 import {
   NON_IMAGE_MODALITIES,
   THUMBNAIL_OPTIONS,
+  hasRenderParameters,
   instanceImage,
+  isPaletteColor,
+  isVideo,
   renderFrame,
   renderOptions,
   seriesImage,
 } from '@radicalimaging/static-wado-util/render/index.mjs';
-import { FileDicomWebReader, readPixelData } from '@radicalimaging/create-dicomweb';
+import { FileDicomWebReader, cs3dRender, readPixelData } from '@radicalimaging/create-dicomweb';
 import fs from 'fs';
 import path from 'path';
 import { getBuildJobManager } from '../../util/buildJobManager.mjs';
@@ -20,9 +23,10 @@ import {
 const JPEG = 'image/jpeg';
 
 /**
- * The instance and frame to render (PRX-IMP-34, PRX-IMP-36), from the stored series metadata:
+ * The instance and frames to render (PRX-IMP-34, PRX-IMP-36), from the stored series metadata:
  * the requested frame, frame 1 of an instance, or the middle frame of the middle instance of a
- * series. A whole slide image uses the image of its pyramid.
+ * series. A whole slide image uses the image of its pyramid. Video and the non-image modalities
+ * give undefined.
  */
 async function chooseImage(baseDir, { studyUID, seriesUID, instanceUID, frame }) {
   const reader = new FileDicomWebReader(baseDir);
@@ -30,11 +34,10 @@ async function chooseImage(baseDir, { studyUID, seriesUID, instanceUID, frame })
   if (!series?.length) {
     return undefined;
   }
-  // shortcut: a video gives 404 because its decode fails; check isVideo of the proxy if needed.
-  const isImage = item => !NON_IMAGE_MODALITIES.includes(Tags.getValue(item, Tags.Modality));
+  const isImage = item =>
+    !isVideo(item) && !NON_IMAGE_MODALITIES.includes(Tags.getValue(item, Tags.Modality));
   if (!instanceUID) {
-    const images = series.filter(isImage);
-    return images.length ? seriesImage(images) : undefined;
+    return seriesImage(series.filter(isImage));
   }
   const instance = series.find(item => Tags.getValue(item, Tags.SOPInstanceUID) === instanceUID);
   if (!instance || !isImage(instance)) {
@@ -44,7 +47,36 @@ async function chooseImage(baseDir, { studyUID, seriesUID, instanceUID, frame })
     return instanceImage(instance, series);
   }
   const count = Number(Tags.getValue(instance, Tags.NumberOfFrames)) || 1;
-  return Number(frame) <= count ? { metadata: instance, frame: Number(frame) } : undefined;
+  const number = Number(frame);
+  return number >= 1 && number <= count ? { metadata: instance, frames: [number] } : undefined;
+}
+
+/**
+ * The rendered image of the chosen frames. PALETTE COLOR uses the cs3d render of
+ * `create-dicomweb thumbnail`, which applies the palette (256 x 256, no parameters).
+ */
+async function renderChosen(baseDir, { studyUID, seriesUID }, chosen, options) {
+  const frames = [];
+  for (const number of chosen.frames) {
+    const pixelData = await readPixelData(baseDir, studyUID, seriesUID, chosen.metadata, number);
+    frames.push({
+      body: new Uint8Array(pixelData.binaryData),
+      transferSyntaxUid: pixelData.transferSyntaxUid,
+    });
+  }
+  if (isPaletteColor(chosen.metadata)) {
+    const [{ body, transferSyntaxUid }] = frames;
+    return { body: await cs3dRender(body, chosen.metadata, transferSyntaxUid), contentType: JPEG };
+  }
+  return renderFrame({ frames, metadata: chosen.metadata, ...options });
+}
+
+/** Writes a file through a temporary file and a rename, so that a reader never sees a part */
+async function writeAtomic(file, body) {
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await fs.promises.writeFile(temp, body);
+  await fs.promises.rename(temp, file);
 }
 
 /**
@@ -54,9 +86,11 @@ async function chooseImage(baseDir, { studyUID, seriesUID, instanceUID, frame })
  * builds on demand, this first builds those files in the build job manager: the series level
  * for an instance, and the study level for a series. A build error gives 503 or 500
  * (handleBuildError), as for a query.
- * - A thumbnail is stored at its path, and the next handler (thumbnailMap) serves it.
- * - A rendered resource is sent. A JPEG for a request with no query parameter is also stored at
- *   its path (PRX-IMP-37). The directory `rendered/` of an older layout goes to the next route.
+ * - A request with no render parameter (`viewport`, `window`, `quality`) is stored at its path
+ *   (PRX-IMP-37). The next handler (thumbnailMap) serves a thumbnail; a rendered resource is
+ *   sent. The directory `rendered/` of an older layout goes to the next route.
+ * - A request with render parameters is rendered and sent, also when a file is stored, and is
+ *   not stored. A malformed parameter gives 400.
  * @param {Object} options - Server params (dir, createIndexOnDemand, studyIndex, and the job limits)
  */
 export default function createMissingThumbnail(options) {
@@ -67,18 +101,25 @@ export default function createMissingThumbnail(options) {
   return async (req, res, next) => {
     const fullPath = `${baseDir}${req.staticWadoPath}`;
     const isRendered = req.staticWadoPath.endsWith('/rendered');
+    const query = new URLSearchParams(req.query ?? {});
+    const withParameters = hasRenderParameters(query);
     const stat = fs.statSync(fullPath, { throwIfNoEntry: false });
     if (stat?.isDirectory()) {
       next('route');
       return;
     }
-    if (stat) {
+    if (stat && !withParameters) {
       if (isRendered) {
         res.setHeader('content-type', JPEG);
         res.sendFile(path.resolve(fullPath));
         return;
       }
       next();
+      return;
+    }
+    const parameters = renderOptions(query);
+    if (!parameters) {
+      res.status(400).json({ error: 'Malformed viewport, window, or quality' });
       return;
     }
 
@@ -103,20 +144,11 @@ export default function createMissingThumbnail(options) {
       if (!chosen) {
         throw new Error('No such image');
       }
-      const pixelData = await readPixelData(
-        baseDir,
-        studyUID,
-        seriesUID,
-        chosen.metadata,
-        chosen.frame
-      );
-      image = await renderFrame({
-        frame: new Uint8Array(pixelData.binaryData),
-        transferSyntaxUid: pixelData.transferSyntaxUid,
-        metadata: chosen.metadata,
+      image = await renderChosen(baseDir, req.params, chosen, {
+        ...parameters,
         ...(isRendered
-          ? { ...renderOptions(new URLSearchParams(req.query)), accept: req.header('accept') }
-          : { ...THUMBNAIL_OPTIONS, accept: JPEG }),
+          ? { accept: req.header('accept') }
+          : { viewport: parameters.viewport ?? THUMBNAIL_OPTIONS.viewport, accept: JPEG }),
       });
     } catch (e) {
       console.warn('Thumbnail generation failed:', e?.message || e);
@@ -126,11 +158,11 @@ export default function createMissingThumbnail(options) {
       return;
     }
     const body = Buffer.from(image.body);
-    if (image.contentType === JPEG && !(isRendered && Object.keys(req.query ?? {}).length)) {
-      await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
-      await fs.promises.writeFile(fullPath, body);
+    const stored = image.contentType === JPEG && !withParameters;
+    if (stored) {
+      await writeAtomic(fullPath, body);
     }
-    if (!isRendered) {
+    if (stored && !isRendered) {
       next();
       return;
     }
