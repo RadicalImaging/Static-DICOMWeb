@@ -94,6 +94,7 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
 
   routerExpress.get(
     [
+      '/studies/:studyUID/thumbnail',
       '/studies/:studyUID/series/:seriesUID/thumbnail',
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/thumbnail',
     ],

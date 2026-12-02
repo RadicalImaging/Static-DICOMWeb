@@ -123,7 +123,7 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
       }
 
       // Step 9: Generate thumbnail and write at instance level
-      const writeThumbnailCallback = async (buffer, canvasDest) => {
+      const writeThumbnailCallback = async buffer => {
         if (!buffer) {
           console.warn(
             `No thumbnail buffer generated for series ${targetSeriesUID}, instance ${targetInstanceUID}`
@@ -141,13 +141,10 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
         console.log(`Series thumbnail written successfully for instance ${targetInstanceUID}`);
       };
 
-      // Generate thumbnail using StaticWado's internal method
-      await StaticWado.internalGenerateImage(
-        imageFrame,
-        null, // dataset - not needed when using metadata
-        targetInstanceMetadata,
-        frameTransferSyntaxUid,
-        writeThumbnailCallback
+      await writeThumbnailCallback(
+        await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(
+          () => undefined
+        )
       );
 
       console.log(`Series thumbnail generation completed for series ${targetSeriesUID}`);
@@ -401,8 +398,8 @@ export async function thumbnailMain(studyUID, options = {}) {
 
       const thumbnailFilename = framesToProcess.length > 1 ? `thumbnail-${frameNum}` : 'thumbnail';
 
-      // Callback to write thumbnail (receives buffer and canvasDest)
-      const writeThumbnailCallback = async (buffer, canvasDest) => {
+      // Writes the thumbnail; an undefined buffer (the render failed) only logs
+      const writeThumbnailCallback = async buffer => {
         if (!buffer) {
           console.warn(`No thumbnail buffer generated for frame ${frameNum}`);
           return;
@@ -419,12 +416,10 @@ export async function thumbnailMain(studyUID, options = {}) {
         console.log(`Thumbnail written successfully for frame ${frameNum} as ${thumbnailFilename}`);
       };
 
-      await StaticWado.internalGenerateImage(
-        imageFrame,
-        null,
-        targetInstanceMetadata,
-        frameTransferSyntaxUid,
-        writeThumbnailCallback
+      await writeThumbnailCallback(
+        await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(
+          () => undefined
+        )
       );
 
       console.log(`Thumbnail generation completed for frame ${frameNum}`);

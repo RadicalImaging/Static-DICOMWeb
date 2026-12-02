@@ -1,16 +1,17 @@
 import { handleHomeRelative, Tags } from '@radicalimaging/static-wado-util';
 import {
-  NON_IMAGE_MODALITIES,
   THUMBNAIL_OPTIONS,
   hasRenderParameters,
   instanceImage,
+  isImage,
   isPaletteColor,
-  isVideo,
   renderFrame,
   renderOptions,
   seriesImage,
+  studySeriesOrder,
 } from '@radicalimaging/static-wado-util/render/index.mjs';
 import { FileDicomWebReader, cs3dRender, readPixelData } from '@radicalimaging/create-dicomweb';
+import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { getBuildJobManager } from '../../util/buildJobManager.mjs';
@@ -28,16 +29,13 @@ const JPEG = 'image/jpeg';
  * series. A whole slide image uses the image of its pyramid. Video and the non-image modalities
  * give undefined.
  */
-async function chooseImage(baseDir, { studyUID, seriesUID, instanceUID, frame }) {
-  const reader = new FileDicomWebReader(baseDir);
+async function chooseImage(reader, { studyUID, seriesUID, instanceUID, frame }) {
   const series = await reader.readJsonFile(reader.getSeriesPath(studyUID, seriesUID), 'metadata');
   if (!series?.length) {
     return undefined;
   }
-  const isImage = item =>
-    !isVideo(item) && !NON_IMAGE_MODALITIES.includes(Tags.getValue(item, Tags.Modality));
   if (!instanceUID) {
-    return seriesImage(series.filter(isImage));
+    return seriesImage(series);
   }
   const instance = series.find(item => Tags.getValue(item, Tags.SOPInstanceUID) === instanceUID);
   if (!instance || !isImage(instance)) {
@@ -49,6 +47,41 @@ async function chooseImage(baseDir, { studyUID, seriesUID, instanceUID, frame })
   const count = Number(Tags.getValue(instance, Tags.NumberOfFrames)) || 1;
   const number = Number(frame);
   return number >= 1 && number <= count ? { metadata: instance, frames: [number] } : undefined;
+}
+
+/**
+ * The series to try, in order: the series of the request, or for a study the series of the
+ * study index by SeriesNumber (D12), with no series of a non-image modality.
+ */
+async function candidateSeries(reader, { studyUID, seriesUID }) {
+  if (seriesUID) {
+    return [seriesUID];
+  }
+  const list = await reader.readJsonFile(
+    reader.getStudyPath(studyUID, { path: 'series' }),
+    'index.json'
+  );
+  return studySeriesOrder(list ?? []).map(item => Tags.getValue(item, Tags.SeriesInstanceUID));
+}
+
+/**
+ * The rendered image of the request: the first series that gives one, for a study thumbnail.
+ * A series that fails is skipped, as in the proxy (PRX-IMP-9).
+ */
+async function renderRequest(baseDir, params, options) {
+  const reader = new FileDicomWebReader(baseDir);
+  let failure = new Error('No such image');
+  for (const seriesUID of await candidateSeries(reader, params)) {
+    try {
+      const chosen = await chooseImage(reader, { ...params, seriesUID });
+      if (chosen) {
+        return await renderChosen(baseDir, { ...params, seriesUID }, chosen, options);
+      }
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure;
 }
 
 /**
@@ -71,12 +104,23 @@ async function renderChosen(baseDir, { studyUID, seriesUID }, chosen, options) {
   return renderFrame({ frames, metadata: chosen.metadata, ...options });
 }
 
-/** Writes a file through a temporary file and a rename, so that a reader never sees a part */
+/**
+ * Writes a file through a temporary file and a rename, so that a reader never sees a part (as
+ * the directory store of the proxy). A failure deletes the temporary file, and logs.
+ * @returns {Promise<boolean>} true when the file is written
+ */
 async function writeAtomic(file, body) {
-  await fs.promises.mkdir(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await fs.promises.writeFile(temp, body);
-  await fs.promises.rename(temp, file);
+  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    await fs.promises.writeFile(temp, body);
+    await fs.promises.rename(temp, file);
+    return true;
+  } catch (error) {
+    console.warn('Could not store', file, error?.message || error);
+    await fs.promises.rm(temp, { force: true });
+    return false;
+  }
 }
 
 /**
@@ -140,11 +184,7 @@ export default function createMissingThumbnail(options) {
 
     let image;
     try {
-      const chosen = await chooseImage(baseDir, req.params);
-      if (!chosen) {
-        throw new Error('No such image');
-      }
-      image = await renderChosen(baseDir, req.params, chosen, {
+      image = await renderRequest(baseDir, req.params, {
         ...parameters,
         ...(isRendered
           ? { accept: req.header('accept') }
@@ -158,10 +198,8 @@ export default function createMissingThumbnail(options) {
       return;
     }
     const body = Buffer.from(image.body);
-    const stored = image.contentType === JPEG && !withParameters;
-    if (stored) {
-      await writeAtomic(fullPath, body);
-    }
+    const stored =
+      image.contentType === JPEG && !withParameters && (await writeAtomic(fullPath, body));
     if (stored && !isRendered) {
       next();
       return;
