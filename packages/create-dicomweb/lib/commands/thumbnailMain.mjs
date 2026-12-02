@@ -178,7 +178,13 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
  * @param {number} frameNumber - Frame number (1-based, default: 1)
  * @returns {Promise<Object>} - Object with binaryData, transferSyntaxUid, and contentType
  */
-async function readPixelData(baseDir, studyUID, seriesUID, instanceMetadata, frameNumber = 1) {
+export async function readPixelData(
+  baseDir,
+  studyUID,
+  seriesUID,
+  instanceMetadata,
+  frameNumber = 1
+) {
   const pixelDataTag = Tags.PixelData;
   const pixelData = instanceMetadata[pixelDataTag];
 

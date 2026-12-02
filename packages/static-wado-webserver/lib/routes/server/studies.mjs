@@ -109,6 +109,13 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
   );
   routerExpress.get(
     [
+      '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/rendered',
+      '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/frames/:frame/rendered',
+    ],
+    createMissingThumbnail(params)
+  );
+  routerExpress.get(
+    [
       '/studies/:studyUID/rendered',
       '/studies/:studyUID/series/:seriesUID/rendered',
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/rendered',
