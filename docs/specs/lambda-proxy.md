@@ -68,7 +68,25 @@ Retrieval:
   and series of a non-image modality (SEG, SR, DOC, PR, RTSTRUCT, RTPLAN, KO). A thumbnail
   request for a series or an instance of a non-image modality returns 404. For that request the
   proxy sends no upstream request, other than for metadata that S3 does not hold yet. The
-  thumbnail needs an upstream that has the `rendered` resource (D9).
+  deployment renders the thumbnail itself, so the upstream needs no `rendered` resource (D15).
+  The thumbnail shows the representative image of `PRX-USR-20`.
+- **PRX-USR-20** A client gets a rendered image of any image frame, and a representative image
+  of any image instance or series. The proxy and the Static-DICOMweb web server give the same
+  answer for the same stored data, so a static archive and the proxy behave the same way (D15).
+  - The resource of a frame is `frames/<n>/rendered` below the instance path. The resource of
+    an instance is `rendered` below the instance path, and shows the representative image of
+    the instance. The thumbnail of `PRX-USR-4` shows the representative image of an instance or
+    a series.
+  - The answer is a JPEG image. When the Accept header of the request names `image/jxl`, the
+    answer can be the stored JPEG XL image.
+  - The request can have the PS3.18 parameters `viewport` (width and height), `window` (center
+    and width), and `quality`.
+  - The representative image of a multi-frame instance is its first frame. The deployment does
+    not refuse a multi-frame instance.
+  - The representative image of a whole slide image shows the whole slide, not one tile of it.
+  - The exceptions of `PRX-USR-4` apply: video and the non-image modalities give 404.
+  - When the deployment holds the rendered resource of a path, a request for that path gets the
+    held image, also with other parameters (as D14).
 - **PRX-USR-5** A client can ask for a frame as single-part or multipart data, and in a
   compressed transfer syntax. The deployment gives only the variants that its configuration
   permits. The default configuration gives the stored multipart form only. A request with an
@@ -189,7 +207,7 @@ assumption fails, so an assumption is not a user requirement.
 ## Decisions
 
 Each line gives the result of one settled design question (Q1-Q35), or of one decision after
-the design questions (D1-D14). The requirement sections hold the current text. A later item
+the design questions (D1-D15). The requirement sections hold the current text. A later item
 can change an earlier item, and the line then says so.
 
 - **Q1 - Upstream scope.** The deployment has one upstream, which the configuration sets.
@@ -404,3 +422,10 @@ can change an earlier item, and the line then says so.
   query, S3 returns that file, and the proxy does not run. The deployment keeps this
   behaviour, because the static DICOMweb proxy of `dicomwebserver` behaves the same way. A
   client that needs the filter must not expect it from a path that S3 holds.
+- **D15 - Local render (changes D9, `PRX-USR-4`).** The proxy renders thumbnails and the
+  `rendered` resources itself, from the stored or fetched frames. It does not use the
+  `rendered` resource of the upstream: the upstream test of 2026-12-02 showed that the proxy had
+  no `rendered` route (404 for every modality), and that the upstream answers 400 for the
+  `rendered` resource of a multi-frame instance. The Static-DICOMweb web server uses the same
+  render rules, so that a static archive and the proxy answer the same way (`PRX-USR-20`). The
+  zip function keeps D9: no `canvas`, no `cs3d`, no container image (`PRX-IMP-38`).

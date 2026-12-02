@@ -8,7 +8,7 @@ adds. Not implemented yet: `PRX-IMP-13`, `-14`, `-17`, `-19`, `-20`,
 This document applies the user requirements of
 [Lambda DICOMweb proxy](../specs/lambda-proxy.md) (`PRX-USR`) to the code. The specification
 holds the user requirements, the scope, the releases, and the design decisions (Q1-Q35,
-D1-D14). You can change an implementation requirement (`PRX-IMP`) freely when a better
+D1-D15). You can change an implementation requirement (`PRX-IMP`) freely when a better
 approach appears. Record the change in this document.
 
 ## § Implementation requirements
@@ -39,7 +39,8 @@ Topology:
 - **PRX-IMP-4** One zip function (D9), `nodejs24.x`, with response streaming.
   `bin/build-lambda.mjs` bundles the function URL entry with esbuild. The zip also holds a
   `node_modules` with the packages that dcmjs-commands loads with a runtime `require` (dcmjs
-  and the WASM codecs). No `canvas`, `jsdom`, `cs3d`, or `ffmpeg`.
+  and the WASM codecs). No `canvas`, `jsdom`, `cs3d`, or `ffmpeg`. The local render of D15
+  uses the same WASM codecs, so the zip gets no new package (`PRX-IMP-38`).
 
 Miss handling:
 
@@ -49,8 +50,9 @@ Miss handling:
   instance metadata when S3 does not hold it (D5), one for the frame, and one more for the
   frame after a 406 or 500 (`PRX-IMP-24`). A variant that the deployment does not store adds
   one frame request. Each request can repeat one time after a 401 (`PRX-IMP-3`). A request for
-  several frames does this work for each frame. A series thumbnail is the exception to "only
-  that resource": it reads the metadata of the whole series (`PRX-IMP-9`).
+  several frames does this work for each frame. A series thumbnail, and the thumbnail or the
+  `rendered` resource of a whole slide VOLUME instance, are the exceptions to "only that
+  resource": they read the metadata of the whole series (`PRX-IMP-9`, `PRX-IMP-34`).
 - **PRX-IMP-6** Metadata: fetch, rewrite BulkDataURI values, store in S3, then respond. The
   proxy gives series and instance metadata only. A request for the study-level
   `studies/<s>/metadata` returns 404, because its answer must hold the metadata of every series.
@@ -60,15 +62,18 @@ Miss handling:
   response keeps the memory use small. Change to a stream when larger objects must pass.
 - **PRX-IMP-8** Compression runs per frame, when the frame arrives. The proxy stores only the
   frames that clients requested. No series-level derived work.
-- **PRX-IMP-9** (`PRX-USR-4`) A thumbnail miss reads the stored metadata (the metadata handler fills a
-  miss), then gets `frames/<n>/rendered?viewport=256,256` from the upstream (D9). An instance
-  uses its first frame. A series uses its middle instance and the middle frame of that
-  instance. A study queries `studies/<s>/series`, drops the non-image modalities, sorts by
-  SeriesNumber, and uses the first series that gives a thumbnail (D12). A series that gives none
-  (video, or an upstream 4xx other than 429) is skipped; another upstream error ends the
+- **PRX-IMP-9** (`PRX-USR-4`) A thumbnail miss reads the stored metadata (the metadata handler
+  fills a miss), gets the stored frame (the frames handler fills a miss), and renders it with
+  the rules `PRX-IMP-33` to `PRX-IMP-36` and a viewport of 256 x 256 (D15). The proxy sends no
+  `rendered` request to the upstream. An instance uses its first frame. A series uses its middle
+  instance and the middle frame of that instance. A whole slide image uses the image of
+  `PRX-IMP-34`. A study queries `studies/<s>/series`, drops the non-image modalities, sorts by
+  SeriesNumber, and uses the first series that gives a thumbnail (D12). A series that gives
+  none (video, or an upstream 4xx other than 429) is skipped; another upstream error ends the
   request. A series or instance request whose metadata has a non-image modality returns 404
-  before the `rendered` request. The proxy stores the JPEG at the `create-dicomweb thumbnail`
-  key. No thumbnail for video.
+  before the frame request. The proxy stores the JPEG at the `create-dicomweb thumbnail` key.
+  No thumbnail for video. The web server makes a missing thumbnail with the same rules
+  (`PRX-IMP-38`).
 - **PRX-IMP-15** A frame that the rule compresses (`PRX-USR-8`): fetch the original, encode,
   store, then answer from memory in the requested form.
 - **PRX-IMP-16** (`PRX-USR-8`, `PRX-USR-15`) The rule reads the metadata attributes and the transfer syntax of the frame
@@ -126,6 +131,72 @@ Miss handling:
   an operator permits a lossy extension, for example `jpeg`, the edge maps a DICOMweb request
   with `Accept: image/jpeg` to the variant path. For lossless data that request gets 406, not
   the default form of D13.
+
+Rendered resources (`PRX-USR-20`, D15). The rules `PRX-IMP-33` to `PRX-IMP-37` apply to the proxy
+and to the web server:
+
+- **PRX-IMP-33** (`PRX-USR-20`, rule a) A frame that a browser shows as it is goes out as the
+  stored bytes, unchanged:
+  - The frame qualifies when Bits Stored is 8 or less, and PhotometricInterpretation is
+    MONOCHROME2, RGB, or `YBR_*`. A frame with more bits (for example 12-bit or 16-bit
+    MONOCHROME2) needs a window, and goes to `PRX-IMP-35`. MONOCHROME1 also goes to
+    `PRX-IMP-35`.
+  - A JPEG baseline frame (`1.2.840.10008.1.2.4.50`) goes out as `image/jpeg`.
+  - A JPEG XL frame (`.110`, `.111`, `.112`) goes out as `image/jxl` only when the Accept header
+    names `image/jxl`, because most browsers do not decode JPEG XL.
+  - Otherwise a JPEG XL JPEG recompression frame (`.111`) goes out as the JPEG baseline bytes
+    that it holds: `transcodeFrame` repacks the bitstream with no pixel decode, and gives the
+    original JPEG back. The other JPEG XL frames go to `PRX-IMP-35`.
+  - A request with a `window` parameter goes to `PRX-IMP-35`. The rule ignores `viewport` and
+    `quality`.
+- **PRX-IMP-34** (`PRX-USR-20`, rule b) The thumbnail and the instance `rendered` resource of
+  a whole slide image use one image of the pyramid. A whole slide VOLUME instance has the WSI
+  SOP class, `VOLUME` in ImageType, and more than one frame. The pyramid holds the WSI
+  instances of the same series with the same PyramidUID (0008,0019). With no PyramidUID, the
+  pyramid holds the instances with the same FrameOfReferenceUID and ContainerIdentifier. The
+  image is frame 1 of the instance of the pyramid with `THUMBNAIL` in ImageType and one frame.
+  With no such instance, the image is frame 1 of the VOLUME level with the fewest pixels
+  (TotalPixelMatrixColumns x TotalPixelMatrixRows). A series thumbnail of a series with a
+  VOLUME instance uses the pyramid of the first VOLUME instance. A LABEL or OVERVIEW instance is
+  never the image of a series. `PRX-IMP-33` applies to the frame of the image.
+- **PRX-IMP-35** (`PRX-USR-20`, rule c) Every other frame is decoded and rendered in process:
+  - `decodeFrame` of `@dcmjs-org/commands/pixel` decodes the frame with the WASM codecs. The
+    stored metadata describes the stored frame (`PRX-USR-15`).
+  - Grayscale: Bits Stored, then RescaleSlope and RescaleIntercept, then the linear VOI window
+    of PS3.3 C.11.2.1.2. The window is the `window` parameter, else the first WindowCenter and
+    WindowWidth of the metadata, else the range of the frame. MONOCHROME1 is inverted.
+  - Colour: samples over 8 bits are shifted to 8 bits. `YBR_FULL` and `YBR_FULL_422` of a
+    syntax that decodes to the stored samples (native, deflate, RLE) are converted to RGB. The
+    JPEG, JPEG 2000, and JPEG XL decoders give RGB.
+  - The image is fitted into the `viewport`, with its aspect ratio, and is never enlarged.
+  - `encodeFrame` encodes the image as JPEG baseline, with the `quality` parameter (default 90).
+  - Not done (known limits): the VOI LUT sequence, the windows of the per-frame functional
+    groups, VOILUTFunction SIGMOID, the PS3.18 `viewport` source region, and PALETTE COLOR (the
+    render shows the indices). The fit takes the nearest sample, not an area average. The JPEG
+    encoder of `@cornerstonejs/dicom-codec` 1.2.0 fails when the JPEG is larger than the
+    samples, for example for an image under about 32 x 32 pixels.
+- **PRX-IMP-36** (`PRX-USR-20`, rule d) The instance `rendered` resource renders frame 1, also
+  for a multi-frame instance that is not a whole slide image. The proxy does not copy the 400
+  of the upstream. A frame number over NumberOfFrames gives 404.
+- **PRX-IMP-37** (`PRX-USR-20`, rule e, `PRX-IMP-26`) A rendered result is stored with the key
+  form of the thumbnail: at the path of the request, `<instance>/rendered` or
+  `<instance>/frames/<n>/rendered`, as `image/jpeg`. So the second request is a storage hit.
+  Only a JPEG answer to a request with no query parameter is stored, because S3 ignores the
+  query string (D14). A thumbnail always has its fixed viewport, and is always stored. A JPEG
+  XL answer is not stored, and has `Cache-Control: no-store`, because the CloudFront cache key
+  has no Accept header. `fileToContentType` gives `image/jpeg` to a stored `rendered` file with
+  no extension, so an upload of a web server directory keeps the type. The web server writes
+  the same file. When its directory has the older `rendered/` directory (`rendered/1.jpg`,
+  `index.mp4`, `index.pdf`), the older handler serves it.
+- **PRX-IMP-38** (`PRX-USR-20`, D15) One shared module holds the rules `PRX-IMP-33` to
+  `PRX-IMP-36`: `@radicalimaging/static-wado-util/render` (`renderFrame`, `instanceImage`,
+  `seriesImage`, `renderOptions`, `NON_IMAGE_MODALITIES`). The proxy and the web server both
+  depend on `static-wado-util`. Each caller reads the metadata and the frame from its own
+  store: the proxy with the frames handler, the web server with `readPixelData` of
+  `create-dicomweb`. The module uses `@dcmjs-org/commands/pixel` for the decode and the encode,
+  so it has no `canvas`, `jsdom`, or `cs3d`. The `create-dicomweb thumbnail` command still
+  renders with `cs3d` (an open decision). The packaging options are in the appendix section
+  "Packaging of the local render".
 
 Storage format:
 
@@ -244,6 +315,23 @@ Cloud portability and Release 1 deployment:
   `ReservedConcurrency` (default 20; 0 sets no limit) limits the concurrent runs of the
   function, so a burst of pass-through queries cannot use all of the Lambda concurrency of the
   account.
+
+## Appendix: packaging of the local render
+
+Rule c (`PRX-IMP-35`) needs a decoder and a JPEG encoder in the zip function. The limits of a
+zip function are 50 MB zipped (direct upload) and 250 MB unzipped. Before this change the zip
+already held the WASM codecs of `@cornerstonejs/dicom-codec` 1.2.0 for the compression rule.
+
+| Option | Content | Effect |
+| --- | --- | --- |
+| A. Zip with native `canvas` | `canvas` built for Amazon Linux (x64 or arm64), with cairo and pango, plus `cs3d` and `jsdom` | A build on Linux for each architecture. The native libraries add tens of MB, near the 50 MB zipped limit. Reuses the `create-dicomweb` render as it is. |
+| B. Container image | The Lambda container image with `canvas` and `cs3d` (the Q14 answer before D9) | Up to 10 GB. Needs an image build and a registry, and a second function. Slower cold start. |
+| C. WASM codecs, no canvas (recommended, done) | `decodeFrame` and `encodeFrame` (JPEG baseline, libjpeg-turbo WASM) of `@dcmjs-org/commands/pixel`, and about 100 lines of window and fit code in `static-wado-util/render` | No new package in the zip. One function, one architecture-free build. |
+| D. Pure JavaScript JPEG encoder | `jpeg-js` (a dependency of dcmjs-commands) in place of the WASM encoder | Not necessary: option C already has an encoder. |
+
+The decision is option C. The esbuild bundle (`dist/lambda/index.mjs`) grows by the render
+module only; the `node_modules` of the zip does not change. The `create-dicomweb` render
+(`cs3d`, `getRenderedBuffer`) stays for the `thumbnail` command, because it needs `canvas`.
 
 ## Appendix: facts
 
