@@ -1,4 +1,3 @@
-import dcmjs from 'dcmjs';
 import {
   selectTargetSyntax,
   imageInfoFromDict,
@@ -12,6 +11,7 @@ import {
 } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import uids from '@radicalimaging/static-wado-util/uids.mjs';
 import { Tags } from '@radicalimaging/static-wado-util/dictionary/Tags.mjs';
+import { isVideo } from '@radicalimaging/static-wado-util/render/index.mjs';
 import { errorResponse } from '../handle.mjs';
 import { decodedBody, storedJson } from '../stores/decodedBody.mjs';
 import { storeInstanceMetadata } from './metadata.mjs';
@@ -19,13 +19,6 @@ import { instanceDir } from './instance.mjs';
 import { boundaryOf, firstPart, storeParts, storedResponse } from './parts.mjs';
 
 const WSI = '1.2.840.10008.5.1.4.1.1.77.1.6';
-/** The video SOP classes of `selectTargetSyntax` of dcmjs-commands, which does not export them */
-const VIDEO_SOP_CLASSES = [
-  '1.2.840.10008.5.1.4.1.1.77.1.1.1',
-  '1.2.840.10008.5.1.4.1.1.77.1.2.1',
-  '1.2.840.10008.5.1.4.1.1.77.1.4.1',
-];
-const { isVideoTransferSyntax } = dcmjs.constants;
 
 const OCTET_STREAM = 'application/octet-stream';
 const JPEG = 'image/jpeg';
@@ -108,15 +101,6 @@ export function frameAccept(transferSyntaxUid, syntaxes = UPSTREAM_SYNTAXES) {
 
 /** The `Accept` of a frame of a video-capable instance: the stored form (PRX-IMP-18) */
 const STORED_FORM_ACCEPT = 'multipart/related; type="application/octet-stream"; transfer-syntax=*';
-
-/**
- * True for a video-capable instance (PRX-USR-16, PRX-IMP-18): a video SOP class, or a video
- * transfer syntax in (0008,3002) of the stored metadata.
- * @param {Object} metadata - The stored instance metadata
- */
-export const isVideo = metadata =>
-  VIDEO_SOP_CLASSES.includes(Tags.getValue(metadata, Tags.SOPClassUID)) ||
-  Boolean(isVideoTransferSyntax(Tags.getValue(metadata, Tags.AvailableTransferSyntaxUID)));
 
 /**
  * Gets one frame from the upstream (PRX-IMP-24) with `accept`, and after a 406 or 500 with the

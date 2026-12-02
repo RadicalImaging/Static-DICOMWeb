@@ -16,6 +16,8 @@ var EXTENSIONS = {
 /** Query keys that shape a QIDO answer, and do not filter it. `limit` and `offset` filter. */
 var NOT_FILTERS = ['includefield', 'fuzzymatching'];
 var PAGE_SIZE = 1000;
+/** The PS3.18 render parameters: a rendered or thumbnail request with one is never stored */
+var RENDER_PARAMETERS = ['viewport', 'window', 'quality'];
 /** The UID pattern of the router */
 var UID = /^(?:\d+\.)*\d+$/;
 
@@ -49,6 +51,9 @@ function onlyFilter(querystring, allowed) {
  * - `studies?StudyInstanceUID=<uid>` (no other filter): `studies/<uid>`;
  * - `studies/<s>/series?SeriesInstanceUID=<x>` or `studies/<s>/series/<x>` (no other filter):
  *   `studies/<s>/series/<x>/series-singleton.json`;
+ * - `.../rendered` or `.../thumbnail` with a render parameter (`viewport`, `window`, `quality`):
+ *   `.../rendered/parameters` or `.../thumbnail/parameters`, with the query string, so that the
+ *   proxy renders it and S3 never answers it (PRX-IMP-37);
  * - other requests: unchanged.
  * A mapped query loses its query string.
  * @param {{uri: string, querystring: Object, headers: Object}} request - `querystring` and
@@ -67,6 +72,15 @@ function mapRequest(request, options) {
   var mapped = function (key) {
     return { uri: opts.root + '/' + key, querystring: {} };
   };
+
+  if (/\/(rendered|thumbnail)$/.test(path)) {
+    for (var name in query) {
+      if (RENDER_PARAMETERS.indexOf(name.toLowerCase()) !== -1) {
+        return { uri: uri + '/parameters', querystring: query };
+      }
+    }
+    return { uri: uri, querystring: query };
+  }
 
   if (/\/frames\/\d+$/.test(path)) {
     var accept = request.headers && request.headers.accept && request.headers.accept.value;

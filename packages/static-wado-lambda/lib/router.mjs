@@ -17,9 +17,9 @@ const routes = [
   ],
   [
     'thumbnail',
-    `${study}(?:/series/(?<seriesUID>${UID})(?:/instances/(?<sopUID>${UID}))?)?/thumbnail`,
+    `${study}(?:/series/(?<seriesUID>${UID})(?:/instances/(?<sopUID>${UID}))?)?/thumbnail(?:/parameters)?`,
   ],
-  ['rendered', `${instance}(?:/frames/(?<frames>\\d+))?/rendered`],
+  ['rendered', `${instance}(?:/frames/(?<frames>\\d+))?/rendered(?:/parameters)?`],
   ['part10', instance],
   ['collection', `collections/(?<collection>[\\w-]+)/studies(?:/(?<offset>\\d+))?`],
 ].map(([kind, pattern]) => [kind, new RegExp(`^(?:${pattern})$`)]);

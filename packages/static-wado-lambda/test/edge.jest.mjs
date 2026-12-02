@@ -68,6 +68,16 @@ describe('mapRequest', () => {
     }
   });
 
+  it('maps a rendered or thumbnail request with render parameters to a key that S3 never holds', () => {
+    expect(map(`${frame}/rendered`, { viewport: '64,64' }).uri).toBe(
+      `${frame}/rendered/parameters`
+    );
+    expect(map('/dicomweb/studies/1.2/thumbnail', { quality: '50' }).uri).toBe(
+      '/dicomweb/studies/1.2/thumbnail/parameters'
+    );
+    expect(map(`${frame}/rendered`).uri).toBe(`${frame}/rendered`);
+  });
+
   it('leaves other queries and requests unchanged', () => {
     const query = { PatientName: 'A*' };
     expect(map('/dicomweb/studies', query)).toEqual({

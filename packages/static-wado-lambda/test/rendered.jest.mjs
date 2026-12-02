@@ -3,7 +3,14 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { wrapMultipart } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
-import { renderFixtures, STUDY, SERIES, SOP } from '../../static-wado-util/test/renderFixtures.mjs';
+import { decodeFrame, JPEG_BASELINE } from '@dcmjs-org/commands/pixel';
+import {
+  jpegSize,
+  renderFixtures,
+  STUDY,
+  SERIES,
+  SOP,
+} from '../../static-wado-util/test/renderFixtures.mjs';
 import { createContext } from '../lib/context.mjs';
 import { directoryStore } from '../lib/stores/directory.mjs';
 import { createLocalServer } from '../lib/localServer.mjs';
@@ -90,13 +97,21 @@ describe('rendered resources', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  // API contract: PRX-IMP-33 (rule a), a stored 8-bit JPEG baseline frame goes out unchanged
-  it('gives the stored JPEG baseline bytes of an 8-bit frame unchanged, and stores them', async () => {
+  // API contract: PRX-IMP-33 (rule a), PRX-IMP-37 (rule e): a stored 8-bit JPEG baseline frame
+  // that fits goes out unchanged and is stored; a larger one is fitted into the viewport
+  it('gives an 8-bit JPEG frame unchanged when it fits, and fits a larger one into the viewport', async () => {
     const key = `${instanceDir(SOP.jpeg)}/frames/1/rendered`;
     const response = await fetch(`${proxyUrl}/${key}`);
     expect(response.headers.get('content-type')).toBe('image/jpeg');
     expect((await bytes(response)).equals(frameOf(SOP.jpeg).body)).toBe(true);
     expect((await store.get(key)).body.equals(frameOf(SOP.jpeg).body)).toBe(true);
+    requests = [];
+    await fetch(`${proxyUrl}/${key}`);
+    expect(requests).toEqual([]);
+
+    const small = await bytes(await fetch(`${proxyUrl}/${key}?viewport=32,32`));
+    expect(jpegSize(small)).toEqual({ rows: 32, columns: 32 });
+    expect((await fetch(`${proxyUrl}/${key}?viewport=,32`)).status).toBe(400);
   });
 
   // API contract: PRX-IMP-34 (rule b), a whole slide image uses its THUMBNAIL instance
@@ -126,7 +141,14 @@ describe('rendered resources', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('image/jpeg');
     const body = await bytes(response);
-    expect(body.subarray(0, 2).toString('hex')).toBe('ffd8');
+    const info = { rows: 64, columns: 64, samplesPerPixel: 1, bitsAllocated: 8 };
+    const pixels = await decodeFrame(body, info, JPEG_BASELINE);
+    // The window 40 / 400 maps the ramp to 0 at the left, 255 at the right
+    expect([pixels[0] < 8, Math.abs(pixels[32] - 130) < 8, pixels[63] > 247]).toEqual([
+      true,
+      true,
+      true,
+    ]);
     expect((await store.get(key)).body.equals(body)).toBe(true);
   });
 });

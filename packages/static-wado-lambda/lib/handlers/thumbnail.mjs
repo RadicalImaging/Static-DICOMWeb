@@ -3,7 +3,9 @@ import { Tags } from '@radicalimaging/static-wado-util/dictionary/Tags.mjs';
 import {
   NON_IMAGE_MODALITIES,
   THUMBNAIL_OPTIONS,
+  hasRenderParameters,
   instanceImage,
+  isVideo,
   isWsiVolume,
   renderFrame,
   renderOptions,
@@ -11,7 +13,7 @@ import {
 } from '@radicalimaging/static-wado-util/render/index.mjs';
 import { errorResponse } from '../handle.mjs';
 import { storedJson } from '../stores/decodedBody.mjs';
-import { isVideo, loadInstanceMetadata, storedFrame } from './frames.mjs';
+import { loadInstanceMetadata, storedFrame } from './frames.mjs';
 import { instanceDir } from './instance.mjs';
 import { seriesMetadata } from './metadata.mjs';
 
@@ -30,10 +32,10 @@ async function loadSeriesMetadata(route, context) {
 }
 
 /**
- * The instance and frame to render (PRX-IMP-34, PRX-IMP-36): the requested frame; frame 1 of an
- * instance; the middle frame of the middle instance of a series. A whole slide image uses the
+ * The instance and frames to render (PRX-IMP-34, PRX-IMP-36): the requested frame; frame 1 of
+ * an instance; the middle frame of the middle instance of a series. A whole slide image uses the
  * image of its pyramid.
- * @returns {Promise<{metadata: Object, frame: number}|undefined>} undefined when unknown
+ * @returns {Promise<{metadata: Object, frames: number[]}|undefined>} undefined when unknown
  */
 async function chooseImage(route, context) {
   if (!route.sopUID) {
@@ -42,7 +44,7 @@ async function chooseImage(route, context) {
   }
   const instance = await loadInstanceMetadata(route, context);
   if (!instance || route.frames) {
-    return instance && { metadata: instance, frame: route.frames[0] };
+    return instance && { metadata: instance, frames: route.frames };
   }
   return instanceImage(
     instance,
@@ -51,40 +53,42 @@ async function chooseImage(route, context) {
 }
 
 /**
- * The rendered image of a route (PRX-IMP-33 to PRX-IMP-36), from the stored frame (the frames
+ * The rendered image of a route (PRX-IMP-33 to PRX-IMP-36), from the stored frames (the frames
  * handler fills a miss).
+ * shortcut: PALETTE COLOR renders its indices as gray (PRX-IMP-35).
  * @returns {Promise<{body: Uint8Array, contentType: string}|undefined>} undefined for an unknown
  *   instance or frame, a non-image modality, or a video
  */
 async function renderImage(route, options, context) {
   const image = await chooseImage(route, context);
+  if (!image || isVideo(image.metadata)) {
+    return undefined;
+  }
+  const count = Number(Tags.getValue(image.metadata, Tags.NumberOfFrames)) || 1;
   if (
-    !image ||
     NON_IMAGE_MODALITIES.includes(Tags.getValue(image.metadata, Tags.Modality)) ||
-    isVideo(image.metadata) ||
-    image.frame > (Number(Tags.getValue(image.metadata, Tags.NumberOfFrames)) || 1)
+    image.frames.some(frame => frame < 1 || frame > count)
   ) {
     return undefined;
   }
   const sopUID = Tags.getValue(image.metadata, Tags.SOPInstanceUID);
-  const found = await storedFrame({ ...route, sopUID }, image.frame, context);
-  return (
-    found &&
-    renderFrame({
-      frame: found.part.body,
-      transferSyntaxUid: found.part.transferSyntaxUid,
-      metadata: image.metadata,
-      ...options,
-    })
-  );
+  const frames = [];
+  for (const frame of image.frames) {
+    const found = await storedFrame({ ...route, sopUID }, frame, context);
+    if (!found) {
+      return undefined;
+    }
+    frames.push(found.part);
+  }
+  return renderFrame({ frames, metadata: image.metadata, ...options });
 }
 
 /**
  * The thumbnail of the first series, by SeriesNumber, that gives one. Non-image modalities are
- * not tried. A series that gives no thumbnail (video, or an upstream 4xx other than 429) is
- * skipped; other upstream errors end the request.
+ * not tried. A series that gives no thumbnail (video, an upstream 4xx other than 429, or a
+ * render error) is skipped; an upstream 429 or 5xx ends the request.
  */
-async function studyThumbnail(route, context) {
+async function studyThumbnail(route, options, context) {
   const number = series => {
     const value = Number(Tags.getValue(series, Tags.SeriesNumber) ?? NaN);
     return Number.isNaN(value) ? Infinity : value;
@@ -95,20 +99,15 @@ async function studyThumbnail(route, context) {
   for (const series of candidates) {
     const seriesUID = Tags.getValue(series, Tags.SeriesInstanceUID);
     try {
-      const image = await renderImage(
-        { studyUID: route.studyUID, seriesUID },
-        THUMBNAIL_OPTIONS,
-        context
-      );
+      const image = await renderImage({ studyUID: route.studyUID, seriesUID }, options, context);
       if (image) {
         return image;
       }
     } catch (error) {
-      const skip =
-        error instanceof DicomWebFetchError && error.status < 500 && error.status !== 429;
-      if (!skip) {
+      if (error instanceof DicomWebFetchError && (error.status >= 500 || error.status === 429)) {
         throw error;
       }
+      console.warn('Study thumbnail: series skipped', seriesUID, error.message);
     }
   }
   return undefined;
@@ -136,35 +135,50 @@ async function answer(image, key, context) {
 
 /**
  * Thumbnail miss (PRX-USR-4, PRX-IMP-9): a JPEG for a viewport of 256 x 256, rendered locally
- * from the stored frame, and stored at the `create-dicomweb thumbnail` key. A study uses the
+ * from the stored frames, and stored at the `create-dicomweb thumbnail` key. A study uses the
  * first series that gives a thumbnail. A video instance, and a series or instance of a
- * non-image modality, give 404 with no frame request.
+ * non-image modality, give 404 with no frame request. A request with render parameters (the
+ * edge maps it to `thumbnail/parameters`) uses them, and is not stored.
  */
 export async function thumbnail(route, request, context) {
   const { studyUID, seriesUID, sopUID } = route;
+  const parameters = renderOptions(route.query);
+  if (!parameters) {
+    return errorResponse({ status: 400 });
+  }
+  const options = {
+    ...parameters,
+    viewport: parameters.viewport ?? THUMBNAIL_OPTIONS.viewport,
+    accept: JPEG,
+  };
   const image = seriesUID
-    ? await renderImage(route, { ...THUMBNAIL_OPTIONS, accept: JPEG }, context)
-    : await studyThumbnail(route, context);
+    ? await renderImage(route, options, context)
+    : await studyThumbnail(route, options, context);
   const dir = `studies/${studyUID}${seriesUID ? `/series/${seriesUID}` : ''}${
     sopUID ? `/instances/${sopUID}` : ''
   }`;
-  return answer(image, `${dir}/thumbnail`, context);
+  return answer(image, !hasRenderParameters(route.query) && `${dir}/thumbnail`, context);
 }
 
 /**
  * Rendered miss (PRX-USR-21): `instances/<sop>/rendered` and `.../frames/<n>/rendered`, with
  * the PS3.18 parameters `viewport`, `window` and `quality`. Only a JPEG answer to a request with
- * no query parameter is stored, at the path of the request (PRX-IMP-37).
+ * no render parameter is stored, at the path of the request (PRX-IMP-37). The edge maps a
+ * request with render parameters to `rendered/parameters`, a key that S3 never holds.
  */
 export async function rendered(route, request, context) {
+  const parameters = renderOptions(route.query);
+  if (!parameters) {
+    return errorResponse({ status: 400 });
+  }
   const image = await renderImage(
     route,
-    { ...renderOptions(route.query), accept: request?.headers.get('accept') ?? '' },
+    { ...parameters, accept: request?.headers.get('accept') ?? '' },
     context
   );
-  const key = route.query?.size
-    ? undefined
-    : `${instanceDir(route)}${route.frames ? `/frames/${route.frames[0]}` : ''}/rendered`;
+  const key =
+    !hasRenderParameters(route.query) &&
+    `${instanceDir(route)}${route.frames ? `/frames/${route.frames[0]}` : ''}/rendered`;
   return answer(image, key, context);
 }
 

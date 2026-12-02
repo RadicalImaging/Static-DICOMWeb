@@ -59,7 +59,9 @@ The handlers store the files that `create-dicomweb` writes, gzipped, through `pu
 | `frames` | `.../frames/<n>.<extension>` (a permitted variant) | `.../frames/<n>.<extension>`: single-part, only for the stored syntax |
 | `bulkdata` | `.../instances/<sop>/bulkdata/<tagpath>`, or `.../bulkdata/hash/<hash>` for an upstream BulkDataURI with no key form (a query string) | the same key, multipart |
 | `part10` | `.../instances/<sop>` | `.../instances/<sop>/index.mht.gz` |
-| `thumbnail` | `studies/<s>[/series/<x>[/instances/<sop>]]/thumbnail` | the same key, `image/jpeg`. A study uses the first series, by SeriesNumber, that gives a thumbnail; it skips `NON_IMAGE_MODALITIES` (SEG, SR, DOC, PR, RTSTRUCT, RTPLAN, KO). A series or instance of these modalities, and video, give 404 |
+| `thumbnail` | `studies/<s>[/series/<x>[/instances/<sop>]]/thumbnail` | the same key, `image/jpeg`, rendered locally from the stored frames (`PRX-IMP-9`). A study uses the first series, by SeriesNumber, that gives a thumbnail; it skips `NON_IMAGE_MODALITIES` (SEG, SR, DOC, PR, RTSTRUCT, RTPLAN, KO). A series or instance of these modalities, and video, give 404. A whole slide image uses its THUMBNAIL instance (`PRX-IMP-34`) |
+| `rendered` | `.../instances/<sop>/rendered`, `.../instances/<sop>/frames/<n>/rendered` | the same key, `image/jpeg`, rendered locally (`PRX-IMP-33` to `PRX-IMP-37`). An instance renders frame 1, or the pyramid image of a whole slide image |
+| `thumbnail`, `rendered` | the same paths with `viewport`, `window`, or `quality`; the edge maps them to `<path>/parameters` | not stored: S3 never holds the key, so the parameters always apply |
 
 A frame miss asks the upstream for a form of the final syntax in (0008,3002) of the stored
 metadata: JPEG baseline for `.111`, the syntax itself when the upstream sends it
@@ -146,8 +148,9 @@ The role has no `kms:Decrypt`, so the secret must use the AWS managed key.
 The output `DicomWebRoot` is the DICOMweb root for a client. The bucket has
 `DeletionPolicy: Retain`, so a stack delete keeps the stored data.
 
-Thumbnails come from the upstream `frames/<n>/rendered?viewport=256,256`, which the IDC public
-proxy supports.
+The proxy renders thumbnails and the `rendered` resources itself, from the stored frames, with
+the WASM codecs of `@dcmjs-org/commands/pixel` (D16). It sends no `rendered` request to the
+upstream.
 
 ## Upstream requirements, storage, and auditing
 
@@ -157,10 +160,9 @@ proxy supports.
 |---|---|---|
 | Metadata | WADO-RS `studies/<s>/series/<x>[/instances/<sop>]/metadata` | every resource; the frame and thumbnail handlers read the stored metadata |
 | Queries | QIDO-RS `studies`, `series`, `instances`, with `StudyInstanceUID` and `SeriesInstanceUID` | exact-UID indexes, pass-through queries, study thumbnails |
-| Frames | WADO-RS `frames/<n>` with `multipart/related; type=...; transfer-syntax=...`, and a fallback with the default `Accept` after a 406 or 500 | frames, and the source of the compression rule. List the syntaxes that the upstream sends in `upstreamSyntaxes` |
+| Frames | WADO-RS `frames/<n>` with `multipart/related; type=...; transfer-syntax=...`, and a fallback with the default `Accept` after a 406 or 500 | frames, the source of the compression rule, and the source of thumbnails and rendered resources. List the syntaxes that the upstream sends in `upstreamSyntaxes` |
 | Bulkdata | the BulkDataURI values of the upstream metadata | non-pixel bulkdata |
 | Part 10 | WADO-RS instance with `transfer-syntax=*` | Part 10 retrieve |
-| Rendered | `frames/<n>/rendered?viewport=256,256` with `Accept: image/jpeg` | thumbnails. An upstream with no rendered resource gives no thumbnails |
 | Auth | none, or `Authorization: Bearer <token>` | `auth` in the configuration. A 401 reads the token again and repeats the request one time. The proxy does no OAuth refresh: for a short-lived token (the Google Healthcare store, about one hour), a scheduled job must write a new token to the secret |
 
 The proxy sends the bearer token only to the origin of the `upstream` URL. An absolute
