@@ -32,14 +32,13 @@ async function passThrough(route, request, context) {
   // Buffered, so that an upstream body that fails gives an error and not a cut 200.
   const body = response.status === 204 ? null : await response.arrayBuffer();
   const type = response.headers.get('content-type');
-  return new Response(body, {
-    status: response.status,
-    headers: {
-      // A JSON answer is DICOM JSON (PRX-USR-22)
-      'Content-Type': !type || type.includes('json') ? 'application/dicom+json' : type,
-      'Cache-Control': SHORT_CACHE,
-    },
-  });
+  const headers = { 'Cache-Control': SHORT_CACHE };
+  if (body?.byteLength) {
+    // A JSON search answer is DICOM JSON (PRX-USR-22); an error keeps its own type
+    const json = response.ok && (!type || type.includes('json'));
+    headers['Content-Type'] = json ? 'application/dicom+json' : type || 'application/octet-stream';
+  }
+  return new Response(body, { status: response.status, headers });
 }
 
 /**

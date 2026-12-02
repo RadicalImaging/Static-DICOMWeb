@@ -148,7 +148,8 @@ Storage format:
     release stored keeps its old type until an operator uploads it again. A web server answer
     that a build makes in memory also has `application/dicom+json`. Express adds
     `; charset=utf-8` to a string body, so the parameter can differ; the media type is the same.
-    A pass-through query answer of the proxy with a JSON type gets `application/dicom+json`.
+    A successful pass-through query answer of the proxy with a JSON type gets
+    `application/dicom+json`. An upstream error answer keeps its own type.
   - `dicomwebjs` of dcmjs-commands parses a body as JSON only when the type contains
     `application/json` (`httprequest` of `src/webRetrieve.js`), so it does not parse these
     answers.

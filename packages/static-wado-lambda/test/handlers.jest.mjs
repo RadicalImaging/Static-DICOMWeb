@@ -64,6 +64,10 @@ describe('metadata and query handlers', () => {
     upstream = http.createServer((req, res) => {
       requests.push(req.url);
       const body = responses[req.url];
+      if (body === null) {
+        res.writeHead(204).end();
+        return;
+      }
       if (!body) {
         res.writeHead(404).end();
         return;
@@ -225,5 +229,10 @@ describe('metadata and query handlers', () => {
     expect(await status('series?Modality=CT')).toBe(403);
     expect(await status('studies?collection=c&offset=5')).toBe(404);
     expect(requests).toHaveLength(1);
+    // PRX-IMP-39: a pass-through 204 has no body and no type
+    responses[`/${instances}?limit=1`] = null;
+    const empty = await handle(new Request(`http://host/dicomweb/${instances}?limit=1`), context);
+    expect(empty.status).toBe(204);
+    expect(empty.headers.get('content-type')).toBeNull();
   });
 });
