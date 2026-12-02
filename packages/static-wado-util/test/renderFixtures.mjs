@@ -48,6 +48,16 @@ async function jpeg(rows, columns, samples) {
   return { transferSyntaxUid: JPEG_BASELINE, contentType: 'image/jpeg', body };
 }
 
+/** The columns and rows of the SOF marker of a JPEG (the codec writes a progressive SOF2) */
+export function jpegSize(body) {
+  for (let i = 2; i + 8 < body.length; i += 2 + body.readUInt16BE(i + 2)) {
+    if (body[i + 1] >= 0xc0 && body[i + 1] <= 0xc2) {
+      return { rows: body.readUInt16BE(i + 5), columns: body.readUInt16BE(i + 7) };
+    }
+  }
+  return undefined;
+}
+
 /**
  * @returns {Promise<{metadata: Object, frames: Object[]}[]>} The instances of the series, each
  *   with its metadata and its frames (`{transferSyntaxUid, contentType, body}`)
@@ -66,7 +76,11 @@ export async function renderFixtures() {
     '00080019': value('UI', '1.2.3.9.100'),
     '00280008': value('IS', frames),
   });
-  const ctPixels = Uint16Array.from({ length: 64 * 64 }, (_, i) => (i * 13) % 4096);
+  // A ramp over the window 40 / 400: -160 HU at column 0 to 240 HU at column 63
+  const ctPixels = Uint16Array.from(
+    { length: 64 * 64 },
+    (_, i) => 1024 - 160 + Math.round(((i % 64) * 400) / 63)
+  );
   return [
     {
       metadata: {

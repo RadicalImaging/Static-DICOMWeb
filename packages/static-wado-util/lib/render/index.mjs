@@ -1,3 +1,4 @@
+import dcmjs from 'dcmjs';
 import {
   decodeFrame,
   encodeFrame,
@@ -11,10 +12,17 @@ import {
 import { Tags } from '../dictionary/Tags.mjs';
 
 // The rendered resources and thumbnails of the proxy and the web server (PRX-USR-21,
-// PRX-IMP-33 to PRX-IMP-37). The caller reads the metadata and the frame from its own store.
+// PRX-IMP-33 to PRX-IMP-37). The caller reads the metadata and the frames from its own store.
 
 const { getValue, getList } = Tags;
+const { isVideoTransferSyntax } = dcmjs.constants;
 const WSI = '1.2.840.10008.5.1.4.1.1.77.1.6';
+/** The video SOP classes of `selectTargetSyntax` of dcmjs-commands, which does not export them */
+const VIDEO_SOP_CLASSES = [
+  '1.2.840.10008.5.1.4.1.1.77.1.1.1',
+  '1.2.840.10008.5.1.4.1.1.77.1.2.1',
+  '1.2.840.10008.5.1.4.1.1.77.1.4.1',
+];
 const JPEG = 'image/jpeg';
 const JXL = 'image/jxl';
 const JXL_SYNTAXES = [JPEG_XL_LOSSLESS, JPEG_XL_JPEG_RECOMPRESSION, JPEG_XL];
@@ -29,6 +37,10 @@ const SAMPLE_SYNTAXES = [
 ];
 /** Photometric interpretations that a browser shows as they are, with 8-bit samples */
 const SHOWN = /^(MONOCHROME2|RGB|YBR_.+)$/;
+/** The most tiles of a pyramid level that a render composes (PRX-IMP-34) */
+const TILE_LIMIT = 64;
+/** The PS3.18 query parameters of a render */
+const RENDER_PARAMETERS = ['viewport', 'window', 'quality'];
 
 /** Modalities with no image to render: the OHIF `NON_IMAGE_MODALITIES`, with DOC and KO */
 export const NON_IMAGE_MODALITIES = ['SEG', 'SR', 'DOC', 'PR', 'RTSTRUCT', 'RTPLAN', 'KO'];
@@ -39,6 +51,19 @@ export const THUMBNAIL_OPTIONS = { viewport: { width: 256, height: 256 } };
 const first = (metadata, tag) => [].concat(getValue(metadata, tag) ?? [])[0];
 const frameCount = metadata => Number(getValue(metadata, Tags.NumberOfFrames)) || 1;
 const imageType = metadata => getList(metadata, Tags.ImageType) || [];
+const range = count => Array.from({ length: count }, (_, i) => i + 1);
+
+/**
+ * True for a video-capable instance (PRX-USR-16, PRX-IMP-18): a video SOP class, or a video
+ * transfer syntax in (0008,3002) of the metadata.
+ */
+export const isVideo = metadata =>
+  VIDEO_SOP_CLASSES.includes(getValue(metadata, Tags.SOPClassUID)) ||
+  Boolean(isVideoTransferSyntax(getValue(metadata, Tags.AvailableTransferSyntaxUID)));
+
+/** True for PALETTE COLOR, which the render does not apply (PRX-IMP-35) */
+export const isPaletteColor = metadata =>
+  getValue(metadata, Tags.PhotometricInterpretation) === 'PALETTE COLOR';
 
 /** True for a whole slide image VOLUME instance with more than one frame (PRX-IMP-34) */
 export const isWsiVolume = metadata =>
@@ -59,74 +84,110 @@ function samePyramid(a, b) {
   );
 }
 
-const area = metadata =>
-  (Number(getValue(metadata, Tags.TotalPixelMatrixColumns)) || getValue(metadata, Tags.Columns)) *
-  (Number(getValue(metadata, Tags.TotalPixelMatrixRows)) || getValue(metadata, Tags.Rows));
+const totalColumns = metadata =>
+  Number(getValue(metadata, Tags.TotalPixelMatrixColumns)) || getValue(metadata, Tags.Columns);
+const totalRows = metadata =>
+  Number(getValue(metadata, Tags.TotalPixelMatrixRows)) || getValue(metadata, Tags.Rows);
+const tileCount = metadata =>
+  Math.ceil(totalColumns(metadata) / getValue(metadata, Tags.Columns)) *
+  Math.ceil(totalRows(metadata) / getValue(metadata, Tags.Rows));
 
 /**
- * The image of a whole slide pyramid (PRX-IMP-34): the THUMBNAIL instance of the pyramid of
- * `volume` (one frame), else the level of the pyramid with the fewest pixels.
+ * The frames of a pyramid level: all of its tiles for TILED_FULL with at most TILE_LIMIT
+ * tiles, else frame 1 (PRX-IMP-34).
+ */
+function levelFrames(level) {
+  const tiles = tileCount(level);
+  const full = getValue(level, Tags.DimensionOrganizationType) === 'TILED_FULL';
+  return full && tiles > 1 && tiles <= TILE_LIMIT && tiles <= frameCount(level)
+    ? range(tiles)
+    : [1];
+}
+
+/**
+ * The image of a whole slide pyramid (PRX-IMP-34): frame 1 of the THUMBNAIL instance of the
+ * pyramid of `volume`, else the tiles of the level of the pyramid with the fewest pixels.
  * @param {Object} volume - The metadata of a VOLUME instance
  * @param {Object[]} series - The metadata of the instances of its series
+ * @returns {{metadata: Object, frames: number[]}}
  */
 export function wsiImage(volume, series) {
   const pyramid = series.filter(
     metadata => getValue(metadata, Tags.SOPClassUID) === WSI && samePyramid(volume, metadata)
   );
-  return (
-    pyramid.find(
-      metadata => imageType(metadata).includes('THUMBNAIL') && frameCount(metadata) === 1
-    ) ??
-    pyramid
-      .filter(metadata => imageType(metadata).includes('VOLUME'))
-      .reduce((low, metadata) => (area(metadata) < area(low) ? metadata : low), volume)
+  const thumbnail = pyramid.find(
+    metadata => imageType(metadata).includes('THUMBNAIL') && frameCount(metadata) === 1
   );
+  if (thumbnail) {
+    return { metadata: thumbnail, frames: [1] };
+  }
+  const area = metadata => totalColumns(metadata) * totalRows(metadata);
+  const level = pyramid
+    .filter(metadata => imageType(metadata).includes('VOLUME'))
+    .reduce((low, metadata) => (area(metadata) < area(low) ? metadata : low), volume);
+  return { metadata: level, frames: levelFrames(level) };
 }
 
 /**
- * The frame that represents an instance (PRX-IMP-34, PRX-IMP-36): frame 1, of the pyramid image
- * for a whole slide VOLUME instance.
+ * The frames that represent an instance (PRX-IMP-34, PRX-IMP-36): frame 1, or the pyramid
+ * image for a whole slide VOLUME instance.
  * @param {Object} instance - The instance metadata
  * @param {Object[]} [series] - The series metadata; needed only for a whole slide VOLUME instance
- * @returns {{metadata: Object, frame: number}}
+ * @returns {{metadata: Object, frames: number[]}}
  */
 export function instanceImage(instance, series) {
-  return {
-    metadata: isWsiVolume(instance) && series ? wsiImage(instance, series) : instance,
-    frame: 1,
-  };
+  return isWsiVolume(instance) && series
+    ? wsiImage(instance, series)
+    : { metadata: instance, frames: [1] };
 }
 
 /**
- * The frame that represents a series: the middle frame of the middle instance, or the pyramid
- * image of a whole slide series (PRX-IMP-34).
- * @param {Object[]} series - The series metadata, not empty
- * @returns {{metadata: Object, frame: number}}
+ * The frames that represent a series: the middle frame of the middle instance, or the pyramid
+ * image of a whole slide series (PRX-IMP-34). A LABEL or OVERVIEW instance is never used.
+ * @param {Object[]} series - The series metadata
+ * @returns {{metadata: Object, frames: number[]}|undefined} undefined with no candidate
  */
 export function seriesImage(series) {
-  const volume = series.find(isWsiVolume);
+  const images = series.filter(
+    metadata => !imageType(metadata).some(type => type === 'LABEL' || type === 'OVERVIEW')
+  );
+  const volume = images.find(isWsiVolume);
   if (volume) {
-    return { metadata: wsiImage(volume, series), frame: 1 };
+    return wsiImage(volume, images);
   }
-  const metadata = series[Math.floor(series.length / 2)];
-  return { metadata, frame: Math.ceil(frameCount(metadata) / 2) };
+  const metadata = images[Math.floor(images.length / 2)];
+  return metadata && { metadata, frames: [Math.ceil(frameCount(metadata) / 2)] };
 }
 
+/** True when the query has a PS3.18 render parameter (`viewport`, `window`, `quality`) */
+export const hasRenderParameters = query => RENDER_PARAMETERS.some(name => query?.has(name));
+
 /**
- * The render options of the PS3.18 query parameters `viewport` (width and height only),
- * `window` (center and width) and `quality`.
+ * The render options of the PS3.18 query parameters `viewport` (width and height; a source
+ * region is ignored), `window` (center and width; the function is ignored) and `quality`.
  * @param {URLSearchParams} [query]
+ * @returns {Object|undefined} undefined for a malformed parameter (400)
  */
 export function renderOptions(query) {
-  const numbers = name => query?.get(name)?.split(',').map(Number);
-  const [width, height] = numbers('viewport') ?? [];
-  const [center, windowWidth] = numbers('window') ?? [];
-  const [quality] = numbers('quality') ?? [];
-  return {
-    viewport: width > 0 && height > 0 ? { width, height } : undefined,
-    window: windowWidth > 0 ? { center, width: windowWidth } : undefined,
-    quality: quality >= 1 && quality <= 100 ? quality : undefined,
-  };
+  const numbers = name =>
+    query
+      ?.get(name)
+      ?.split(',')
+      .map(v => (v === '' ? NaN : Number(v)));
+  const viewport = numbers('viewport');
+  const window = numbers('window');
+  const quality = numbers('quality');
+  const valid =
+    (!viewport || ([2, 6].includes(viewport.length) && viewport[0] > 0 && viewport[1] > 0)) &&
+    (!window || ([2, 3].includes(window.length) && Number.isFinite(window[0]) && window[1] > 0)) &&
+    (!quality || (quality.length === 1 && quality[0] >= 1 && quality[0] <= 100));
+  return valid
+    ? {
+        viewport: viewport && { width: viewport[0], height: viewport[1] },
+        window: window && { center: window[0], width: window[1] },
+        quality: quality?.[0],
+      }
+    : undefined;
 }
 
 /** The decoded samples as a typed array of their size and sign */
@@ -144,11 +205,40 @@ function typedSamples(bytes, { bitsAllocated, pixelRepresentation }) {
 }
 
 /**
+ * Decodes the frames as one image: one frame, or the TILED_FULL tiles of a pyramid level, in
+ * row-major order, placed into the total pixel matrix (PRX-IMP-34).
+ */
+async function decodeImage(frames, info, metadata) {
+  const decoded = [];
+  for (const { body, transferSyntaxUid } of frames) {
+    decoded.push(typedSamples(await decodeFrame(body, info, transferSyntaxUid), info));
+  }
+  if (decoded.length === 1) {
+    return { samples: decoded[0], columns: info.columns, rows: info.rows };
+  }
+  const columns = totalColumns(metadata);
+  const rows = totalRows(metadata);
+  const spp = info.samplesPerPixel;
+  const across = Math.ceil(columns / info.columns);
+  const samples = new decoded[0].constructor(columns * rows * spp);
+  decoded.forEach((tile, i) => {
+    const x = (i % across) * info.columns;
+    const y = Math.floor(i / across) * info.rows;
+    const width = Math.min(info.columns, columns - x) * spp;
+    for (let row = 0; row < Math.min(info.rows, rows - y); row++) {
+      const from = row * info.columns * spp;
+      samples.set(tile.subarray(from, from + width), ((y + row) * columns + x) * spp);
+    }
+  });
+  return { samples, columns, rows };
+}
+
+/**
  * Grayscale samples to 8 bits (PRX-IMP-35): Bits Stored, the modality rescale, the linear VOI
- * window (the request, else the first window of the metadata, else the range of the frame), and
+ * window (the request, else the first window of the metadata, else the range of the image), and
  * MONOCHROME1 inversion.
- * shortcut: no VOI LUT sequence, no per-frame functional groups, and PALETTE COLOR shows its
- * indices; add them when a client needs them.
+ * shortcut: no VOI LUT sequence and no per-frame functional groups; add them when a client
+ * needs them.
  */
 function toGray(samples, metadata, info, bitsStored, window) {
   const shift = 32 - bitsStored;
@@ -196,15 +286,19 @@ function toRgb(samples, info, bitsStored, transferSyntaxUid) {
   return out;
 }
 
+/** True when the image fits into the viewport, or when there is no viewport */
+const fits = (columns, rows, viewport) =>
+  !viewport || (columns <= viewport.width && rows <= viewport.height);
+
 /**
  * Fits the image into the viewport, with the aspect ratio. Never enlarges.
  * shortcut: nearest sample; use `downsampleBox` of dcmjs-commands when `/pixel` exports it.
  */
 function fit(data, columns, rows, spp, viewport) {
-  const factor = viewport ? Math.max(columns / viewport.width, rows / viewport.height) : 1;
-  if (factor <= 1) {
+  if (fits(columns, rows, viewport)) {
     return { data, columns, rows };
   }
+  const factor = Math.max(columns / viewport.width, rows / viewport.height);
   const width = Math.max(1, Math.round(columns / factor));
   const height = Math.max(1, Math.round(rows / factor));
   const out = new Uint8Array(width * height * spp);
@@ -219,30 +313,30 @@ function fit(data, columns, rows, spp, viewport) {
 }
 
 /**
- * The rendered image of one frame (PRX-IMP-33, PRX-IMP-35).
- * - A JPEG baseline frame of 8-bit samples that a browser shows (MONOCHROME2, RGB, YBR_*) is
- *   the stored bytes, unchanged.
- * - A JPEG XL frame of such samples is the stored bytes when `accept` names `image/jxl`; else
+ * The rendered image of one frame, or of the tiles of one pyramid level (PRX-IMP-33 to
+ * PRX-IMP-35).
+ * - One JPEG baseline frame of 8-bit samples that a browser shows (MONOCHROME2, RGB, YBR_*),
+ *   that fits into the viewport, is the stored bytes, unchanged.
+ * - One JPEG XL frame of that kind is the stored bytes when `accept` names `image/jxl`; else
  *   JPEG XL JPEG recompression gives its JPEG baseline bytes back (a bitstream repack).
- * - Any other frame, and any request with a `window`, is decoded, windowed to 8 bits, fitted
+ * - Any other image, and any request with a `window`, is decoded, windowed to 8 bits, fitted
  *   into the viewport, and encoded as JPEG baseline.
- * @param {{frame: Uint8Array, transferSyntaxUid: string, metadata: Object, accept?: string,
- *   viewport?: {width: number, height: number}, window?: {center: number, width: number},
- *   quality?: number}} options - `metadata` describes the stored frame
+ * @param {{frames: {body: Uint8Array, transferSyntaxUid: string}[], metadata: Object,
+ *   accept?: string, viewport?: {width: number, height: number},
+ *   window?: {center: number, width: number}, quality?: number}} options - `metadata`
+ *   describes the stored frames; several frames are the TILED_FULL tiles of the metadata
  * @returns {Promise<{body: Uint8Array, contentType: string}>}
  */
-export async function renderFrame({
-  frame,
-  transferSyntaxUid,
-  metadata,
-  accept = '',
-  viewport,
-  window,
-  quality,
-}) {
+export async function renderFrame({ frames, metadata, accept = '', viewport, window, quality }) {
   const info = imageInfoFromDict(metadata);
   const bitsStored = getValue(metadata, Tags.BitsStored) ?? info.bitsAllocated;
-  const shown = !window && bitsStored <= 8 && SHOWN.test(info.photometric);
+  const [{ body: frame, transferSyntaxUid }] = frames;
+  const shown =
+    frames.length === 1 &&
+    !window &&
+    bitsStored <= 8 &&
+    SHOWN.test(info.photometric) &&
+    fits(info.columns, info.rows, viewport);
   if (shown && transferSyntaxUid === JPEG_BASELINE) {
     return { body: frame, contentType: JPEG };
   }
@@ -255,13 +349,13 @@ export async function renderFrame({
       return { body, contentType: JPEG };
     }
   }
-  const samples = typedSamples(await decodeFrame(frame, info, transferSyntaxUid), info);
+  const { samples, columns, rows } = await decodeImage(frames, info, metadata);
   const spp = info.samplesPerPixel;
   const pixels =
     spp === 1
       ? toGray(samples, metadata, info, bitsStored, window)
       : toRgb(samples, info, bitsStored, transferSyntaxUid);
-  const image = fit(new Uint8Array(pixels.buffer), info.columns, info.rows, spp, viewport);
+  const image = fit(new Uint8Array(pixels.buffer), columns, rows, spp, viewport);
   const body = await encodeFrame(
     image.data,
     {

@@ -76,11 +76,12 @@ export function fileToContentType(file) {
     (src.indexOf('.mht') !== -1 && multipartRelated) ||
     (src.indexOf('bulkdata') !== -1 && octetStream) ||
     (src.indexOf('.raw') !== -1 && octetStream) ||
+    // Before `frames`: frames/<n>/rendered is a JPEG
+    (src.indexOf('rendered') !== -1 && imagejpeg) ||
     // A raw codestream frame (with an extension) is single-part
     (src.indexOf('frames') !== -1 && !hasExtension(src) && multipartRelated) ||
     (src.indexOf('thumbnail') !== -1 && imagejpeg) ||
     (src.indexOf('.ion') !== -1 && ionType) ||
-    (src.indexOf('rendered') !== -1 && imagejpeg) ||
     'application/json'
   );
 }
