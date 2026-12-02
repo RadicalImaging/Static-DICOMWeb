@@ -1,0 +1,20 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import byteRangeRequest from '../../lib/controllers/server/byteRangeRequest.mjs';
+
+// API contract: a frame of an instance that the series does not hold gives 404, also with a Range
+describe('byteRangeRequest', () => {
+  it('gives 404 for a range request of a frame that is not stored', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'byte-range-'));
+    const req = {
+      staticWadoPath: '/studies/1.2.3/series/1.2.3.4/instances/1.2.3.4.99/frames/1',
+      query: {},
+      header: name => (name === 'Range' ? 'bytes=0-9' : undefined),
+    };
+    const res = { setHeader: () => {}, status: jest.fn(() => res), send: () => res };
+    await byteRangeRequest({ dir })(req, res, () => {});
+    expect(res.status).toHaveBeenCalledWith(404);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

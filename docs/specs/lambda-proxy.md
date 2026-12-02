@@ -101,6 +101,9 @@ Retrieval:
   requests, or 4 for a variant that the deployment does not store. The number does not depend
   on the size of the series. A repeat of a request after an upstream auth refusal (401) does
   not count.
+- **PRX-USR-20** A request for a resource of an instance that does not exist in an existing
+  series returns 404, as the upstream does for the same request. The resource can be the
+  instance, its metadata, a frame, bulk data, or a thumbnail.
 - **PRX-USR-13** (Not implemented yet.) A study query by IDC collection returns the stored
   study list of that IDC collection, in pages of 1000 studies. A collection query returns 404
   when the operator has not built the stored study list of that collection (`PRX-USR-17`),
@@ -319,7 +322,7 @@ can change an earlier item, and the line then says so.
   requests use `multipart/related; type="application/dicom"; transfer-syntax=*`. The
   assumptions of Q30 apply only when no response gives a transfer syntax (`PRX-IMP-24`).
 - **Q33 - Upstream errors and the quota.** The proxy passes the upstream status to the client,
-  and stores nothing on an error. CloudFront keeps a 404 for 5 minutes, and a 429 or 5xx for
+  and stores nothing on an error. An unknown instance returns 404 (`PRX-USR-20`). CloudFront keeps a 404 for 5 minutes, and a 429 or 5xx for
   10 seconds. The proxy passes the `Retry-After` header through, and logs each 429 with the
   request key. S3 holds no negative marker, and the proxy has no global stop flag
   (`PRX-IMP-25`).

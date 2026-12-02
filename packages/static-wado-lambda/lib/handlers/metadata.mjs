@@ -9,6 +9,7 @@ import {
   splitSeriesMetadata,
 } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import { errorResponse } from '../handle.mjs';
+import { storedJson } from '../stores/decodedBody.mjs';
 import { storeJson } from './storeJson.mjs';
 
 /**
@@ -94,6 +95,29 @@ export async function storeInstanceMetadata({ studyUID, seriesUID, sopUID }, con
     ],
   ]);
   return { response, upstream: upstream[0] };
+}
+
+/**
+ * True when the series of `route` has no instance `sopUID` (PRX-IMP-25), from the stored series
+ * metadata, else from the series metadata handler, which stores it. False when the proxy holds
+ * the instance metadata, or cannot read the series metadata.
+ */
+export async function isUnknownInstance(route, context) {
+  const { studyUID, seriesUID, sopUID } = route;
+  const dir = `studies/${studyUID}/series/${seriesUID}`;
+  try {
+    if (await context.store.get(`${dir}/instances/${sopUID}/metadata`)) {
+      return false;
+    }
+    const series =
+      (await context.store.get(`${dir}/metadata`)) ?? (await seriesMetadata(route, null, context));
+    if (series.status === 404) {
+      return true;
+    }
+    return !(await storedJson(series)).some(i => i['00080018']?.Value?.[0] === sopUID);
+  } catch {
+    return false;
+  }
 }
 
 /**

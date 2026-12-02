@@ -171,7 +171,15 @@ Storage format:
 - **PRX-IMP-25** On an upstream error the proxy passes the status to the client and stores
   nothing. CloudFront caches a 404 for 5 minutes, and every other error for 10 seconds (for
   example a 429, a 5xx, or a 401 or 403 of an upstream auth fault). The proxy passes
-  `Retry-After` through and logs each 429 with the request key.
+  `Retry-After` through and logs each 429 with the request key. The status is the status of
+  the request that the client made (`PRX-USR-20`). When the proxy makes a different upstream
+  request (for example the instance metadata request of a frame miss), and that request gives
+  a 5xx, the proxy checks whether the series holds the instance: the stored instance metadata
+  first, then the stored series metadata, then the upstream series metadata, which the proxy
+  stores (`PRX-IMP-27`). When the series has no such instance, or the series does not exist,
+  the proxy returns 404. Otherwise, and when the check fails, the proxy returns the status of
+  the internal request. A successful request makes no extra upstream request. An upstream can
+  give a 5xx for the metadata of an unknown instance: the IDC public proxy gives 502.
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
   object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key

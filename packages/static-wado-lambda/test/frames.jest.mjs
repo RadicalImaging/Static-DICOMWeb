@@ -129,7 +129,8 @@ describe('frame and bulkdata handlers', () => {
         res.writeHead(200, { 'Content-Type': 'application/dicom+json' }).end(JSON.stringify(json));
         return;
       }
-      res.writeHead(404).end();
+      // Like IDC: 502 for the metadata of an unknown instance
+      res.writeHead(/\/instances\/[\d.]+\/metadata$/.test(req.url) ? 502 : 404).end();
     });
     const upstreamUrl = await listen(upstream);
     ct['00131010'] = {
@@ -476,6 +477,13 @@ describe('frame and bulkdata handlers', () => {
     expect(part.contentType).toBe('application/dicom');
     expect(part.body.toString()).toBe('a Part 10 file');
     expect((await store.get(instanceDir('1.2.3.4.1'))).contentEncoding).toBe('gzip');
+  });
+
+  // User behaviour: PRX-USR-2, PRX-IMP-25, an instance that the series does not hold gives 404
+  it('gives 404, not the upstream 502, for an instance that the series metadata does not hold', async () => {
+    const dirOf = instanceDir('1.2.3.4.99');
+    expect((await fetch(`${proxyUrl}/${dirOf}/frames/1`)).status).toBe(404);
+    expect((await fetch(`${proxyUrl}/${dirOf}/metadata`)).status).toBe(404);
   });
 });
 
