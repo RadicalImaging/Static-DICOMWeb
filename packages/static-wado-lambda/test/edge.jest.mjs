@@ -91,7 +91,7 @@ describe('buildCloudFrontFunction', () => {
     expect(handler(event)).toMatchObject({ uri: '/dw/collections/c/studies', querystring: {} });
   });
 
-  // User experience: a browser can send a bearer token, because `*` does not cover Authorization
+  // User experience: PRX-IMP-30, a browser can send a bearer token (`*` does not cover Authorization)
   it('names Authorization in the preflight allow-headers', () => {
     const handler = new Function(`${buildCloudFrontFunction(options)}; return handler;`)();
     const { headers } = handler({ request: { ...request('/dw/studies'), method: 'OPTIONS' } });

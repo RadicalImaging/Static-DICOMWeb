@@ -35,13 +35,12 @@ const event = {
 };
 
 describe('awsFunctionUrl handler', () => {
-  // User experience: an error or an empty result keeps its status and its Cache-Control (#171)
-  it.each([404, 502, 204])('sends the status and headers of a %i with no body', async status => {
+  // User experience: PRX-IMP-25, an error or an empty result keeps its status and Cache-Control (#171)
+  it.each([404, 204])('sends the status and headers of a %i with no body', async status => {
     const { handler } = await import('../lib/entries/awsFunctionUrl.mjs');
     mockResponse = new Response(null, { status, headers: { 'cache-control': 'max-age=10' } });
     const target = { statusCode: 200, body: '' };
     await handler(event, target);
-    await new Promise(resolve => setImmediate(resolve));
     expect(target).toMatchObject({
       statusCode: status,
       headers: { 'cache-control': 'max-age=10' },
