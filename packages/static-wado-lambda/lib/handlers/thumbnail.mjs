@@ -1,23 +1,27 @@
 import { DicomWebFetchError } from '@dcmjs-org/commands/dicomweb-fetch';
 import { Tags } from '@radicalimaging/static-wado-util/dictionary/Tags.mjs';
 import {
-  NON_IMAGE_MODALITIES,
   THUMBNAIL_OPTIONS,
   hasRenderParameters,
   instanceImage,
-  isVideo,
+  isImage,
+  isPaletteColor,
   isWsiVolume,
   renderFrame,
   renderOptions,
   seriesImage,
+  studySeriesOrder,
 } from '@radicalimaging/static-wado-util/render/index.mjs';
 import { errorResponse } from '../handle.mjs';
+import { mapLimit } from '../mapLimit.mjs';
 import { storedJson } from '../stores/decodedBody.mjs';
 import { loadInstanceMetadata, storedFrame } from './frames.mjs';
 import { instanceDir } from './instance.mjs';
 import { seriesMetadata } from './metadata.mjs';
 
 const JPEG = 'image/jpeg';
+/** The frame requests of one render in parallel: the tiles of a pyramid level (PRX-IMP-34) */
+const FRAME_LIMIT = 8;
 
 /** The stored series metadata, from the metadata handler on a miss; undefined when unknown. */
 async function loadSeriesMetadata(route, context) {
@@ -54,33 +58,30 @@ async function chooseImage(route, context) {
 
 /**
  * The rendered image of a route (PRX-IMP-33 to PRX-IMP-36), from the stored frames (the frames
- * handler fills a miss).
- * shortcut: PALETTE COLOR renders its indices as gray (PRX-IMP-35).
- * @returns {Promise<{body: Uint8Array, contentType: string}|undefined>} undefined for an unknown
- *   instance or frame, a non-image modality, or a video
+ * handler fills a miss, FRAME_LIMIT in parallel).
+ * shortcut: PALETTE COLOR renders its indices as gray (PRX-IMP-35); the answer has `noStore`.
+ * @returns {Promise<{body: Uint8Array, contentType: string, noStore?: boolean}|undefined>}
+ *   undefined for an unknown instance or frame, a non-image modality, or a video
  */
 async function renderImage(route, options, context) {
   const image = await chooseImage(route, context);
-  if (!image || isVideo(image.metadata)) {
+  if (!image || !isImage(image.metadata)) {
     return undefined;
   }
   const count = Number(Tags.getValue(image.metadata, Tags.NumberOfFrames)) || 1;
-  if (
-    NON_IMAGE_MODALITIES.includes(Tags.getValue(image.metadata, Tags.Modality)) ||
-    image.frames.some(frame => frame < 1 || frame > count)
-  ) {
+  if (image.frames.some(n => n < 1 || n > count)) {
     return undefined;
   }
   const sopUID = Tags.getValue(image.metadata, Tags.SOPInstanceUID);
-  const frames = [];
-  for (const frame of image.frames) {
-    const found = await storedFrame({ ...route, sopUID }, frame, context);
-    if (!found) {
-      return undefined;
-    }
-    frames.push(found.part);
+  const found = await mapLimit(image.frames, FRAME_LIMIT, frame =>
+    storedFrame({ ...route, sopUID }, frame, context)
+  );
+  if (found.some(item => !item)) {
+    return undefined;
   }
-  return renderFrame({ frames, metadata: image.metadata, ...options });
+  const frames = found.map(item => item.part);
+  const rendered = await renderFrame({ frames, metadata: image.metadata, ...options });
+  return { ...rendered, noStore: isPaletteColor(image.metadata) };
 }
 
 /**
@@ -89,13 +90,9 @@ async function renderImage(route, options, context) {
  * render error) is skipped; an upstream 429 or 5xx ends the request.
  */
 async function studyThumbnail(route, options, context) {
-  const number = series => {
-    const value = Number(Tags.getValue(series, Tags.SeriesNumber) ?? NaN);
-    return Number.isNaN(value) ? Infinity : value;
-  };
-  const candidates = (await context.upstream.search(`studies/${route.studyUID}/series`))
-    .filter(series => !NON_IMAGE_MODALITIES.includes(Tags.getValue(series, Tags.Modality)))
-    .sort((a, b) => number(a) - number(b));
+  const candidates = studySeriesOrder(
+    await context.upstream.search(`studies/${route.studyUID}/series`)
+  );
   for (const series of candidates) {
     const seriesUID = Tags.getValue(series, Tags.SeriesInstanceUID);
     try {
@@ -115,14 +112,15 @@ async function studyThumbnail(route, options, context) {
 
 /**
  * Stores a JPEG result at `key` (PRX-IMP-37), and answers it. The cache key of CloudFront has
- * no Accept header, so a JPEG XL answer (for an Accept with `image/jxl`) has `no-store`.
+ * no Accept header, so a JPEG XL answer (for an Accept with `image/jxl`) has `no-store`. A
+ * PALETTE COLOR answer (`noStore`) also has `no-store`, until the render applies the palette.
  */
 async function answer(image, key, context) {
   if (!image) {
     return errorResponse({ status: 404 });
   }
-  const { body, contentType } = image;
-  if (contentType !== JPEG) {
+  const { body, contentType, noStore } = image;
+  if (contentType !== JPEG || noStore) {
     return new Response(body, {
       headers: { 'Content-Type': contentType, 'Cache-Control': 'no-store' },
     });

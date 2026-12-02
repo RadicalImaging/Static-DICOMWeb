@@ -16,7 +16,7 @@ var EXTENSIONS = {
 /** Query keys that shape a QIDO answer, and do not filter it. `limit` and `offset` filter. */
 var NOT_FILTERS = ['includefield', 'fuzzymatching'];
 var PAGE_SIZE = 1000;
-/** The PS3.18 render parameters: a rendered or thumbnail request with one is never stored */
+/** The PS3.18 render parameters, lower case: `RENDER_PARAMETERS` of static-wado-util/render */
 var RENDER_PARAMETERS = ['viewport', 'window', 'quality'];
 /** The UID pattern of the router */
 var UID = /^(?:\d+\.)*\d+$/;
@@ -123,4 +123,4 @@ function mapRequest(request, options) {
   return { uri: uri, querystring: query };
 }
 
-export { mapRequest, findKey, onlyFilter, OPTIONS, UID };
+export { mapRequest, findKey, onlyFilter, OPTIONS, UID, RENDER_PARAMETERS };
