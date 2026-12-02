@@ -90,7 +90,12 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
 
   // Study and Series query have custom endpoints to retrieve single-UID response
   routerExpress.get('/studies', studyQueryController(dir, { ...params, hashStudyUidPath }));
-  routerExpress.get('/studies/:studyUID/series', seriesQueryController(dir, params));
+  // With a proxyAe fallback, a series search with no match goes on to the proxy route below
+  const proxyAe = assertions.assertAeDefinition(params, 'proxyAe') && !!params.staticWadoAe;
+  routerExpress.get(
+    '/studies/:studyUID/series',
+    seriesQueryController(dir, { ...params, proxyAe })
+  );
 
   routerExpress.get(
     [
@@ -174,7 +179,7 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
   routerExpress.use(nonIndexingStaticController(dir));
 
   // fallback route to external SCP
-  if (assertions.assertAeDefinition(params, 'proxyAe') && !!params.staticWadoAe) {
+  if (proxyAe) {
     console.log('Proxying studies from', params.proxyAe, 'to', params.staticWadoAe);
     routerExpress.get(
       '/studies/:studyUID/series/{*path}',

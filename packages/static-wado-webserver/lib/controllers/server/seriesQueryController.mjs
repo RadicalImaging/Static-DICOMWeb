@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { assertions, handleHomeRelative } from '@radicalimaging/static-wado-util';
+import { handleHomeRelative } from '@radicalimaging/static-wado-util';
 import { seriesSingleMap, qidoMap, getDicomKey } from '../../adapters/requestAdapters.mjs';
 import { getBuildJobManager } from '../../util/buildJobManager.mjs';
 import {
@@ -58,8 +58,10 @@ export function seriesQueryController(dir, params = {}) {
       }
     }
     // 204 only when the build looked for the data, and no proxyAe route comes later (D15)
-    const proxied = assertions.assertAeDefinition(params, 'proxyAe') && !!params.staticWadoAe;
-    const done = createOnDemand && !params.hashStudyUidPath && !proxied ? noMatch(res, next) : next;
+    const done =
+      createOnDemand && !params.hashStudyUidPath && params.proxyAe !== true
+        ? noMatch(res, next)
+        : next;
     serveStored(root, seriesSingleMap, req, res, done, createOnDemand && build, label);
   };
 }

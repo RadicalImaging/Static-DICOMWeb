@@ -97,7 +97,7 @@ Retrieval:
   when S3 holds a file at the path of the query (the URL without the query string), S3 returns
   that file, and the deployment does not apply the filters of the query. For example, after an upload of the study list
   `studies`, a query `studies?PatientName=A*` returns the whole stored study list (D14).
-  A query of this group that has no match returns 204 No Content, not 404, also when the
+  A query with a stored index form that has no match returns 204 No Content, not 404, also when the
   upstream has no such study or series. The deployment stores nothing for that query, and
   its answer has a cache time of 60 s, so that a study that the upstream gets later shows
   within a minute. The Static-DICOMweb web server gives the same answer for the query forms

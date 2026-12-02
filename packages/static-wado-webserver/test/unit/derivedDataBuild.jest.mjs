@@ -94,9 +94,9 @@ describe('builds of missing derived files', () => {
     await indexSummary(root, []);
   }
 
-  async function startServer(jobManager) {
+  async function startServer(jobManager, options = {}) {
     jobs = jobManager;
-    const params = { jobManager };
+    const params = { jobManager, ...options };
     const app = express();
     app.use((req, res, next) => {
       req.staticWadoPath = req.path;
@@ -234,20 +234,28 @@ describe('builds of missing derived files', () => {
   });
 
   // Test 15. The API must do this (SQR-D11, SQR-D12, PRX-USR-6): an unknown study starts no job,
-  // writes nothing, and answers 204 to a search
-  it('answers 204 for an unknown study, with no job and no directory', async () => {
-    await startServer(createJobManager());
-    const runSpy = jest.spyOn(jobs, 'run');
+  // writes nothing, and answers 204 to a search; with no builds on demand the server cannot
+  // know that the search has no match, and answers 404
+  it.each([
+    [{}, 204],
+    [{ createIndexOnDemand: false }, 404],
+  ])(
+    'answers an unknown study with %j: %i, with no job and no directory',
+    async (options, status) => {
+      await startServer(createJobManager(), options);
+      const runSpy = jest.spyOn(jobs, 'run');
 
-    const response = await fetch(`${baseUrl}/studies/9.9.9/series`);
-    const studyResponse = await fetch(`${baseUrl}/studies?StudyInstanceUID=9.9.9`);
+      const response = await fetch(`${baseUrl}/studies/9.9.9/series`);
+      const studyResponse = await fetch(`${baseUrl}/studies?StudyInstanceUID=9.9.9`);
 
-    expect(response.status).toBe(204);
-    expect(studyResponse.status).toBe(204);
-    expect(response.headers.get('content-type')).toBeNull();
-    expect(runSpy).not.toHaveBeenCalled();
-    expect(fs.existsSync(path.join(root, 'studies', '9.9.9'))).toBe(false);
-  });
+      expect(response.status).toBe(status);
+      expect(studyResponse.status).toBe(status);
+      // A 204 has no body, so it has no Content-Type
+      expect(response.headers.get('content-type') === null).toBe(status === 204);
+      expect(runSpy).not.toHaveBeenCalled();
+      expect(fs.existsSync(path.join(root, 'studies', '9.9.9'))).toBe(false);
+    }
+  );
 
   // Test 4. The API must do this (SQR-D4): the study query repairs a missing series index
   it('builds a missing series index on a study query when the study index.json exists', async () => {
