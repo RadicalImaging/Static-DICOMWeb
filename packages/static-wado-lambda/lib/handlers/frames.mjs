@@ -198,7 +198,7 @@ const isLossyData = (syntax, metadata) =>
  * multipart throws: the proxy never replaces a stored object (PRX-IMP-26).
  * @returns {Promise<{stored: Object, part: Object}|undefined>} undefined for an unknown instance
  */
-async function storedFrame(route, frame, context) {
+export async function storedFrame(route, frame, context) {
   const key = `${instanceDir(route)}/frames/${frame}`;
   const hit = await context.store.get(key);
   if (hit) {

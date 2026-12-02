@@ -19,6 +19,7 @@ const routes = [
     'thumbnail',
     `${study}(?:/series/(?<seriesUID>${UID})(?:/instances/(?<sopUID>${UID}))?)?/thumbnail`,
   ],
+  ['rendered', `${instance}(?:/frames/(?<frames>\\d+))?/rendered`],
   ['part10', instance],
   ['collection', `collections/(?<collection>[\\w-]+)/studies(?:/(?<offset>\\d+))?`],
 ].map(([kind, pattern]) => [kind, new RegExp(`^(?:${pattern})$`)]);
@@ -28,9 +29,10 @@ const routes = [
  * (no leading slash), in the canonical form that the edge mapping gives.
  *
  * - `kind`: studyQuery, seriesQuery, instanceQuery, seriesMetadata, instanceMetadata, frames,
- *   bulkdata, thumbnail, part10, or collection. A query path with a UID at its own level (for
+ *   bulkdata, thumbnail, rendered, part10, or collection. A query path with a UID at its own level (for
  *   example `studies/<uid>`) is the exact-UID index of that UID.
- * - `frames`: the 1-based frame numbers; `variant`: the extension of a single-part frame.
+ * - `frames`: the 1-based frame numbers (one for `rendered`, none for an instance `rendered`);
+ *   `variant`: the extension of a single-part frame.
  * - `tagPath`: the bulkdata tag path, for example `00480105/0/00282000`; or `hash`: the hash
  *   of a BulkDataURI with no key form (D7).
  * - `collection`, `offset`: the collection page; `offset` is a number or undefined.
