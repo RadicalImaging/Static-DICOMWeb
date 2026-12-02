@@ -10,8 +10,11 @@ export function defaultNotFoundController(req, res, next) {
     req.path === req.staticWadoPath ? '' : `Was ${req.path}`
   );
 
+  // An earlier handler can have set the type of the resource (JSON, multipart, image)
+  res.removeHeader('Content-Encoding');
   res
     .status(404)
+    .type('text/plain')
     .send(
       `Couldn't find ${req.staticWadoPath} in studyUID ${req.params.studyUID} - TODO, query remote with params=${JSON.stringify(req.params)} and query=${JSON.stringify(
         req.query

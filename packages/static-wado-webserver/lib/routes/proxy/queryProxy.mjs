@@ -1,4 +1,5 @@
 import { plugins } from '@radicalimaging/static-wado-plugins';
+import { DICOM_JSON } from '../../adapters/requestAdapters.mjs';
 
 export const getDicomKey = (codeKey, lowerKey, query) => {
   for (const [key, value] of Object.entries(query)) {
@@ -20,14 +21,14 @@ export default async function setQueryProxy(routerExpress, level, params, key) {
       const studyUID = getDicomKey('0020000d', 'studyinstanceuid', req.query);
       if (studyUID) {
         req.url = `${req.path}/${studyUID}/index.json.gz`;
-        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.setHeader('content-type', DICOM_JSON);
         next();
         return;
       }
 
       const results = await queryFunction(req.query);
       if (results) {
-        res.json(results);
+        res.type(DICOM_JSON).json(results);
         return;
       }
       next();

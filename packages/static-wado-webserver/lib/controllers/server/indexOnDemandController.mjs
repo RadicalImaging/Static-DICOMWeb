@@ -9,7 +9,7 @@ import {
   generationTracker,
   seriesGenerationKey,
 } from '@radicalimaging/create-dicomweb';
-import { studySingleMap, getDicomKey } from '../../adapters/requestAdapters.mjs';
+import { studySingleMap, getDicomKey, DICOM_JSON } from '../../adapters/requestAdapters.mjs';
 import { getBuildJobManager } from '../../util/buildJobManager.mjs';
 import { indexingStaticController } from './staticControllers.mjs';
 
@@ -267,7 +267,7 @@ export function seriesMetadataOf(result) {
  */
 export function sendBuildPayload(res, data) {
   res.status(200);
-  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('content-type', DICOM_JSON);
   res.send(typeof data === 'string' ? data : JSON.stringify(data));
 }
 

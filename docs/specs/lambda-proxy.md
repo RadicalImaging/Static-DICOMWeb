@@ -50,7 +50,10 @@ Retrieval:
 - **PRX-USR-1** A client reads the resources of a study through the CloudFront URL. A resource
   is the answer to one DICOMweb request: a metadata document, a frame, a bulk data item, an
   instance, a thumbnail, or a query answer. When S3 holds the resource, the proxy function
-  does not run.
+  does not run. A metadata document and a query answer have the media type
+  `application/dicom+json`. The `Content-Type` of an error response matches its body, so that
+  a client that reads the body of an error does not fail. The client must accept
+  `Content-Encoding: gzip`.
 - **PRX-USR-2** The client gets a resource through the same CloudFront URL whether S3 holds it
   or not. The client does nothing different on a miss, and cannot tell whether the response
   came from S3 or from the upstream DICOMweb service through the proxy. (Which responses have
