@@ -479,11 +479,17 @@ describe('frame and bulkdata handlers', () => {
     expect((await store.get(instanceDir('1.2.3.4.1'))).contentEncoding).toBe('gzip');
   });
 
-  // User behaviour: PRX-USR-2, PRX-IMP-25, an instance that the series does not hold gives 404
-  it('gives 404, not the upstream 502, for an instance that the series metadata does not hold', async () => {
-    const dirOf = instanceDir('1.2.3.4.99');
-    expect((await fetch(`${proxyUrl}/${dirOf}/frames/1`)).status).toBe(404);
-    expect((await fetch(`${proxyUrl}/${dirOf}/metadata`)).status).toBe(404);
+  // API contract: PRX-USR-20, PRX-IMP-25, an upstream 502 for an unknown instance gives 404
+  it('gives 404 for an instance that the series does not hold, and keeps 502 for one it holds', async () => {
+    // Series that no other test reads, so that the proxy gets their metadata from the upstream
+    const [held, other] = ['studies/1.2.3/series/1.2.3.5', 'studies/1.2.3/series/1.2.3.6'];
+    for (const series of [held, other]) {
+      responses[`/${series}/metadata`] = [{ ...ct, '00080018': value('UI', '1.2.3.5.1') }];
+    }
+    expect((await fetch(`${proxyUrl}/${held}/instances/1.2.3.5.1/metadata`)).status).toBe(502);
+    requests = [];
+    expect((await fetch(`${proxyUrl}/${other}/instances/1.2.3.5.99/frames/1`)).status).toBe(404);
+    expect(requests).toEqual([`/${other}/instances/1.2.3.5.99/metadata`, `/${other}/metadata`]);
   });
 });
 

@@ -47,7 +47,8 @@ Miss handling:
   (`PRX-USR-2`), and only that resource. No background job fetches the rest of a series or
   study. A frame miss sends at most these upstream requests (`PRX-USR-7`): one for the
   instance metadata when S3 does not hold it (D5), one for the frame, and one more for the
-  frame after a 406 or 500 (`PRX-IMP-24`). A variant that the deployment does not store adds
+  frame after a 406 or 500 (`PRX-IMP-24`). When the instance metadata request gives 500 or
+  502, one series metadata request replaces the frame requests (`PRX-IMP-25`). A variant that the deployment does not store adds
   one frame request. Each request can repeat one time after a 401 (`PRX-IMP-3`). A request for
   several frames does this work for each frame. A series thumbnail is the exception to "only
   that resource": it reads the metadata of the whole series (`PRX-IMP-9`).
@@ -172,20 +173,26 @@ Storage format:
   nothing. CloudFront caches a 404 for 5 minutes, and every other error for 10 seconds (for
   example a 429, a 5xx, or a 401 or 403 of an upstream auth fault). The proxy passes
   `Retry-After` through and logs each 429 with the request key. The status is the status of
-  the request that the client made (`PRX-USR-20`). When the proxy makes a different upstream
-  request (for example the instance metadata request of a frame miss), and that request gives
-  a 5xx, the proxy checks whether the series holds the instance: the stored instance metadata
-  first, then the stored series metadata, then the upstream series metadata, which the proxy
-  stores (`PRX-IMP-27`). When the series has no such instance, or the series does not exist,
-  the proxy returns 404. Otherwise, and when the check fails, the proxy returns the status of
-  the internal request. A successful request makes no extra upstream request. An upstream can
-  give a 5xx for the metadata of an unknown instance: the IDC public proxy gives 502.
+  the request that the client made (`PRX-USR-20`). When an upstream request for an instance
+  (the request of the client, or a different request such as the instance metadata request of
+  a frame miss) gives 500 or 502 with no `Retry-After`, the proxy checks whether the series
+  holds the instance: the stored instance metadata first, then the stored series metadata,
+  then the upstream series metadata. When the series has no such instance, or the series does
+  not exist (an empty answer or 404), the proxy returns 404. Otherwise, and when the check
+  fails, the proxy returns the status of the upstream request. A successful request makes no
+  extra upstream request. The check stores the series metadata by the same rule as a client
+  series metadata request (`PRX-IMP-26`, `PRX-IMP-27`). An upstream can give a 5xx for the
+  metadata of an unknown instance: the IDC public proxy gives 502.
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
   object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key
   exists) and 409 (a concurrent write of the key) as success. The proxy reads a stored object with its `Content-Encoding` (gzip),
   for example a frame that `create-dicomweb` wrote as `frames/<n>.mht.gz`. When the proxy
   cannot read a stored object, the request fails with 500, and the object stays unchanged.
+  The series metadata that a thumbnail or the unknown-instance check of `PRX-IMP-25` stores is
+  also final. For an upstream whose series still gets new instances, the stored series
+  metadata does not show the instances that arrive later, and a request for such an instance
+  can return 404 after a 500 or 502 of the upstream.
 - **PRX-IMP-27** One upstream series metadata response writes the series metadata and every
   instance metadata file of the series, in parallel with a limit.
 

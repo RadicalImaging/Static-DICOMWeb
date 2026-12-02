@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import byteRangeRequest from '../../lib/controllers/server/byteRangeRequest.mjs';
 
-// API contract: a frame of an instance that the series does not hold gives 404, also with a Range
+// API contract: a range request gives 404 when the frame file is missing
 describe('byteRangeRequest', () => {
   it('gives 404 for a range request of a frame that is not stored', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'byte-range-'));

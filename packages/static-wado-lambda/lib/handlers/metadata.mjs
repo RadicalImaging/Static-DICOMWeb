@@ -10,6 +10,7 @@ import {
 } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import { errorResponse } from '../handle.mjs';
 import { storedJson } from '../stores/decodedBody.mjs';
+import { instanceDir } from './instance.mjs';
 import { storeJson } from './storeJson.mjs';
 
 /**
@@ -97,26 +98,33 @@ export async function storeInstanceMetadata({ studyUID, seriesUID, sopUID }, con
   return { response, upstream: upstream[0] };
 }
 
+/** The stored series metadata, from the metadata handler on a miss; undefined when unknown. */
+export async function loadSeriesMetadata(route, context) {
+  const stored = await context.store.get(
+    `studies/${route.studyUID}/series/${route.seriesUID}/metadata`
+  );
+  if (stored) {
+    return storedJson(stored);
+  }
+  const response = await seriesMetadata(route, undefined, context);
+  return response.ok ? storedJson(response) : undefined;
+}
+
 /**
- * True when the series of `route` has no instance `sopUID` (PRX-IMP-25), from the stored series
- * metadata, else from the series metadata handler, which stores it. False when the proxy holds
- * the instance metadata, or cannot read the series metadata.
+ * True when the series of `route` has no instance `sopUID`, or does not exist (PRX-IMP-25).
+ * False when the proxy holds the instance metadata, or cannot read the series metadata.
  */
 export async function isUnknownInstance(route, context) {
-  const { studyUID, seriesUID, sopUID } = route;
-  const dir = `studies/${studyUID}/series/${seriesUID}`;
+  const { sopUID } = route;
   try {
-    if (await context.store.get(`${dir}/instances/${sopUID}/metadata`)) {
+    if (await context.store.get(`${instanceDir(route)}/metadata`)) {
       return false;
     }
-    const series =
-      (await context.store.get(`${dir}/metadata`)) ?? (await seriesMetadata(route, null, context));
-    if (series.status === 404) {
-      return true;
-    }
-    return !(await storedJson(series)).some(i => i['00080018']?.Value?.[0] === sopUID);
-  } catch {
-    return false;
+    const series = await loadSeriesMetadata(route, context);
+    return !series || !series.some(i => i['00080018']?.Value?.[0] === sopUID);
+  } catch (error) {
+    // An upstream 404 for the series: the series does not exist.
+    return error.status === 404;
   }
 }
 

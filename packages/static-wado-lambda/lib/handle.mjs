@@ -48,9 +48,12 @@ export async function handle(request, context) {
     return await handler(found, request, context);
   } catch (error) {
     if (error instanceof DicomWebFetchError) {
-      // An upstream can give 5xx for an unknown instance (PRX-IMP-25).
+      // An upstream can give 500 or 502 for an unknown instance (PRX-IMP-25).
       const unknown =
-        error.status >= 500 && found?.sopUID && (await isUnknownInstance(found, context));
+        [500, 502].includes(error.status) &&
+        !error.retryAfter &&
+        found?.sopUID &&
+        (await isUnknownInstance(found, context));
       return errorResponse(unknown ? { status: 404 } : error, pathname);
     }
     console.error('Proxy failure', pathname, error);
