@@ -5,11 +5,10 @@ import handlers from './handlers/index.mjs';
 /**
  * The error response for a status (PRX-IMP-25). CloudFront keeps a 404 for 5 minutes, and
  * every other error for 10 seconds, so that an upstream auth fault (401, 403) clears quickly.
- * A 429 is logged with the request key.
+ * A 429 is logged with the request key. The proxy always sets a type and a body, so that the
+ * client never depends on the default of the platform (PRX-IMP-39).
  * @param {{status?: number, retryAfter?: string}} error - Default status 500
  * @param {string} [key] - The request path, for the log
- * The body is a short JSON object, because a function URL gives a response with no
- * Content-Type the type `application/json` (PRX-IMP-39).
  * @returns {Response} A response with the body `{"status": <status>}`
  */
 export function errorResponse({ status = 500, retryAfter } = {}, key) {

@@ -71,6 +71,9 @@ describe('fileToContentType', () => {
     expect(ops.fileToContentType('studies/1/series/2/series-singleton.json.gz')).toBe(
       'application/dicom+json'
     );
+    expect(ops.fileToContentType('studies/1/series/2/metadata/index.json.gz')).toBe(
+      'application/dicom+json'
+    );
     expect(ops.fileToContentType('studies/1/metadataTree.json.gz')).toBe('application/json');
   });
 

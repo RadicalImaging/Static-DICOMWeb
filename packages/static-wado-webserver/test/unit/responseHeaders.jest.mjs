@@ -4,38 +4,46 @@ import path from 'path';
 import zlib from 'zlib';
 import { once } from 'events';
 import express from 'express';
-import { qidoMap } from '../../lib/adapters/requestAdapters.mjs';
+import { qidoMap, otherJsonMap } from '../../lib/adapters/requestAdapters.mjs';
 import { indexingStaticController } from '../../lib/controllers/server/staticControllers.mjs';
 import { defaultNotFoundController } from '../../lib/controllers/server/notFoundControllers.mjs';
 
 // The API must do this: the Content-Type of an answer matches its body
 describe('response content types', () => {
-  it('answers DICOM JSON for a stored query answer, and text/plain for a missing one', async () => {
+  it('answers DICOM JSON for stored DICOM JSON, and text/plain for a missing file', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'response-headers-'));
-    fs.mkdirSync(path.join(root, 'studies/1.2'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'studies/1.2/index.json.gz'), zlib.gzipSync('[]'));
+    const store = (file, json) => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), zlib.gzipSync(JSON.stringify(json)));
+    };
+    store('studies/1.2/index.json.gz', []);
+    store('studies/1.2/series/3/instances/4/metadata.gz', [{}]);
+    store('studies/1.2/metadataTree.json.gz', {});
     const app = express();
     app.use((req, res, next) => {
       req.staticWadoPath = req.path;
       next();
     });
-    app.get(
-      '/studies/:studyUID',
-      qidoMap,
-      indexingStaticController(root),
-      defaultNotFoundController
-    );
+    app.get('/studies/:studyUID/metadataTree.json', otherJsonMap);
+    app.get('/studies/:studyUID', qidoMap);
+    app.use(indexingStaticController(root), defaultNotFoundController);
     const server = app.listen(0);
     await once(server, 'listening');
-    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    const typeOf = async url => {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}${url}`);
+      await response.text();
+      return [response.status, response.headers.get('content-type')];
+    };
     try {
-      const stored = await fetch(`${baseUrl}/studies/1.2`);
-      expect(stored.headers.get('content-type')).toBe('application/dicom+json; charset=utf-8');
-      expect(await stored.json()).toEqual([]);
-
-      const missing = await fetch(`${baseUrl}/studies/9.9`);
-      expect(missing.status).toBe(404);
-      expect(missing.headers.get('content-type')).toMatch(/^text\/plain/);
+      expect(await typeOf('/studies/1.2')).toEqual([200, 'application/dicom+json']);
+      expect(await typeOf('/studies/1.2/series/3/instances/4/metadata')).toEqual([
+        200,
+        'application/dicom+json',
+      ]);
+      expect(await typeOf('/studies/1.2/metadataTree.json')).toEqual([200, 'application/json']);
+      const [status, type] = await typeOf('/studies/9.9');
+      expect(status).toBe(404);
+      expect(type).toMatch(/^text\/plain/);
     } finally {
       server.close();
       fs.rmSync(root, { recursive: true, force: true });

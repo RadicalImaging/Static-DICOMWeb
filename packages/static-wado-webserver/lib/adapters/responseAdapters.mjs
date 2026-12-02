@@ -1,5 +1,10 @@
-/** Adds the compression headers to the response */
-// eslint-disable-next-line import/prefer-default-export
+import { fileToContentType } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
+
+/**
+ * Adds the compression headers to the response. A compressed file gets the content type of
+ * its stored object (PRX-IMP-39), for example `application/dicom+json` for `metadata.gz`,
+ * when no earlier handler set a type.
+ */
 export const gzipHeaders = (res, path) => {
   if (path.indexOf('.gz') !== -1) {
     res.setHeader('Content-Encoding', 'gzip');
@@ -8,5 +13,8 @@ export const gzipHeaders = (res, path) => {
     }
   } else if (path.indexOf('.br') !== -1) {
     res.setHeader('Content-Encoding', 'br');
+  } else {
+    return;
   }
+  if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', fileToContentType(path));
 };
