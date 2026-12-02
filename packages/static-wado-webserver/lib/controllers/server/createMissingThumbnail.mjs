@@ -48,7 +48,7 @@ async function chooseImage(baseDir, { studyUID, seriesUID, instanceUID, frame })
 }
 
 /**
- * Makes a missing thumbnail or rendered resource (PRX-USR-4, PRX-USR-20) with the render rules
+ * Makes a missing thumbnail or rendered resource (PRX-USR-4, PRX-USR-21) with the render rules
  * that the proxy uses (`@radicalimaging/static-wado-util/render`). An upload deletes the
  * thumbnails, and also the series and study files that the render reads (SQR-D5). Thus, with
  * builds on demand, this first builds those files in the build job manager: the series level

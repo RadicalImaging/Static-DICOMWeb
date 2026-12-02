@@ -152,7 +152,7 @@ export async function thumbnail(route, request, context) {
 }
 
 /**
- * Rendered miss (PRX-USR-20): `instances/<sop>/rendered` and `.../frames/<n>/rendered`, with
+ * Rendered miss (PRX-USR-21): `instances/<sop>/rendered` and `.../frames/<n>/rendered`, with
  * the PS3.18 parameters `viewport`, `window` and `quality`. Only a JPEG answer to a request with
  * no query parameter is stored, at the path of the request (PRX-IMP-37).
  */

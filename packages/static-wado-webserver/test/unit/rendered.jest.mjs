@@ -1,6 +1,6 @@
 /**
  * The rendered resources and thumbnails of the web server use the render rules of the proxy
- * (PRX-USR-4, PRX-USR-20, PRX-IMP-33 to PRX-IMP-37), with the fixtures of the proxy tests.
+ * (PRX-USR-4, PRX-USR-21, PRX-IMP-33 to PRX-IMP-37), with the fixtures of the proxy tests.
  */
 import fs from 'fs';
 import os from 'os';

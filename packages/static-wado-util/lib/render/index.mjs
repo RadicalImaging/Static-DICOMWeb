@@ -10,7 +10,7 @@ import {
 } from '@dcmjs-org/commands/pixel';
 import { Tags } from '../dictionary/Tags.mjs';
 
-// The rendered resources and thumbnails of the proxy and the web server (PRX-USR-20,
+// The rendered resources and thumbnails of the proxy and the web server (PRX-USR-21,
 // PRX-IMP-33 to PRX-IMP-37). The caller reads the metadata and the frame from its own store.
 
 const { getValue, getList } = Tags;

@@ -14,7 +14,7 @@ const instanceDir = sop => `${seriesDir}/instances/${sop}`;
 const value = (vr, v) => ({ vr, Value: [v] });
 const bytes = async response => Buffer.from(await response.arrayBuffer());
 
-// The rendered resources and thumbnails, rendered by the proxy (PRX-USR-4, PRX-USR-20)
+// The rendered resources and thumbnails, rendered by the proxy (PRX-USR-4, PRX-USR-21)
 describe('rendered resources', () => {
   let fixtures;
   let requests;
