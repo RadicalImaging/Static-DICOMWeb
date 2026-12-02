@@ -147,18 +147,29 @@ and to the web server:
   - Otherwise a JPEG XL JPEG recompression frame (`.111`) goes out as the JPEG baseline bytes
     that it holds: `transcodeFrame` repacks the bitstream with no pixel decode, and gives the
     original JPEG back. The other JPEG XL frames go to `PRX-IMP-35`.
-  - A request with a `window` parameter goes to `PRX-IMP-35`. The rule ignores `viewport` and
-    `quality`.
+  - The frame qualifies only when it fits into the `viewport`: no viewport, or Columns and Rows
+    not over the viewport width and height. A thumbnail has the viewport 256 x 256. A larger
+    frame goes to `PRX-IMP-35`.
+  - A request with a `window` parameter goes to `PRX-IMP-35`. The rule ignores `quality`.
 - **PRX-IMP-34** (`PRX-USR-21`, rule b) The thumbnail and the instance `rendered` resource of
   a whole slide image use one image of the pyramid. A whole slide VOLUME instance has the WSI
   SOP class, `VOLUME` in ImageType, and more than one frame. The pyramid holds the WSI
   instances of the same series with the same PyramidUID (0008,0019). With no PyramidUID, the
   pyramid holds the instances with the same FrameOfReferenceUID and ContainerIdentifier. The
   image is frame 1 of the instance of the pyramid with `THUMBNAIL` in ImageType and one frame.
-  With no such instance, the image is frame 1 of the VOLUME level with the fewest pixels
-  (TotalPixelMatrixColumns x TotalPixelMatrixRows). A series thumbnail of a series with a
-  VOLUME instance uses the pyramid of the first VOLUME instance. A LABEL or OVERVIEW instance is
-  never the image of a series. `PRX-IMP-33` applies to the frame of the image.
+  With no such instance, the image is the VOLUME level with the fewest pixels
+  (TotalPixelMatrixColumns x TotalPixelMatrixRows):
+  - When DimensionOrganizationType is `TILED_FULL`, and the level has 64 tiles or fewer, the
+    render composes all tiles of the level. The tiles are in row-major order: each tile has
+    Columns x Rows pixels, in the matrix of TotalPixelMatrixColumns x TotalPixelMatrixRows.
+    Each tile is one stored frame, so the first request can send one upstream request for each
+    tile.
+  - Otherwise the image is frame 1 of the level (known limit: `TILED_SPARSE`, or more than 64
+    tiles, shows one tile).
+
+  A series thumbnail of a series with a VOLUME instance uses the pyramid of the first VOLUME
+  instance. A series thumbnail never uses an instance with `LABEL` or `OVERVIEW` in ImageType.
+  `PRX-IMP-33` applies to the frame of a THUMBNAIL instance.
 - **PRX-IMP-35** (`PRX-USR-21`, rule c) Every other frame is decoded and rendered in process:
   - `decodeFrame` of `@dcmjs-org/commands/pixel` decodes the frame with the WASM codecs. The
     stored metadata describes the stored frame (`PRX-USR-15`).
@@ -170,27 +181,37 @@ and to the web server:
     JPEG, JPEG 2000, and JPEG XL decoders give RGB.
   - The image is fitted into the `viewport`, with its aspect ratio, and is never enlarged.
   - `encodeFrame` encodes the image as JPEG baseline, with the `quality` parameter (default 90).
+  - The parameters: `viewport` has 2 or 6 values (the source region is ignored); `window` has
+    2 or 3 values (the function is ignored); `quality` is 1 to 100. Another form gives 400.
   - Not done (known limits): the VOI LUT sequence, the windows of the per-frame functional
-    groups, VOILUTFunction SIGMOID, the PS3.18 `viewport` source region, and PALETTE COLOR (the
-    render shows the indices). The fit takes the nearest sample, not an area average. The JPEG
-    encoder of `@cornerstonejs/dicom-codec` 1.2.0 fails when the JPEG is larger than the
-    samples, for example for an image under about 32 x 32 pixels.
+    groups, and VOILUTFunction SIGMOID. The fit takes the nearest sample, not an area average.
+    The JPEG encoder of `@cornerstonejs/dicom-codec` 1.2.0 writes a progressive JPEG, and fails
+    when the JPEG is larger than the samples, for example for an image under about 32 x 32
+    pixels.
+  - PALETTE COLOR: the web server renders it with the `cs3d` render of `create-dicomweb
+    thumbnail` (256 x 256, the parameters do not apply). The proxy has no `cs3d`, and shows
+    the palette indices as gray (known limit).
 - **PRX-IMP-36** (`PRX-USR-21`, rule d) The instance `rendered` resource renders frame 1, also
   for a multi-frame instance that is not a whole slide image. The proxy does not copy the 400
-  of the upstream. A frame number over NumberOfFrames gives 404.
+  of the upstream. A frame number of 0, or over NumberOfFrames, gives 404.
 - **PRX-IMP-37** (`PRX-USR-21`, rule e, `PRX-IMP-26`) A rendered result is stored with the key
   form of the thumbnail: at the path of the request, `<instance>/rendered` or
   `<instance>/frames/<n>/rendered`, as `image/jpeg`. So the second request is a storage hit.
-  Only a JPEG answer to a request with no query parameter is stored, because S3 ignores the
-  query string (D14). A thumbnail always has its fixed viewport, and is always stored. A JPEG
-  XL answer is not stored, and has `Cache-Control: no-store`, because the CloudFront cache key
-  has no Accept header. `fileToContentType` gives `image/jpeg` to a stored `rendered` file with
-  no extension, so an upload of a web server directory keeps the type. The web server writes
-  the same file. When its directory has the older `rendered/` directory (`rendered/1.jpg`,
-  `index.mp4`, `index.pdf`), the older handler serves it.
+  Only a JPEG answer to a request with no render parameter (`viewport`, `window`, `quality`)
+  is stored, because S3 ignores the query string. The CloudFront Function maps a `rendered` or
+  `thumbnail` request with a render parameter to `<path>/parameters`, with the query string. S3
+  never holds that key, so the request always goes to the proxy, which renders it with the
+  parameters and does not store it. The web server also renders such a request, and does not
+  store it. A JPEG XL answer is not stored, and has `Cache-Control: no-store`, because the
+  CloudFront cache key has no Accept header. `fileToContentType` gives `image/jpeg` to a stored `rendered` file with
+  no extension, also below `frames/<n>`, so an upload of a web server directory keeps the
+  type. The web server writes the same file, through a temporary file and a rename. An upload
+  deletes the `rendered` files of the instance with its thumbnail (SQR-D5). When the directory
+  has the older `rendered/` directory (`rendered/1.jpg`, `index.mp4`, `index.pdf`), the older
+  handler serves it, and the upload does not delete it.
 - **PRX-IMP-38** (`PRX-USR-21`, D16) One shared module holds the rules `PRX-IMP-33` to
   `PRX-IMP-36`: `@radicalimaging/static-wado-util/render` (`renderFrame`, `instanceImage`,
-  `seriesImage`, `renderOptions`, `NON_IMAGE_MODALITIES`). The proxy and the web server both
+  `seriesImage`, `renderOptions`, `hasRenderParameters`, `isVideo`, `NON_IMAGE_MODALITIES`). The proxy and the web server both
   depend on `static-wado-util`. Each caller reads the metadata and the frame from its own
   store: the proxy with the frames handler, the web server with `readPixelData` of
   `create-dicomweb`. The module uses `@dcmjs-org/commands/pixel` for the decode and the encode,
@@ -326,7 +347,7 @@ already held the WASM codecs of `@cornerstonejs/dicom-codec` 1.2.0 for the compr
 | --- | --- | --- |
 | A. Zip with native `canvas` | `canvas` built for Amazon Linux (x64 or arm64), with cairo and pango, plus `cs3d` and `jsdom` | A build on Linux for each architecture. The native libraries add tens of MB, near the 50 MB zipped limit. Reuses the `create-dicomweb` render as it is. |
 | B. Container image | The Lambda container image with `canvas` and `cs3d` (the Q14 answer before D9) | Up to 10 GB. Needs an image build and a registry, and a second function. Slower cold start. |
-| C. WASM codecs, no canvas (recommended, done) | `decodeFrame` and `encodeFrame` (JPEG baseline, libjpeg-turbo WASM) of `@dcmjs-org/commands/pixel`, and about 100 lines of window and fit code in `static-wado-util/render` | No new package in the zip. One function, one architecture-free build. |
+| C. WASM codecs, no canvas (recommended, done) | `decodeFrame` and `encodeFrame` (JPEG baseline, libjpeg-turbo WASM) of `@dcmjs-org/commands/pixel`, and about 150 lines of window, tile, and fit code in `static-wado-util/render` | No new package in the zip. One function, one architecture-free build. |
 | D. Pure JavaScript JPEG encoder | `jpeg-js` (a dependency of dcmjs-commands) in place of the WASM encoder | Not necessary: option C already has an encoder. |
 
 The decision is option C. The esbuild bundle (`dist/lambda/index.mjs`) grows by the render

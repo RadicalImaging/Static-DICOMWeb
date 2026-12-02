@@ -80,13 +80,16 @@ Retrieval:
   - The answer is a JPEG image. When the Accept header of the request names `image/jxl`, the
     answer can be the stored JPEG XL image.
   - The request can have the PS3.18 parameters `viewport` (width and height), `window` (center
-    and width), and `quality`.
+    and width), and `quality`. The answer always applies the parameters, also when the
+    deployment holds the image of the request with no parameters. A malformed parameter gives
+    400.
+  - The image fits into the viewport. A thumbnail fits into 256 x 256 pixels.
   - The representative image of a multi-frame instance is its first frame. The deployment does
     not refuse a multi-frame instance.
-  - The representative image of a whole slide image shows the whole slide, not one tile of it.
-  - The exceptions of `PRX-USR-4` apply: video and the non-image modalities give 404.
-  - When the deployment holds the rendered resource of a path, a request for that path gets the
-    held image, also with other parameters (as D14).
+  - The representative image of a whole slide image shows the whole slide, not one tile of it,
+    and never a LABEL or OVERVIEW image.
+  - The exceptions of `PRX-USR-4` apply: video and the non-image modalities give 404. A frame
+    number of 0, or over the number of frames, gives 404.
 - **PRX-USR-5** A client can ask for a frame as single-part or multipart data, and in a
   compressed transfer syntax. The deployment gives only the variants that its configuration
   permits. The default configuration gives the stored multipart form only. A request with an
