@@ -418,11 +418,13 @@ can change an earlier item, and the line then says so.
   so the deployment also returns 204. The deployment also returns 204 when the upstream
   returns 404 for the query, because any DICOMweb upstream can be set (D11). The proxy
   treats the path `studies/<uid>` as the study query, so a request for an unknown study at
-  that path also gets 204. The web server returned 404 with a text body for the query forms
+  that path also gets 204. The proxy also returns 204 for the path form
+  `studies/<uid>/series/<uid>` with no match. The web server returned 404 with a text body for the query forms
   of `PRX-USR-6`, and now also returns 204, so that a static archive and the proxy give the
   same answer. Limits of the web server:
   - It returns 204 only when a build on demand looked for the data. With
     `createIndexOnDemand: false` or `hashStudyUidPath`, data can exist with no summary file,
     so a query with no summary file still gets 404.
-  - With a `proxyAe` fallback, the series query goes to that fallback, as before.
+  - With a `proxyAe` configuration, the data can exist at the remote AE, so the server keeps
+    404 for the series query.
   - The path forms `studies/<uid>` and `studies/<uid>/series/<uid>` still get 404.

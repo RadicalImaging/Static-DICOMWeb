@@ -182,7 +182,8 @@ Storage format:
   more repeats of a wrong UID to the upstream, with no gain for a viewer. The web server
   returns 204 for the same queries when a build on demand found no data (`noMatch` of
   `indexOnDemandController.mjs`). It keeps `next` (404) with `createIndexOnDemand: false`, with
-  `hashStudyUidPath`, and, for the series query, with a `proxyAe` fallback.
+  `hashStudyUidPath`, and, for the series query, with a `proxyAe` configuration: the data can
+  exist at the remote AE, so the server keeps 404.
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
   object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key

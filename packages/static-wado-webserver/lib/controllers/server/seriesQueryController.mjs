@@ -57,9 +57,9 @@ export function seriesQueryController(dir, params = {}) {
         return handleBuildError(err, res, next, label);
       }
     }
-    // 204 only when the build looked for the data, and no proxyAe route comes later (D15)
+    // 204 only when the build looked for the data, and no remote AE can hold it (D15)
     const done =
-      createOnDemand && !params.hashStudyUidPath && params.proxyAe !== true
+      createOnDemand && !params.hashStudyUidPath && !params.hasProxyFallback
         ? noMatch(res, next)
         : next;
     serveStored(root, seriesSingleMap, req, res, done, createOnDemand && build, label);
