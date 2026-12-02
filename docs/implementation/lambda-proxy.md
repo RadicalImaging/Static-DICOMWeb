@@ -48,9 +48,9 @@ Miss handling:
   study. A frame miss sends at most these upstream requests (`PRX-USR-7`): one for the
   instance metadata when S3 does not hold it (D5), one for the frame, and one more for the
   frame after a 406 or 500 (`PRX-IMP-24`). When the instance metadata request gives 500 or
-  502, one series metadata request replaces the frame requests (`PRX-IMP-25`). A variant that the deployment does not store adds
-  one frame request. Each request can repeat one time after a 401 (`PRX-IMP-3`). A request for
-  several frames does this work for each frame. A series thumbnail is the exception to "only
+  502, one series metadata request replaces the frame requests (`PRX-IMP-25`). A variant
+  that the deployment does not store adds one frame request. Each request can repeat one time
+  after a 401 (`PRX-IMP-3`). A request for several frames does this work for each frame. A series thumbnail is the exception to "only
   that resource": it reads the metadata of the whole series (`PRX-IMP-9`).
 - **PRX-IMP-6** Metadata: fetch, rewrite BulkDataURI values, store in S3, then respond. The
   proxy gives series and instance metadata only. A request for the study-level
@@ -183,6 +183,12 @@ Storage format:
   extra upstream request. The check stores the series metadata by the same rule as a client
   series metadata request (`PRX-IMP-26`, `PRX-IMP-27`). An upstream can give a 5xx for the
   metadata of an unknown instance: the IDC public proxy gives 502.
+  Known limit: the proxy returns 404 for an unknown instance only when the upstream gives 404,
+  500, or 502 (500 and 502 with no `Retry-After`). The proxy passes every other upstream
+  status through, so `PRX-USR-20` holds only for an upstream that answers with one of these
+  statuses. Accepted cost: a Part 10 or bulk data request that gets 500 or 502 also reads the
+  series metadata, and on a miss stores it and the metadata file of each instance of the
+  series (`PRX-IMP-27`), one time for each series.
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
   object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key

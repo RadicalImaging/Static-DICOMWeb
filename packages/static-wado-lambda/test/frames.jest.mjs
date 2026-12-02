@@ -129,7 +129,8 @@ describe('frame and bulkdata handlers', () => {
         res.writeHead(200, { 'Content-Type': 'application/dicom+json' }).end(JSON.stringify(json));
         return;
       }
-      // Like IDC: 502 for the metadata of an unknown instance
+      // Like IDC: 502 for the metadata of an unknown instance. Also for a known instance with no
+      // response here, so that the other tests run the unknown-instance check on that path.
       res.writeHead(/\/instances\/[\d.]+\/metadata$/.test(req.url) ? 502 : 404).end();
     });
     const upstreamUrl = await listen(upstream);

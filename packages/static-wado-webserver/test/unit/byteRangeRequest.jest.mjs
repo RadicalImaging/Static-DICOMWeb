@@ -13,8 +13,11 @@ describe('byteRangeRequest', () => {
       header: name => (name === 'Range' ? 'bytes=0-9' : undefined),
     };
     const res = { setHeader: () => {}, status: jest.fn(() => res), send: () => res };
-    await byteRangeRequest({ dir })(req, res, () => {});
-    expect(res.status).toHaveBeenCalledWith(404);
-    fs.rmSync(dir, { recursive: true, force: true });
+    try {
+      await byteRangeRequest({ dir })(req, res, () => {});
+      expect(res.status).toHaveBeenCalledWith(404);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
