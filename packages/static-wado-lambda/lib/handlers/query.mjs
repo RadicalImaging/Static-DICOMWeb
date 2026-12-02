@@ -1,3 +1,4 @@
+import { DicomWebFetchError } from '@dcmjs-org/commands/dicomweb-fetch';
 import { Tags } from '@radicalimaging/static-wado-util/dictionary/Tags.mjs';
 import { errorResponse } from '../handle.mjs';
 import { findKey, onlyFilter, UID } from '../edge/mapRequest.mjs';
@@ -11,6 +12,15 @@ const SERIES_KEYS = ['0020000e', 'seriesinstanceuid'];
 /** The answer of a search with no match (PRX-USR-6): 204, not stored, short cache time */
 const noMatch = () =>
   new Response(null, { status: 204, headers: { 'Cache-Control': SHORT_CACHE } });
+
+/** An upstream search; an upstream 404 is a search with no match, as 204 is (D15) */
+const search = (context, path, query) =>
+  context.upstream.search(path, query).catch(error => {
+    if (error instanceof DicomWebFetchError && error.status === 404) {
+      return [];
+    }
+    throw error;
+  });
 
 /** The query in the shape of the edge mapping, for its `findKey` and `onlyFilter` (PRX-IMP-2) */
 const edgeQuery = query => Object.fromEntries([...query].map(([key, value]) => [key, { value }]));
@@ -66,7 +76,7 @@ export async function studyQuery(route, request, context) {
     return errorResponse({ status: 403 });
   }
   const studies = withUID(
-    await context.upstream.search('studies', { StudyInstanceUID: studyUID }),
+    await search(context, 'studies', { StudyInstanceUID: studyUID }),
     Tags.StudyInstanceUID,
     studyUID
   );
@@ -83,7 +93,7 @@ export async function studyQuery(route, request, context) {
  * page when a study has more series.
  */
 async function seriesList(studyUID, context) {
-  const series = await context.upstream.search(`studies/${studyUID}/series`);
+  const series = await search(context, `studies/${studyUID}/series`);
   if (!series.length) {
     return noMatch();
   }
@@ -109,7 +119,7 @@ export async function seriesQuery(route, request, context) {
     return passThrough(route, request, context);
   }
   const series = withUID(
-    await context.upstream.search(`studies/${studyUID}/series`, { SeriesInstanceUID: seriesUID }),
+    await search(context, `studies/${studyUID}/series`, { SeriesInstanceUID: seriesUID }),
     Tags.SeriesInstanceUID,
     seriesUID
   );

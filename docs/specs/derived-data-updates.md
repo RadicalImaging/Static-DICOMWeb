@@ -87,7 +87,8 @@ does not change the user contract (SQR-U1).
   - a storage outage (SQR-U3);
   - the studies list of SQR-U4;
   - a deployment that turns off the builds on demand (`createIndexOnDemand: false`): a
-    query or a metadata request whose summary file does not exist then gives `404`. A thumbnail
+    query or a metadata request whose summary file does not exist then gives `404`, not the
+    `204` of a query with no match, because the data can exist. A thumbnail
     request after an upload also gives `404`, until the series files exist again;
   - a process stop or a storage failure during an upload: the responses can then leave out
     the instances of that upload, or give older summary values, until the next upload to

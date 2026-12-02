@@ -155,14 +155,16 @@ describe('metadata and query handlers', () => {
     expect(await store.exists('studies/9.8.7')).toBe(false);
   });
 
-  // User behaviour: PRX-USR-6, a search with no match answers 204 with a short cache time, and
-  // is not stored (PRX-IMP-26)
+  // User behaviour: PRX-USR-6, D15, a search with no match answers 204 with a short cache time,
+  // also after an upstream 404, and is not stored (PRX-IMP-26)
   it.each([
-    ['studies?StudyInstanceUID=9.9.1', 'studies/9.9.1'],
-    ['studies/9.9.2/series', 'studies/9.9.2'],
-    ['studies/9.9.3/series/9.9.4', 'studies/9.9.3'],
-  ])('answers 204 to %s when the upstream has no match', async (query, prefix) => {
-    responses[`/${query.replace(/series\/(.+)$/, 'series?SeriesInstanceUID=$1')}`] = null;
+    ['studies?StudyInstanceUID=9.9.1', 'studies/9.9.1', 204],
+    ['studies/9.9.2/series', 'studies/9.9.2', 404],
+    ['studies/9.9.3/series/9.9.4', 'studies/9.9.3', 204],
+  ])('answers 204 to %s when the upstream has no match', async (query, prefix, upstreamStatus) => {
+    if (upstreamStatus === 204) {
+      responses[`/${query.replace(/series\/(.+)$/, 'series?SeriesInstanceUID=$1')}`] = null;
+    }
     const response = await fetch(`${proxyUrl}/${query}`);
     expect(response.status).toBe(204);
     expect(response.headers.get('cache-control')).toBe('max-age=60');

@@ -172,13 +172,16 @@ Storage format:
   nothing. CloudFront caches a 404 for 5 minutes, and every other error for 10 seconds (for
   example a 429, a 5xx, or a 401 or 403 of an upstream auth fault). The proxy passes
   `Retry-After` through and logs each 429 with the request key. An upstream answer with no
-  record (204, or 200 with `[]`) for a query with a stored index form is not an error: the
-  proxy returns 204 with `Cache-Control: max-age=60` (`PRX-USR-6`, D15), the time of a query
-  that passes through, and stores nothing (`PRX-IMP-26`). The time is short, so a study that
-  the upstream gets later shows within a minute. A shorter time (10 s) would send more
-  repeats of a wrong UID to the upstream, with no gain for a viewer. The web server returns
-  204 for the same queries when it has no stored file and no build data (`noMatch` of
-  `indexOnDemandController.mjs`).
+  record (204, 200 with `[]`, or 404) for a query with a stored index form is not an error:
+  the proxy returns 204 with `Cache-Control: max-age=60` (`PRX-USR-6`, D15), the time of a
+  query that passes through, and stores nothing (`PRX-IMP-26`). CloudFront caches a 204 as a
+  successful response, for the `max-age` value, because the cache policy of the proxy site
+  has `MinTTL: 0`. The time is short, so a study that the upstream gets later shows within a
+  minute. A shorter time (10 s) would send more repeats of a wrong UID to the upstream, with
+  no gain for a viewer. The web server returns 204 for the same queries when a build on
+  demand found no data (`noMatch` of `indexOnDemandController.mjs`). It keeps `next` (404)
+  with `createIndexOnDemand: false`, with `hashStudyUidPath`, and, for the series query,
+  with a `proxyAe` fallback.
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
   object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key

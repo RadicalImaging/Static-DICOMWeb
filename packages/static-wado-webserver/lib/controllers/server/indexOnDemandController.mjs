@@ -272,8 +272,10 @@ export function sendBuildPayload(res, data) {
 }
 
 /**
- * The `next` of a search: a search with no match answers `204 No Content`, the answer of the
- * Lambda proxy (PRX-USR-6), and an error goes to `next`.
+ * The `next` of a search for which a build looked for the data: a search with no match answers
+ * `204 No Content`, the answer of the Lambda proxy (PRX-USR-6, D15), and an error goes to
+ * `next`. A search with no build (createIndexOnDemand false, hashStudyUidPath) keeps `next`,
+ * because its data can exist with no summary file.
  */
 export const noMatch = (res, next) => err => (err ? next(err) : res.status(204).send());
 
@@ -416,6 +418,6 @@ export function studyQueryController(dir, params = {}) {
       return studySingleMap(req, res, next);
     }
     const build = studyUID && createOnDemand && !hashStudyUidPath && buildStudy;
-    serveStored(root, studySingleMap, req, res, noMatch(res, next), build, label);
+    serveStored(root, studySingleMap, req, res, build ? noMatch(res, next) : next, build, label);
   };
 }
