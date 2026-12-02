@@ -37,10 +37,14 @@ const SAMPLE_SYNTAXES = [
 ];
 /** Photometric interpretations that a browser shows as they are, with 8-bit samples */
 const SHOWN = /^(MONOCHROME2|RGB|YBR_.+)$/;
-/** The most tiles of a pyramid level that a render composes (PRX-IMP-34) */
+/** The most tiles, and the most pixels, of a pyramid level that a render composes (PRX-IMP-34) */
 const TILE_LIMIT = 64;
-/** The PS3.18 query parameters of a render */
-const RENDER_PARAMETERS = ['viewport', 'window', 'quality'];
+const PIXEL_LIMIT = 16 * 1024 * 1024;
+/**
+ * The PS3.18 query parameters of a render, lower case; a key matches in any case. The edge
+ * mapping (`RENDER_PARAMETERS` of static-wado-lambda `mapRequest.mjs`) has the same list.
+ */
+export const RENDER_PARAMETERS = ['viewport', 'window', 'quality'];
 
 /** Modalities with no image to render: the OHIF `NON_IMAGE_MODALITIES`, with DOC and KO */
 export const NON_IMAGE_MODALITIES = ['SEG', 'SR', 'DOC', 'PR', 'RTSTRUCT', 'RTPLAN', 'KO'];
@@ -94,14 +98,13 @@ const tileCount = metadata =>
 
 /**
  * The frames of a pyramid level: all of its tiles for TILED_FULL with at most TILE_LIMIT
- * tiles, else frame 1 (PRX-IMP-34).
+ * tiles and PIXEL_LIMIT pixels, else frame 1 (PRX-IMP-34).
  */
 function levelFrames(level) {
   const tiles = tileCount(level);
   const full = getValue(level, Tags.DimensionOrganizationType) === 'TILED_FULL';
-  return full && tiles > 1 && tiles <= TILE_LIMIT && tiles <= frameCount(level)
-    ? range(tiles)
-    : [1];
+  const small = tiles <= TILE_LIMIT && totalColumns(level) * totalRows(level) <= PIXEL_LIMIT;
+  return full && small && tiles > 1 && tiles <= frameCount(level) ? range(tiles) : [1];
 }
 
 /**
@@ -141,15 +144,22 @@ export function instanceImage(instance, series) {
     : { metadata: instance, frames: [1] };
 }
 
+/** True for an instance with an image to render: not video, not a non-image modality */
+export const isImage = metadata =>
+  !isVideo(metadata) && !NON_IMAGE_MODALITIES.includes(getValue(metadata, Tags.Modality));
+
 /**
- * The frames that represent a series: the middle frame of the middle instance, or the pyramid
- * image of a whole slide series (PRX-IMP-34). A LABEL or OVERVIEW instance is never used.
+ * The frames that represent a series: the middle frame of the middle image instance, or the
+ * pyramid image of a whole slide series (PRX-IMP-34). Video, the non-image modalities, and a
+ * LABEL or OVERVIEW instance are never used.
  * @param {Object[]} series - The series metadata
  * @returns {{metadata: Object, frames: number[]}|undefined} undefined with no candidate
  */
 export function seriesImage(series) {
   const images = series.filter(
-    metadata => !imageType(metadata).some(type => type === 'LABEL' || type === 'OVERVIEW')
+    metadata =>
+      isImage(metadata) &&
+      !imageType(metadata).some(type => type === 'LABEL' || type === 'OVERVIEW')
   );
   const volume = images.find(isWsiVolume);
   if (volume) {
@@ -159,8 +169,28 @@ export function seriesImage(series) {
   return metadata && { metadata, frames: [Math.ceil(frameCount(metadata) / 2)] };
 }
 
+/** The value of a render parameter, with its key in any case */
+const parameter = (query, name) =>
+  [...(query?.entries() ?? [])].find(([key]) => key.toLowerCase() === name)?.[1];
+
 /** True when the query has a PS3.18 render parameter (`viewport`, `window`, `quality`) */
-export const hasRenderParameters = query => RENDER_PARAMETERS.some(name => query?.has(name));
+export const hasRenderParameters = query =>
+  RENDER_PARAMETERS.some(name => parameter(query, name) !== undefined);
+
+/**
+ * The series of a study in the order of a study thumbnail (D12): by SeriesNumber, with no
+ * series of a non-image modality.
+ * @param {Object[]} seriesList - The QIDO-RS series records of the study
+ */
+export function studySeriesOrder(seriesList) {
+  const number = series => {
+    const value = Number(getValue(series, Tags.SeriesNumber) ?? NaN);
+    return Number.isNaN(value) ? Infinity : value;
+  };
+  return seriesList
+    .filter(series => !NON_IMAGE_MODALITIES.includes(getValue(series, Tags.Modality)))
+    .sort((a, b) => number(a) - number(b));
+}
 
 /**
  * The render options of the PS3.18 query parameters `viewport` (width and height; a source
@@ -170,8 +200,7 @@ export const hasRenderParameters = query => RENDER_PARAMETERS.some(name => query
  */
 export function renderOptions(query) {
   const numbers = name =>
-    query
-      ?.get(name)
+    parameter(query, name)
       ?.split(',')
       .map(v => (v === '' ? NaN : Number(v)));
   const viewport = numbers('viewport');
@@ -206,22 +235,23 @@ function typedSamples(bytes, { bitsAllocated, pixelRepresentation }) {
 
 /**
  * Decodes the frames as one image: one frame, or the TILED_FULL tiles of a pyramid level, in
- * row-major order, placed into the total pixel matrix (PRX-IMP-34).
+ * row-major order, placed into the total pixel matrix (PRX-IMP-34). Each tile is placed as it
+ * is decoded, so only one decoded tile is in memory.
  */
 async function decodeImage(frames, info, metadata) {
-  const decoded = [];
-  for (const { body, transferSyntaxUid } of frames) {
-    decoded.push(typedSamples(await decodeFrame(body, info, transferSyntaxUid), info));
-  }
-  if (decoded.length === 1) {
-    return { samples: decoded[0], columns: info.columns, rows: info.rows };
+  const decode = ({ body, transferSyntaxUid }) =>
+    decodeFrame(body, info, transferSyntaxUid).then(bytes => typedSamples(bytes, info));
+  if (frames.length === 1) {
+    return { samples: await decode(frames[0]), columns: info.columns, rows: info.rows };
   }
   const columns = totalColumns(metadata);
   const rows = totalRows(metadata);
   const spp = info.samplesPerPixel;
   const across = Math.ceil(columns / info.columns);
-  const samples = new decoded[0].constructor(columns * rows * spp);
-  decoded.forEach((tile, i) => {
+  let samples;
+  for (let i = 0; i < frames.length; i++) {
+    const tile = await decode(frames[i]);
+    samples ??= new tile.constructor(columns * rows * spp);
     const x = (i % across) * info.columns;
     const y = Math.floor(i / across) * info.rows;
     const width = Math.min(info.columns, columns - x) * spp;
@@ -229,7 +259,7 @@ async function decodeImage(frames, info, metadata) {
       const from = row * info.columns * spp;
       samples.set(tile.subarray(from, from + width), ((y + row) * columns + x) * spp);
     }
-  });
+  }
   return { samples, columns, rows };
 }
 
