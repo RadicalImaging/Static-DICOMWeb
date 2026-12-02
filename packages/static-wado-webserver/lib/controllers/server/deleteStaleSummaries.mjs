@@ -58,6 +58,7 @@ function deleteRendered(instanceDir) {
  * Per study (once per studyUID):
  * - Study-level series index: studies/{studyUID}/series/index.json[.gz]
  * - Study-level information: studies/{studyUID}/index.json[.gz]
+ * - Study thumbnail: studies/{studyUID}/thumbnail (the server makes it again on request)
  *
  * The studies list (studies/index.json) stays: it is a best-effort list, and the study
  * update adds a missing study to it.
@@ -130,5 +131,6 @@ export function deleteStaleSummaries(dicomdir, seriesMap, options = {}) {
     writer.delete(seriesIndexRelativePath, 'index.json');
     const studyRelativePath = reader.getStudyPath(studyUID);
     writer.delete(studyRelativePath, 'index.json');
+    writer.delete(studyRelativePath, 'thumbnail');
   }
 }

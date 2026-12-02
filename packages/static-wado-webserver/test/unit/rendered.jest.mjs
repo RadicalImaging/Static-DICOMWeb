@@ -112,9 +112,10 @@ describe('deleteStaleSummaries', () => {
   it('deletes the rendered files of an uploaded instance', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rendered-delete-'));
     const instance = path.join(root, seriesPath, 'instances', SOP.ct);
-    const files = ['rendered', 'frames/1/rendered', 'thumbnail'].map(name =>
-      path.join(instance, name)
-    );
+    const files = [
+      ...['rendered', 'frames/1/rendered', 'thumbnail'].map(name => path.join(instance, name)),
+      path.join(root, `/studies/${STUDY}/thumbnail`),
+    ];
     const older = path.join(root, `${seriesPath}.2`, 'instances', SOP.jpeg, 'rendered', '1.jpg');
     for (const file of [...files, older]) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -125,7 +126,7 @@ describe('deleteStaleSummaries', () => {
       [`${STUDY}&${SERIES}.2`, { sopInstanceUid: SOP.jpeg }],
     ]);
     deleteStaleSummaries(root, seriesMap);
-    expect(files.map(file => fs.existsSync(file))).toEqual([false, false, false]);
+    expect(files.map(file => fs.existsSync(file))).toEqual([false, false, false, false]);
     expect(fs.existsSync(older)).toBe(true);
     fs.rmSync(root, { recursive: true, force: true });
   });

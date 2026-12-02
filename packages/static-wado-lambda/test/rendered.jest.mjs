@@ -19,6 +19,7 @@ import { listen } from './listen.mjs';
 const seriesDir = `studies/${STUDY}/series/${SERIES}`;
 const instanceDir = sop => `${seriesDir}/instances/${sop}`;
 const value = (vr, v) => ({ vr, Value: [v] });
+const PALETTE = '1.2.3.9.5';
 const bytes = async response => Buffer.from(await response.arrayBuffer());
 
 // The rendered resources and thumbnails, rendered by the proxy (PRX-USR-4, PRX-USR-21)
@@ -51,7 +52,17 @@ describe('rendered resources', () => {
       ],
     };
     const frames = {};
-    for (const { metadata, frames: list } of fixtures) {
+    // A PALETTE COLOR instance (the CT samples), only as instance metadata
+    const ct = fixtures.find(f => f.metadata['00080018'].Value[0] === SOP.ct);
+    const palette = {
+      metadata: {
+        ...ct.metadata,
+        '00080018': value('UI', PALETTE),
+        '00280004': value('CS', 'PALETTE COLOR'),
+      },
+      frames: ct.frames,
+    };
+    for (const { metadata, frames: list } of [...fixtures, palette]) {
       const sop = metadata['00080018'].Value[0];
       json[`/${instanceDir(sop)}/metadata`] = [metadata];
       list.forEach((frame, i) => {
@@ -150,5 +161,14 @@ describe('rendered resources', () => {
       true,
     ]);
     expect((await store.get(key)).body.equals(body)).toBe(true);
+  });
+
+  // API contract: PRX-IMP-35, PRX-IMP-37: the proxy does not keep a PALETTE COLOR render
+  it('sends a PALETTE COLOR render with no-store, and does not store it', async () => {
+    const key = `${instanceDir(PALETTE)}/rendered`;
+    const response = await fetch(`${proxyUrl}/${key}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await store.get(key)).toBeUndefined();
   });
 });

@@ -142,9 +142,10 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
       };
 
       await writeThumbnailCallback(
-        await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(
-          () => undefined
-        )
+        await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(e => {
+          console.warn('The cs3d render failed:', e.message);
+          return undefined;
+        })
       );
 
       console.log(`Series thumbnail generation completed for series ${targetSeriesUID}`);
@@ -417,9 +418,10 @@ export async function thumbnailMain(studyUID, options = {}) {
       };
 
       await writeThumbnailCallback(
-        await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(
-          () => undefined
-        )
+        await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(e => {
+          console.warn('The cs3d render failed:', e.message);
+          return undefined;
+        })
       );
 
       console.log(`Thumbnail generation completed for frame ${frameNum}`);
