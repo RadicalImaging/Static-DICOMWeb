@@ -128,6 +128,12 @@ aws cloudformation deploy --region <region> --template-file dist/proxy-site.pack
   [--parameter-overrides AllowStudies=<uid>,<uid> UpstreamSecretArn=<secret ARN> ReservedConcurrency=<n>]
 ```
 
+An update deploys the whole stack: the Lambda code, the CloudFront Function, and the cache
+policy. Do not update only the Lambda code. Since v1.10.0, the CloudFront Function names
+`Authorization` in `access-control-allow-headers`. An older function sends only `*`. The
+Fetch standard does not let `*` cover `Authorization`, so the browser preflight of a request
+with a bearer token fails.
+
 `ReservedConcurrency` (default 20) limits the concurrent runs of the function, so that a burst
 of pass-through queries cannot use all of the Lambda concurrency of the account, and limits the
 load on the upstream. Set 0 for no limit, for example in an account with the low default
