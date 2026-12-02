@@ -8,7 +8,6 @@ const indexRe = /\/index\.(json|mht)$/;
 const octetStream = 'application/octet-stream';
 const multipartRelated = 'multipart/related';
 const imagejpeg = 'image/jpeg';
-const pngType = 'image/png';
 const applicationDicom = 'application/dicom';
 const ionType = 'application/x-amzn-ion';
 
@@ -81,7 +80,7 @@ export function fileToContentType(file) {
     (src.indexOf('frames') !== -1 && !hasExtension(src) && multipartRelated) ||
     (src.indexOf('thumbnail') !== -1 && imagejpeg) ||
     (src.indexOf('.ion') !== -1 && ionType) ||
-    (src.indexOf('rendered') !== -1 && pngType) ||
+    (src.indexOf('rendered') !== -1 && imagejpeg) ||
     'application/json'
   );
 }
