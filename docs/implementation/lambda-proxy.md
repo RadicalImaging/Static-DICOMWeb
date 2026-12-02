@@ -8,7 +8,7 @@ adds. Not implemented yet: `PRX-IMP-13`, `-14`, `-17`, `-19`, `-20`,
 This document applies the user requirements of
 [Lambda DICOMweb proxy](../specs/lambda-proxy.md) (`PRX-USR`) to the code. The specification
 holds the user requirements, the scope, the releases, and the design decisions (Q1-Q35,
-D1-D14). You can change an implementation requirement (`PRX-IMP`) freely when a better
+D1-D15). You can change an implementation requirement (`PRX-IMP`) freely when a better
 approach appears. Record the change in this document.
 
 ## § Implementation requirements
@@ -171,7 +171,14 @@ Storage format:
 - **PRX-IMP-25** On an upstream error the proxy passes the status to the client and stores
   nothing. CloudFront caches a 404 for 5 minutes, and every other error for 10 seconds (for
   example a 429, a 5xx, or a 401 or 403 of an upstream auth fault). The proxy passes
-  `Retry-After` through and logs each 429 with the request key.
+  `Retry-After` through and logs each 429 with the request key. An upstream answer with no
+  record (204, or 200 with `[]`) for a query with a stored index form is not an error: the
+  proxy returns 204 with `Cache-Control: max-age=60` (`PRX-USR-6`, D15), the time of a query
+  that passes through, and stores nothing (`PRX-IMP-26`). The time is short, so a study that
+  the upstream gets later shows within a minute. A shorter time (10 s) would send more
+  repeats of a wrong UID to the upstream, with no gain for a viewer. The web server returns
+  204 for the same queries when it has no stored file and no build data (`noMatch` of
+  `indexOnDemandController.mjs`).
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
   object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key

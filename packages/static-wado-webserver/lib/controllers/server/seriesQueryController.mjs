@@ -8,6 +8,7 @@ import {
   sendBuildPayload,
   handleBuildError,
   serveStored,
+  noMatch,
 } from './indexOnDemandController.mjs';
 
 /**
@@ -56,7 +57,15 @@ export function seriesQueryController(dir, params = {}) {
         return handleBuildError(err, res, next, label);
       }
     }
-    serveStored(root, seriesSingleMap, req, res, next, createOnDemand && build, label);
+    serveStored(
+      root,
+      seriesSingleMap,
+      req,
+      res,
+      noMatch(res, next),
+      createOnDemand && build,
+      label
+    );
   };
 }
 

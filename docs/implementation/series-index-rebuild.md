@@ -1227,7 +1227,7 @@ The API must do this:
 14. A build of series A reads its data, and an upload then stores an instance in series B of
     the same study. The build of A commits. A study build that started before the upload
     does not commit (SQR-D6).
-15. Send a series query for a study that does not exist. The response has status 404, the
+15. Send a series query for a study that does not exist. The response has status 204 (`PRX-USR-6`), the
     job manager starts no job, and the server creates no directory (SQR-D11, SQR-D12).
 16. Build a series whose instance metadata is corrupt. A second call reads no data.
     After an upload into the series, the next call builds the series (SQR-D3).

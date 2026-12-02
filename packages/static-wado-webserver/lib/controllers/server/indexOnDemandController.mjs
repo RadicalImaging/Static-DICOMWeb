@@ -271,6 +271,12 @@ export function sendBuildPayload(res, data) {
   res.send(typeof data === 'string' ? data : JSON.stringify(data));
 }
 
+/**
+ * The `next` of a search: a search with no match answers `204 No Content`, the answer of the
+ * Lambda proxy (PRX-USR-6), and an error goes to `next`.
+ */
+export const noMatch = (res, next) => err => (err ? next(err) : res.status(204).send());
+
 /** Root directory -> static handler of the stored derived files */
 const staticHandlers = new Map();
 
@@ -410,6 +416,6 @@ export function studyQueryController(dir, params = {}) {
       return studySingleMap(req, res, next);
     }
     const build = studyUID && createOnDemand && !hashStudyUidPath && buildStudy;
-    serveStored(root, studySingleMap, req, res, next, build, label);
+    serveStored(root, studySingleMap, req, res, noMatch(res, next), build, label);
   };
 }

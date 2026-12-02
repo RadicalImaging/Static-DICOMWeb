@@ -8,6 +8,10 @@ const SHORT_CACHE = 'max-age=60';
 const STUDY_KEYS = ['0020000d', 'studyinstanceuid'];
 const SERIES_KEYS = ['0020000e', 'seriesinstanceuid'];
 
+/** The answer of a search with no match (PRX-USR-6): 204, not stored, short cache time */
+const noMatch = () =>
+  new Response(null, { status: 204, headers: { 'Cache-Control': SHORT_CACHE } });
+
 /** The query in the shape of the edge mapping, for its `findKey` and `onlyFilter` (PRX-IMP-2) */
 const edgeQuery = query => Object.fromEntries([...query].map(([key, value]) => [key, { value }]));
 
@@ -67,7 +71,7 @@ export async function studyQuery(route, request, context) {
     studyUID
   );
   if (!studies.length) {
-    return errorResponse({ status: 404 });
+    return noMatch();
   }
   return storeJson(context.store, [[`studies/${studyUID}/index.json.gz`, studies]]);
 }
@@ -81,7 +85,7 @@ export async function studyQuery(route, request, context) {
 async function seriesList(studyUID, context) {
   const series = await context.upstream.search(`studies/${studyUID}/series`);
   if (!series.length) {
-    return errorResponse({ status: 404 });
+    return noMatch();
   }
   return storeJson(context.store, [[`studies/${studyUID}/series/index.json.gz`, series]]);
 }
@@ -110,7 +114,7 @@ export async function seriesQuery(route, request, context) {
     seriesUID
   );
   if (!series.length) {
-    return errorResponse({ status: 404 });
+    return noMatch();
   }
   return storeJson(context.store, [
     [`studies/${studyUID}/series/${seriesUID}/series-singleton.json.gz`, series],

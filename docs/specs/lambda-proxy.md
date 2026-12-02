@@ -97,6 +97,10 @@ Retrieval:
   when S3 holds a file at the path of the query (the URL without the query string), S3 returns
   that file, and the deployment does not apply the filters of the query. For example, after an upload of the study list
   `studies`, a query `studies?PatientName=A*` returns the whole stored study list (D14).
+  A query of this group that has no match returns 204 No Content, not 404, also when the
+  upstream has no such study or series. The deployment stores nothing for that query, and
+  its answer has a cache time of 60 s, so that a study that the upstream gets later shows
+  within a minute. The Static-DICOMweb web server gives the same answer (D15).
 - **PRX-USR-7** A request for one frame that S3 does not hold makes at most 3 upstream
   requests, or 4 for a variant that the deployment does not store. The number does not depend
   on the size of the series. A repeat of a request after an upstream auth refusal (401) does
@@ -189,7 +193,7 @@ assumption fails, so an assumption is not a user requirement.
 ## Decisions
 
 Each line gives the result of one settled design question (Q1-Q35), or of one decision after
-the design questions (D1-D14). The requirement sections hold the current text. A later item
+the design questions (D1-D15). The requirement sections hold the current text. A later item
 can change an earlier item, and the line then says so.
 
 - **Q1 - Upstream scope.** The deployment has one upstream, which the configuration sets.
@@ -404,3 +408,10 @@ can change an earlier item, and the line then says so.
   query, S3 returns that file, and the proxy does not run. The deployment keeps this
   behaviour, because the static DICOMweb proxy of `dicomwebserver` behaves the same way. A
   client that needs the filter must not expect it from a path that S3 holds.
+- **D15 - A query with no match (changes `PRX-USR-6`).** Before this decision, an exact-UID
+  study or series query, or the series list of a study, with no match returned 404 for
+  5 minutes. A client reads a 404 of a query as a failure. PS3.18 permits 200 with an empty
+  array, or 204, for a query with no match. The upstream (the IDC public proxy) returns 204,
+  so the deployment also returns 204. The web server returned 404 with a text body for the
+  same queries, and now also returns 204, so that a static archive and the proxy give the
+  same answer.

@@ -233,14 +233,18 @@ describe('builds of missing derived files', () => {
     expect(reads.filter(read => read === `studies/${STUDY}/series/index.json`)).toHaveLength(1);
   });
 
-  // Test 15. The API must do this (SQR-D11, SQR-D12): an unknown study starts no job and writes nothing
-  it('answers 404 for an unknown study, with no job and no directory', async () => {
+  // Test 15. The API must do this (SQR-D11, SQR-D12, PRX-USR-6): an unknown study starts no job,
+  // writes nothing, and answers 204 to a search
+  it('answers 204 for an unknown study, with no job and no directory', async () => {
     await startServer(createJobManager());
     const runSpy = jest.spyOn(jobs, 'run');
 
     const response = await fetch(`${baseUrl}/studies/9.9.9/series`);
+    const studyResponse = await fetch(`${baseUrl}/studies?StudyInstanceUID=9.9.9`);
 
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(204);
+    expect(studyResponse.status).toBe(204);
+    expect(response.headers.get('content-type')).toBeNull();
     expect(runSpy).not.toHaveBeenCalled();
     expect(fs.existsSync(path.join(root, 'studies', '9.9.9'))).toBe(false);
   });
