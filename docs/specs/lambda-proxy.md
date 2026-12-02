@@ -71,8 +71,9 @@ Retrieval:
   deployment renders the thumbnail itself, so the upstream needs no `rendered` resource (D16).
   The thumbnail shows the representative image of `PRX-USR-21`.
 - **PRX-USR-21** A client gets a rendered image of any image frame, and a representative image
-  of any image instance or series. The proxy and the Static-DICOMweb web server give the same
-  answer for the same stored data, so a static archive and the proxy behave the same way (D16).
+  of any image instance, series, or study. The proxy and the Static-DICOMweb web server give the
+  same answer for the same stored data, so a static archive and the proxy behave the same way
+  (D16, which changes D14).
   - The resource of a frame is `frames/<n>/rendered` below the instance path. The resource of
     an instance is `rendered` below the instance path, and shows the representative image of
     the instance. The thumbnail of `PRX-USR-4` shows the representative image of an instance or
@@ -80,16 +81,26 @@ Retrieval:
   - The answer is a JPEG image. When the Accept header of the request names `image/jxl`, the
     answer can be the stored JPEG XL image.
   - The request can have the PS3.18 parameters `viewport` (width and height), `window` (center
-    and width), and `quality`. The answer always applies the parameters, also when the
-    deployment holds the image of the request with no parameters. A malformed parameter gives
+    and width), and `quality`. The answer applies the parameters, also when the deployment holds
+    the image of the request with no parameters (a change to D14). A malformed parameter gives
     400.
   - The image fits into the viewport. A thumbnail fits into 256 x 256 pixels.
   - The representative image of a multi-frame instance is its first frame. The deployment does
     not refuse a multi-frame instance.
-  - The representative image of a whole slide image shows the whole slide, not one tile of it,
-    and never a LABEL or OVERVIEW image.
+  - The representative image of a series or a study never shows a video, an image of a
+    non-image modality, or a LABEL or OVERVIEW image.
+  - The representative image of a whole slide image shows the whole slide, not one tile of it.
   - The exceptions of `PRX-USR-4` apply: video and the non-image modalities give 404. A frame
     number of 0, or over the number of frames, gives 404.
+  - Known exceptions, until a later change removes them:
+    - A whole slide image with no small overview image, and with a large smallest level, shows
+      one tile of that level.
+    - The proxy shows a PALETTE COLOR image in gray, and does not keep that image. The web server
+      shows it in colour, at 256 x 256 pixels, and does not apply the parameters.
+    - The image does not apply a VOI LUT sequence, or a window of one frame of an enhanced
+      multi-frame image.
+    - In the web server, a new overview image of a whole slide image does not replace the stored
+      rendered images of the other images of the same slide.
 - **PRX-USR-5** A client can ask for a frame as single-part or multipart data, and in a
   compressed transfer syntax. The deployment gives only the variants that its configuration
   permits. The default configuration gives the stored multipart form only. A request with an
@@ -431,4 +442,7 @@ can change an earlier item, and the line then says so.
   no `rendered` route (404 for every modality), and that the upstream answers 400 for the
   `rendered` resource of a multi-frame instance. The Static-DICOMweb web server uses the same
   render rules, so that a static archive and the proxy answer the same way (`PRX-USR-21`). The
-  zip function keeps D9: no `canvas`, no `cs3d`, no container image (`PRX-IMP-38`).
+  zip function keeps D9: no `canvas`, no `cs3d`, no container image (`PRX-IMP-38`). D16
+  changes D14 for the `rendered` and `thumbnail` resources: a request with a render parameter
+  never gets the held file, because the CloudFront Function sends it to the proxy
+  (`PRX-IMP-37`).

@@ -159,13 +159,17 @@ and to the web server:
   image is frame 1 of the instance of the pyramid with `THUMBNAIL` in ImageType and one frame.
   With no such instance, the image is the VOLUME level with the fewest pixels
   (TotalPixelMatrixColumns x TotalPixelMatrixRows):
-  - When DimensionOrganizationType is `TILED_FULL`, and the level has 64 tiles or fewer, the
-    render composes all tiles of the level. The tiles are in row-major order: each tile has
-    Columns x Rows pixels, in the matrix of TotalPixelMatrixColumns x TotalPixelMatrixRows.
-    Each tile is one stored frame, so the first request can send one upstream request for each
-    tile.
-  - Otherwise the image is frame 1 of the level (known limit: `TILED_SPARSE`, or more than 64
-    tiles, shows one tile).
+  - When DimensionOrganizationType is `TILED_FULL`, the level has 64 tiles or fewer, and the
+    matrix has 16 M pixels or fewer, the render composes all tiles of the level. The tiles are
+    in row-major order: each tile has Columns x Rows pixels, in the matrix of
+    TotalPixelMatrixColumns x TotalPixelMatrixRows. The render places each tile as it decodes
+    it, so one decoded tile at a time is in memory, with the matrix.
+  - Each tile is one stored frame. On a first request the proxy gets the tiles with at most 8
+    frame requests in parallel. 64 tiles thus take about 8 times the time of one frame miss
+    (for example about 8 s at 1 s for each frame), within the 60 s limit of the function URL
+    and of CloudFront. The web server reads the tiles from its files.
+  - Otherwise the image is frame 1 of the level (known limit: `TILED_SPARSE`, more than 64
+    tiles, or more than 16 M pixels shows one tile).
 
   A series thumbnail of a series with a VOLUME instance uses the pyramid of the first VOLUME
   instance. A series thumbnail never uses an instance with `LABEL` or `OVERVIEW` in ImageType.
@@ -190,34 +194,47 @@ and to the web server:
     pixels.
   - PALETTE COLOR: the web server renders it with the `cs3d` render of `create-dicomweb
     thumbnail` (256 x 256, the parameters do not apply). The proxy has no `cs3d`, and shows
-    the palette indices as gray (known limit).
+    the palette indices as gray (known limit). The proxy does not store that image, and sends
+    it with `Cache-Control: no-store`, until the render applies the palette.
 - **PRX-IMP-36** (`PRX-USR-21`, rule d) The instance `rendered` resource renders frame 1, also
   for a multi-frame instance that is not a whole slide image. The proxy does not copy the 400
   of the upstream. A frame number of 0, or over NumberOfFrames, gives 404.
 - **PRX-IMP-37** (`PRX-USR-21`, rule e, `PRX-IMP-26`) A rendered result is stored with the key
   form of the thumbnail: at the path of the request, `<instance>/rendered` or
   `<instance>/frames/<n>/rendered`, as `image/jpeg`. So the second request is a storage hit.
-  Only a JPEG answer to a request with no render parameter (`viewport`, `window`, `quality`)
-  is stored, because S3 ignores the query string. The CloudFront Function maps a `rendered` or
-  `thumbnail` request with a render parameter to `<path>/parameters`, with the query string. S3
-  never holds that key, so the request always goes to the proxy, which renders it with the
-  parameters and does not store it. The web server also renders such a request, and does not
-  store it. A JPEG XL answer is not stored, and has `Cache-Control: no-store`, because the
-  CloudFront cache key has no Accept header. `fileToContentType` gives `image/jpeg` to a stored `rendered` file with
-  no extension, also below `frames/<n>`, so an upload of a web server directory keeps the
-  type. The web server writes the same file, through a temporary file and a rename. An upload
-  deletes the `rendered` files of the instance with its thumbnail (SQR-D5). When the directory
-  has the older `rendered/` directory (`rendered/1.jpg`, `index.mp4`, `index.pdf`), the older
-  handler serves it, and the upload does not delete it.
+  - Only a JPEG answer to a request with no render parameter (`viewport`, `window`, `quality`)
+    is stored, because S3 ignores the query string. A parameter key matches in any case.
+  - The CloudFront Function maps a `rendered` or `thumbnail` request with a render parameter to
+    `<path>/parameters`, with the query string. S3 never holds that key, so the proxy renders
+    the request with the parameters, and does not store it (this changes D14 for these
+    resources). The web server also renders such a request, and does not store it.
+  - A JPEG XL answer and a PALETTE COLOR answer of the proxy are not stored, and have
+    `Cache-Control: no-store`. The CloudFront cache key has no Accept header.
+  - `fileToContentType` gives `image/jpeg` to a stored `rendered` file with no extension, also
+    below `frames/<n>`, so an upload of a web server directory keeps the type.
+  - The web server writes the same file, through a temporary file and a rename. When the write
+    fails, it deletes the temporary file, logs, and sends the image.
+  - An upload deletes the `rendered` files of the instance with its thumbnail (SQR-D5). When
+    the directory has the older `rendered/` directory (`rendered/1.jpg`, `index.mp4`,
+    `index.pdf`), the older handler serves it, and the upload does not delete it.
+  - Known limit: in the web server, an upload of a new THUMBNAIL instance deletes the files of
+    that instance only. The stored `thumbnail` and `rendered` files of the other instances of
+    the pyramid, and of the series, stay until their own upload.
 - **PRX-IMP-38** (`PRX-USR-21`, D16) One shared module holds the rules `PRX-IMP-33` to
   `PRX-IMP-36`: `@radicalimaging/static-wado-util/render` (`renderFrame`, `instanceImage`,
-  `seriesImage`, `renderOptions`, `hasRenderParameters`, `isVideo`, `NON_IMAGE_MODALITIES`). The proxy and the web server both
-  depend on `static-wado-util`. Each caller reads the metadata and the frame from its own
-  store: the proxy with the frames handler, the web server with `readPixelData` of
-  `create-dicomweb`. The module uses `@dcmjs-org/commands/pixel` for the decode and the encode,
-  so it has no `canvas`, `jsdom`, or `cs3d`. The `create-dicomweb thumbnail` command still
-  renders with `cs3d` (an open decision). The packaging options are in the appendix section
-  "Packaging of the local render".
+  `seriesImage`, `studySeriesOrder`, `renderOptions`, `hasRenderParameters`, `isImage`,
+  `isVideo`, `NON_IMAGE_MODALITIES`, `RENDER_PARAMETERS`).
+  - The proxy and the web server both depend on `static-wado-util`. Each caller reads the
+    metadata and the frames from its own store: the proxy with the frames handler, the web
+    server with `readPixelData` of `create-dicomweb`.
+  - The web server makes a missing study thumbnail with `studySeriesOrder` and the series
+    index of the study, as the proxy does with its upstream series query (D12).
+  - The CloudFront Function has no imports, so it has its own copy of `RENDER_PARAMETERS`. A
+    test checks that the two lists are equal.
+  - The module uses `@dcmjs-org/commands/pixel` for the decode and the encode, so it has no
+    `canvas`, `jsdom`, or `cs3d`. The `create-dicomweb thumbnail` command still renders with
+    `cs3d` (an open decision). The packaging options are in the appendix section "Packaging of
+    the local render".
 
 Storage format:
 
