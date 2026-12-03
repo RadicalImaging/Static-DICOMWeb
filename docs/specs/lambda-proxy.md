@@ -93,6 +93,7 @@ Retrieval:
   - The exceptions of `PRX-USR-4` apply: video and the non-image modalities give 404. A frame
     number of 0, or over the number of frames, gives 404.
   - Known exceptions, until a later change removes them:
+    - A viewport smaller than 32 x 32 pixels gives 400, from the proxy and from the web server.
     - A whole slide image with no small overview image, and with a large smallest level, shows
       one tile of that level.
     - The proxy shows a PALETTE COLOR image in gray, and does not keep that image. The web server

@@ -150,7 +150,8 @@ and to the web server:
   - The frame qualifies only when it fits into the `viewport`: no viewport, or Columns and Rows
     not over the viewport width and height. A thumbnail has the viewport 256 x 256. A larger
     frame goes to `PRX-IMP-35`.
-  - A request with a `window` parameter goes to `PRX-IMP-35`. The rule ignores `quality`.
+  - A request with a `window` or a `quality` parameter goes to `PRX-IMP-35`, so that the
+    parameter has an effect.
 - **PRX-IMP-34** (`PRX-USR-21`, rule b) The thumbnail and the instance `rendered` resource of
   a whole slide image use one image of the pyramid. A whole slide VOLUME instance has the WSI
   SOP class, `VOLUME` in ImageType, and more than one frame. The pyramid holds the WSI
@@ -180,13 +181,17 @@ and to the web server:
   - Grayscale: Bits Stored, then RescaleSlope and RescaleIntercept, then the linear VOI window
     of PS3.3 C.11.2.1.2. The window is the `window` parameter, else the first WindowCenter and
     WindowWidth of the metadata, else the range of the frame. MONOCHROME1 is inverted.
-  - Colour: samples over 8 bits are shifted to 8 bits. `YBR_FULL` and `YBR_FULL_422` of a
-    syntax that decodes to the stored samples (native, deflate, RLE) are converted to RGB. The
-    JPEG, JPEG 2000, and JPEG XL decoders give RGB.
+  - Colour: samples over 8 bits are shifted to 8 bits. `photometricAfter` of
+    `@dcmjs-org/commands/pixel` gives the photometric interpretation of the decoded samples.
+    When it is `YBR_FULL`, the render converts the samples to RGB. The JPEG baseline, JPEG
+    extended, and JPEG XL `.111` decoders give RGB. The native, deflate, and RLE syntaxes, JPEG
+    lossless, JPEG-LS, JPEG 2000, HTJ2K, and JPEG XL `.110` and `.112` keep `YBR_FULL`.
   - The image is fitted into the `viewport`, with its aspect ratio, and is never enlarged.
   - `encodeFrame` encodes the image as JPEG baseline, with the `quality` parameter (default 90).
-  - The parameters: `viewport` has 2 or 6 values (the source region is ignored); `window` has
-    2 or 3 values (the function is ignored); `quality` is 1 to 100. Another form gives 400.
+  - The parameters: `viewport` has 2 or 6 values, and a width and a height of 32 or more (the
+    source region is ignored); `window` has 2 or 3 values (the function is ignored); `quality`
+    is 1 to 100. Another form gives 400. The minimum of 32 x 32 avoids the encoder failure
+    below.
   - Not done (known limits): the VOI LUT sequence, the windows of the per-frame functional
     groups, and VOILUTFunction SIGMOID. The fit takes the nearest sample, not an area average.
     The JPEG encoder of `@cornerstonejs/dicom-codec` 1.2.0 writes a progressive JPEG, and fails
@@ -198,7 +203,9 @@ and to the web server:
     it with `Cache-Control: no-store`, until the render applies the palette.
 - **PRX-IMP-36** (`PRX-USR-21`, rule d) The instance `rendered` resource renders frame 1, also
   for a multi-frame instance that is not a whole slide image. The proxy does not copy the 400
-  of the upstream. A frame number of 0, or over NumberOfFrames, gives 404.
+  of the upstream. A frame number of 0, or over NumberOfFrames, gives 404. A `viewport` with a
+  width or a height under 32 gives 400 from `renderOptions`, in the proxy and in the web
+  server (`PRX-IMP-35`).
 - **PRX-IMP-37** (`PRX-USR-21`, rule e, `PRX-IMP-26`) A rendered result is stored with the key
   form of the thumbnail: at the path of the request, `<instance>/rendered` or
   `<instance>/frames/<n>/rendered`, as `image/jpeg`. So the second request is a storage hit.

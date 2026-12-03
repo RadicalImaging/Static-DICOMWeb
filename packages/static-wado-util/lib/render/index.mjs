@@ -4,6 +4,8 @@ import {
   encodeFrame,
   transcodeFrame,
   imageInfoFromDict,
+  photometricAfter,
+  EXPLICIT_LITTLE_ENDIAN,
   JPEG_BASELINE,
   JPEG_XL,
   JPEG_XL_LOSSLESS,
@@ -26,20 +28,13 @@ const VIDEO_SOP_CLASSES = [
 const JPEG = 'image/jpeg';
 const JXL = 'image/jxl';
 const JXL_SYNTAXES = [JPEG_XL_LOSSLESS, JPEG_XL_JPEG_RECOMPRESSION, JPEG_XL];
-/** Syntaxes that `decodeFrame` gives as the stored samples: YBR stays YBR */
-const SAMPLE_SYNTAXES = [
-  '1.2.840.10008.1.2',
-  '1.2.840.10008.1.2.1',
-  '1.2.840.10008.1.2.1.99',
-  '1.2.840.10008.1.2.2',
-  '1.2.840.10008.1.2.5',
-  '1.2.840.10008.1.2.8.1',
-];
 /** Photometric interpretations that a browser shows as they are, with 8-bit samples */
 const SHOWN = /^(MONOCHROME2|RGB|YBR_.+)$/;
 /** The most tiles, and the most pixels, of a pyramid level that a render composes (PRX-IMP-34) */
 const TILE_LIMIT = 64;
 const PIXEL_LIMIT = 16 * 1024 * 1024;
+/** The smallest viewport: the JPEG encoder fails for an image under about 32 x 32 (PRX-IMP-33) */
+const MIN_VIEWPORT = 32;
 /**
  * The PS3.18 query parameters of a render, lower case; a key matches in any case. The edge
  * mapping (`RENDER_PARAMETERS` of static-wado-lambda `mapRequest.mjs`) has the same list.
@@ -193,8 +188,8 @@ export function studySeriesOrder(seriesList) {
 }
 
 /**
- * The render options of the PS3.18 query parameters `viewport` (width and height; a source
- * region is ignored), `window` (center and width; the function is ignored) and `quality`.
+ * The render options of the PS3.18 query parameters `viewport` (width and height, each at
+ * least 32; a source region is ignored), `window` (center and width; the function is ignored) and `quality`.
  * @param {URLSearchParams} [query]
  * @returns {Object|undefined} undefined for a malformed parameter (400)
  */
@@ -207,7 +202,10 @@ export function renderOptions(query) {
   const window = numbers('window');
   const quality = numbers('quality');
   const valid =
-    (!viewport || ([2, 6].includes(viewport.length) && viewport[0] > 0 && viewport[1] > 0)) &&
+    (!viewport ||
+      ([2, 6].includes(viewport.length) &&
+        viewport[0] >= MIN_VIEWPORT &&
+        viewport[1] >= MIN_VIEWPORT)) &&
     (!window || ([2, 3].includes(window.length) && Number.isFinite(window[0]) && window[1] > 0)) &&
     (!quality || (quality.length === 1 && quality[0] >= 1 && quality[0] <= 100));
   return valid
@@ -301,10 +299,15 @@ function toGray(samples, metadata, info, bitsStored, window) {
   });
 }
 
-/** Colour samples to 8-bit RGB: YBR_FULL of stored samples to RGB (PS3.3 C.7.6.3.1.2) */
+/** Colour samples to 8-bit RGB: YBR_FULL that the decoder keeps goes to RGB (PS3.3 C.7.6.3.1.2) */
 function toRgb(samples, info, bitsStored, transferSyntaxUid) {
   const out = Uint8ClampedArray.from(samples, v => (bitsStored > 8 ? v >> (bitsStored - 8) : v));
-  if (!/^YBR_FULL/.test(info.photometric) || !SAMPLE_SYNTAXES.includes(transferSyntaxUid)) {
+  const decoded = photometricAfter({
+    photometric: info.photometric,
+    sourceUid: transferSyntaxUid,
+    target: { uid: EXPLICIT_LITTLE_ENDIAN },
+  });
+  if (decoded !== 'YBR_FULL') {
     return out;
   }
   for (let i = 0; i < out.length; i += 3) {
@@ -349,7 +352,7 @@ function fit(data, columns, rows, spp, viewport) {
  *   that fits into the viewport, is the stored bytes, unchanged.
  * - One JPEG XL frame of that kind is the stored bytes when `accept` names `image/jxl`; else
  *   JPEG XL JPEG recompression gives its JPEG baseline bytes back (a bitstream repack).
- * - Any other image, and any request with a `window`, is decoded, windowed to 8 bits, fitted
+ * - Any other image, and any request with a `window` or a `quality`, is decoded, windowed to 8 bits, fitted
  *   into the viewport, and encoded as JPEG baseline.
  * @param {{frames: {body: Uint8Array, transferSyntaxUid: string}[], metadata: Object,
  *   accept?: string, viewport?: {width: number, height: number},
@@ -364,6 +367,7 @@ export async function renderFrame({ frames, metadata, accept = '', viewport, win
   const shown =
     frames.length === 1 &&
     !window &&
+    !quality &&
     bitsStored <= 8 &&
     SHOWN.test(info.photometric) &&
     fits(info.columns, info.rows, viewport);

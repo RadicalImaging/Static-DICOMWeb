@@ -78,6 +78,8 @@ describe('rendered resources of the web server', () => {
     const small = await request(key, { instanceUID: SOP.jpeg, frame: '1' }, { viewport: '32,32' });
     expect(jpegSize(small.send.mock.calls[0][0])).toEqual({ rows: 32, columns: 32 });
     expect(fs.existsSync(path.join(root, key))).toBe(false);
+    const tiny = await request(key, { instanceUID: SOP.jpeg, frame: '1' }, { viewport: '16,16' });
+    expect(tiny.status).toHaveBeenCalledWith(400);
     const res = await request(key, { instanceUID: SOP.jpeg, frame: '1' });
     expect(res.headers['content-type']).toBe('image/jpeg');
     expect(res.send.mock.calls[0][0].equals(frameOf(SOP.jpeg))).toBe(true);

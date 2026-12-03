@@ -1,7 +1,8 @@
-import { decodeFrame, JPEG_BASELINE } from '@dcmjs-org/commands/pixel';
+import { decodeFrame, encodeFrame, JPEG_BASELINE } from '@dcmjs-org/commands/pixel';
 import { renderFrame, seriesImage } from '../../lib/render/index.mjs';
 
 const EXPLICIT_LE = '1.2.840.10008.1.2.1';
+const JPEG_LS_LOSSLESS = '1.2.840.10008.1.2.4.80';
 const value = (vr, ...v) => ({ vr, Value: v });
 const level = (sop, columns, rows, frames, extra = {}) => ({
   '00080008': value('CS', 'ORIGINAL', 'PRIMARY', 'VOLUME', 'NONE'),
@@ -49,4 +50,19 @@ describe('the image of a whole slide series with no THUMBNAIL instance', () => {
     const at = x => Array.from(pixels.subarray((32 * 96 + x) * 3, (32 * 96 + x) * 3 + 3));
     expect([at(10)[0] > 200, at(90)[2] > 200]).toEqual([true, true]);
   });
+});
+
+// User behaviour: PRX-IMP-35, a YBR_FULL frame that the decoder keeps as YBR shows its colours
+it('renders a YBR_FULL frame in JPEG-LS as RGB', async () => {
+  const info = { rows: 64, columns: 64, samplesPerPixel: 3, bitsAllocated: 8 };
+  const metadata = { ...level('1.4', 64, 64, 1), '00280004': value('CS', 'YBR_FULL') };
+  // Pure red in YBR_FULL
+  const red = Uint8Array.from({ length: 64 * 64 * 3 }, (_, i) => [76, 85, 255][i % 3]);
+  const body = await encodeFrame(red, { ...info, photometric: 'YBR_FULL' }, JPEG_LS_LOSSLESS);
+  const rendered = await renderFrame({
+    frames: [{ body, transferSyntaxUid: JPEG_LS_LOSSLESS }],
+    metadata,
+  });
+  const pixel = (await decodeFrame(rendered.body, info, JPEG_BASELINE)).subarray(0, 3);
+  expect([pixel[0] > 200, pixel[1] < 50, pixel[2] < 50]).toEqual([true, true, true]);
 });

@@ -123,6 +123,13 @@ describe('rendered resources', () => {
     const small = await bytes(await fetch(`${proxyUrl}/${key}?viewport=32,32`));
     expect(jpegSize(small)).toEqual({ rows: 32, columns: 32 });
     expect((await fetch(`${proxyUrl}/${key}?viewport=,32`)).status).toBe(400);
+    expect((await fetch(`${proxyUrl}/${key}?viewport=16,16`)).status).toBe(400);
+    // A quality re-encodes the frame (rule c), also when the frame fits
+    const low = await bytes(await fetch(`${proxyUrl}/${key}?quality=10`));
+    expect([jpegSize(low), low.equals(frameOf(SOP.jpeg).body)]).toEqual([
+      { rows: 64, columns: 64 },
+      false,
+    ]);
   });
 
   // API contract: PRX-IMP-34 (rule b), a whole slide image uses its THUMBNAIL instance
