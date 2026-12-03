@@ -176,24 +176,24 @@ Storage format:
   the proxy stores nothing (`PRX-USR-6`, D15, `PRX-IMP-26`). The study query and the series
   query return 200 with `[]` and `Content-Type: application/dicom+json`. The series list
   `studies/<s>/series` returns 404 with no body. A query that passes through and gets an
-  upstream 204 also returns 200 with `[]`. An upstream 404 of a query that passes through is an
-  upstream error: the proxy sends the 404 on, with the cache time of 5 minutes above. Each of these answers has `Cache-Control:
+  upstream 204 also returns 200 with `[]`. Each of these answers has `Cache-Control:
   max-age=60`, the time of a query that passes through; the 404 of the series list does not use
-  the 5 minutes of `errorResponse`. CloudFront keeps the 200 for its `max-age` value, by the
-  general expiration rule, because the cache policy of the proxy site has `MinTTL: 0`.
-  CloudFront keeps the 404 for the larger of `max-age` and the error caching minimum TTL (10 s
-  by default). Confirm with the `X-Cache` header after a deployment. The time is short, so a
-  study that the upstream gets later shows within a minute. A shorter time (10 s) would send
-  more repeats of a wrong UID to the upstream, with no gain for a viewer. The web server
-  returns 200 with `[]` for `studies?StudyInstanceUID=<x>` and
-  `studies/<s>/series?SeriesInstanceUID=<x>` when a build on demand found no data (`noMatch` of
-  `indexOnDemandController.mjs`). It keeps `next` (404) for the series list, with
-  `createIndexOnDemand: false`, with `hashStudyUidPath`, and with a `proxyAe` configuration
-  (`hasProxyFallback`), because the data can exist at the remote AE. Known limits (D15): the
-  path forms `studies/<x>` and `studies/<s>/series/<x>` share the CloudFront and S3 key of the
-  query forms (`PRX-IMP-2`), so they also return 200 with `[]`, and not 404. The series query does
-  not check that the study exists, so a series query on a study that does not exist returns 200
-  with `[]`, in the proxy and in the web server.
+  the 5 minutes of `errorResponse`. Exception: an upstream 404 of a query that passes through
+  is an upstream error. The proxy sends that 404 on with the cache time of 5 minutes above.
+  CloudFront keeps the 200 for its `max-age` value, by the general expiration rule, because the
+  cache policy of the proxy site has `MinTTL: 0`. CloudFront keeps the 404 of the series list
+  for the larger of `max-age` and the error caching minimum TTL (10 s by default). Confirm with
+  the `X-Cache` header after a deployment. The time is short, so a study that the upstream gets
+  later shows within a minute. A shorter time (10 s) would send more repeats of a wrong UID to
+  the upstream, with no gain for a viewer. The web server returns 200 with `[]` for
+  `studies?StudyInstanceUID=<x>` and `studies/<s>/series?SeriesInstanceUID=<x>` when a build on
+  demand found no data (`noMatch` of `indexOnDemandController.mjs`). It keeps `next` (404) for
+  the series list, with `createIndexOnDemand: false`, with `hashStudyUidPath`, and with a
+  `proxyAe` configuration (`hasProxyFallback`), because the data can exist at the remote AE.
+  Known limits (D15): the path forms `studies/<x>` and `studies/<s>/series/<x>` share the
+  CloudFront and S3 key of the query forms (`PRX-IMP-2`), so they also return 200 with `[]`,
+  and not 404. The series query does not check that the study exists, so a series query on a
+  study that does not exist returns 200 with `[]`, in the proxy and in the web server.
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
   object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key
