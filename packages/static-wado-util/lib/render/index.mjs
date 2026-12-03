@@ -189,7 +189,9 @@ export function studySeriesOrder(seriesList) {
 
 /**
  * The render options of the PS3.18 query parameters `viewport` (width and height, each at
- * least 32; a source region is ignored), `window` (center and width; the function is ignored) and `quality`.
+ * least 32), `window` (center and width; the function is ignored) and `quality`.
+ * shortcut: a 6-value `viewport` (a source region) gives 400; accept it when the render moves to
+ * `renderToImageDataCPU` of cs3d, which crops to `viewport.displayedArea` (cornerstone3D#3195).
  * @param {URLSearchParams} [query]
  * @returns {Object|undefined} undefined for a malformed parameter (400)
  */
@@ -203,9 +205,7 @@ export function renderOptions(query) {
   const quality = numbers('quality');
   const valid =
     (!viewport ||
-      ([2, 6].includes(viewport.length) &&
-        viewport[0] >= MIN_VIEWPORT &&
-        viewport[1] >= MIN_VIEWPORT)) &&
+      (viewport.length === 2 && viewport[0] >= MIN_VIEWPORT && viewport[1] >= MIN_VIEWPORT)) &&
     (!window || ([2, 3].includes(window.length) && Number.isFinite(window[0]) && window[1] > 0)) &&
     (!quality || (quality.length === 1 && quality[0] >= 1 && quality[0] <= 100));
   return valid

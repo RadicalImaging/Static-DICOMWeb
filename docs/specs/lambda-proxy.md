@@ -98,6 +98,8 @@ Retrieval:
     - A viewport smaller than 32 x 32 pixels gives 400, from the proxy and from the web server.
       The image keeps each side at 32 pixels or more, so it can be larger than a small viewport
       in one direction. An image with a side under 32 pixels can give an error.
+    - A `viewport` with a source region (6 values) gives 400, from the proxy and from the web
+      server. A client does not get the whole image in place of the region.
     - A whole slide image with no small overview image, and with a large smallest level, shows
       one tile of that level. The web server shows one tile also for a small smallest level.
     - The proxy shows a PALETTE COLOR image in gray, and does not keep that image. The web server

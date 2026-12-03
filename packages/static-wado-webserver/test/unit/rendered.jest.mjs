@@ -80,6 +80,9 @@ describe('rendered resources of the web server', () => {
     expect(fs.existsSync(path.join(root, key))).toBe(false);
     const tiny = await request(key, { instanceUID: SOP.jpeg, frame: '1' }, { viewport: '16,16' });
     expect(tiny.status).toHaveBeenCalledWith(400);
+    const region = { viewport: '32,32,0,0,16,16' };
+    const regionRes = await request(key, { instanceUID: SOP.jpeg, frame: '1' }, region);
+    expect(regionRes.status).toHaveBeenCalledWith(400);
     const res = await request(key, { instanceUID: SOP.jpeg, frame: '1' });
     expect(res.headers['content-type']).toBe('image/jpeg');
     expect(res.send.mock.calls[0][0].equals(frameOf(SOP.jpeg))).toBe(true);

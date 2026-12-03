@@ -124,6 +124,8 @@ describe('rendered resources', () => {
     expect(jpegSize(small)).toEqual({ rows: 32, columns: 32 });
     expect((await fetch(`${proxyUrl}/${key}?viewport=,32`)).status).toBe(400);
     expect((await fetch(`${proxyUrl}/${key}?viewport=16,16`)).status).toBe(400);
+    // A source region is not supported yet: 400, not the whole frame
+    expect((await fetch(`${proxyUrl}/${key}?viewport=32,32,0,0,16,16`)).status).toBe(400);
     // A quality re-encodes the frame (rule c), also when the frame fits
     const low = await bytes(await fetch(`${proxyUrl}/${key}?quality=10`));
     expect([jpegSize(low), low.equals(frameOf(SOP.jpeg).body)]).toEqual([

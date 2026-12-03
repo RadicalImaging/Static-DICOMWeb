@@ -208,10 +208,13 @@ module, and the web server uses the `cs3d` render.
     viewport in one direction. For example, `viewport=32,32` on a 2560 x 3328 frame gives
     32 x 42 pixels, not 25 x 32.
   - `encodeFrame` encodes the image as JPEG baseline, with the `quality` parameter (default 90).
-  - The parameters: `viewport` has 2 or 6 values, and a width and a height of 32 or more (the
-    source region is ignored); `window` has 2 or 3 values (the function is ignored); `quality`
-    is 1 to 100. Another form gives 400. The minimum viewport of 32 x 32 and the minimum side of
+  - The parameters: `viewport` has 2 values, a width and a height of 32 or more; `window` has
+    2 or 3 values (the function is ignored); `quality` is 1 to 100. Another form gives 400. The minimum viewport of 32 x 32 and the minimum side of
     the fit avoid the encoder failure below.
+  - `renderOptions` of the shared module gives 400 for a 6-value `viewport` (a source region),
+    for the proxy and for the web server. The source region comes when the render moves to
+    `renderToImageDataCPU` of cs3d: `viewport.displayedArea` crops the render to the region
+    (cornerstonejs/cornerstone3D#3195). Then rule a and the fit apply to the region.
   - Not done in the proxy (known limits): the VOI LUT sequence, pixel padding (Pixel Padding
     Value and Pixel Padding Range Limit), the windows of the per-frame functional groups, and
     VOILUTFunction SIGMOID. The fit takes the nearest sample, not an area average.
