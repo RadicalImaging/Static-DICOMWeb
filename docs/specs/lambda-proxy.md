@@ -102,8 +102,9 @@ Retrieval:
   stores nothing for these answers, and each answer has a cache time of 60 s, so that a study
   that the upstream gets later shows within a minute. The deployment gives the same answers
   when the upstream has no such study or series. The path forms `studies/<uid>` and
-  `studies/<uid>/series/<uid>` give the answer of the query for that UID (D15). The
-  Static-DICOMweb web server gives 200 with an empty list for `studies?StudyInstanceUID=<uid>`
+  `studies/<uid>/series/<uid>` give the answer of the query for that UID (D15). A query that
+  goes to the upstream also returns 200 with an empty list when the upstream reports no match
+  with 204 No Content. The Static-DICOMweb web server gives 200 with an empty list for `studies?StudyInstanceUID=<uid>`
   and `studies/<uid>/series?SeriesInstanceUID=<uid>`, and 404 for `studies/<uid>/series`, when
   it builds the summary files on demand (D15).
 - **PRX-USR-7** A request for one frame that S3 does not hold makes at most 3 upstream
@@ -427,8 +428,11 @@ can change an earlier item, and the line then says so.
 
   Thus a query with no match returns 200 with an empty list, and the series list of a study that
   does not exist returns 404. Both answers have a cache time of 60 seconds, not 5 minutes, so
-  that a study that arrives later shows. The deployment treats an upstream 204, an empty list,
-  and an upstream 404 the same way, because any DICOMweb upstream can be set (D11).
+  that a study that arrives later shows. For a query with a stored index form, the deployment
+  treats an upstream 204, an empty list, and an upstream 404 the same way, because any
+  DICOMweb upstream can be set (D11). A query with no stored index form goes to the upstream:
+  an upstream 204 gives 200 with an empty list, and the deployment sends an upstream 404 on to
+  the client as an upstream error (`PRX-IMP-25`).
 
   Known limits of the deployment:
   - The edge gives `studies?StudyInstanceUID=<uid>` and `studies/<uid>` one CloudFront and S3

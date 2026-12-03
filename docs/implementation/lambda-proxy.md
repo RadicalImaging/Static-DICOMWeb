@@ -176,7 +176,8 @@ Storage format:
   the proxy stores nothing (`PRX-USR-6`, D15, `PRX-IMP-26`). The study query and the series
   query return 200 with `[]` and `Content-Type: application/dicom+json`. The series list
   `studies/<s>/series` returns 404 with no body. A query that passes through and gets an
-  upstream 204 also returns 200 with `[]`. Each of these answers has `Cache-Control:
+  upstream 204 also returns 200 with `[]`. An upstream 404 of a query that passes through is an
+  upstream error: the proxy sends the 404 on, with the cache time of 5 minutes above. Each of these answers has `Cache-Control:
   max-age=60`, the time of a query that passes through; the 404 of the series list does not use
   the 5 minutes of `errorResponse`. CloudFront keeps the 200 for its `max-age` value, by the
   general expiration rule, because the cache policy of the proxy site has `MinTTL: 0`.
