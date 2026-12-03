@@ -1,6 +1,7 @@
 import { handleHomeRelative } from '@radicalimaging/static-wado-util';
 import { createBuildReader, generationTracker } from '@radicalimaging/create-dicomweb';
 import { getBuildJobManager } from '../../util/buildJobManager.mjs';
+import { DICOM_JSON } from '../../adapters/requestAdapters.mjs';
 import {
   ensureSeriesLevel,
   seriesNeedsBuild,
@@ -126,7 +127,7 @@ export function studyMetadataQueryController(dir, params = {}) {
       if (!metadata.length) {
         return res.status(404).json([]);
       }
-      return res.type('application/dicom+json').send(metadata);
+      return res.type(DICOM_JSON).send(metadata);
     } catch (error) {
       return handleBuildError(
         error,

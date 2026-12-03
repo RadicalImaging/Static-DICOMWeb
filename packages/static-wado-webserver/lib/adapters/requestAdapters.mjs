@@ -3,12 +3,14 @@ const extensions = {
   'image/jpeg': '.jpeg',
 };
 
+/** The content type of a DICOM JSON answer: a query answer or metadata */
+export const DICOM_JSON = 'application/dicom+json';
+
 /**
  * Maps QIDO queries for studies, series and instances to the index.json.gz file.
  */
 export const qidoMap = (req, res, next) => {
   req.url = `${req.staticWadoPath}/index.json.gz`;
-  res.setHeader('content-type', 'application/json; charset=utf-8');
   next();
 };
 
@@ -29,7 +31,6 @@ export const studySingleMap = (req, res, next) => {
   const studyUID = getDicomKey('0020000d', 'studyinstanceuid', req.query);
   if (studyUID) {
     req.url = `${req.staticWadoPath}/index.json.gz`;
-    res.setHeader('content-type', 'application/json; charset=utf-8');
     next();
     return;
   }
@@ -40,7 +41,6 @@ export const seriesSingleMap = (req, res, next) => {
   const seriesUID = getDicomKey('0020000e', 'seriesinstanceuid', req.query);
   if (seriesUID) {
     req.url = `${req.staticWadoPath}/${seriesUID}/series-singleton.json.gz`;
-    res.setHeader('content-type', 'application/json; charset=utf-8');
     next();
     return;
   }
@@ -48,10 +48,10 @@ export const seriesSingleMap = (req, res, next) => {
 };
 
 /**
- * Handles returning other JSON files as application/json, and uses the compression extension.
+ * Handles returning other JSON files, and uses the compression extension. The static handler
+ * sets the content type of the file (gzipHeaders).
  */
 export const otherJsonMap = (req, res, next) => {
-  res.setHeader('content-type', 'application/json; charset=utf-8');
   req.url = `${req.staticWadoPath}.gz`;
   next();
 };

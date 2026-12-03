@@ -65,11 +65,21 @@ describe('fileToContentType', () => {
     expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1.jhc')).toBe('image/jphc');
   });
 
+  it('labels DICOM JSON application/dicom+json, and other JSON application/json', () => {
+    expect(ops.fileToContentType('studies/1/series/2/metadata.gz')).toBe('application/dicom+json');
+    expect(ops.fileToContentType('studies/1/index.json.gz')).toBe('application/dicom+json');
+    expect(ops.fileToContentType('studies/1/series/2/series-singleton.json.gz')).toBe(
+      'application/dicom+json'
+    );
+    expect(ops.fileToContentType('studies/1/series/2/metadata/index.json.gz')).toBe(
+      'application/dicom+json'
+    );
+    expect(ops.fileToContentType('studies/1/metadataTree.json.gz')).toBe('application/json');
+  });
+
   it('keeps the existing types for other content', () => {
-    expect(ops.fileToContentType('studies/1/series/2/metadata.gz')).toBe('application/json');
     expect(ops.fileToContentType('studies/1/bulkdata/ab/cd/hash.mht.gz')).toBe('multipart/related');
     expect(ops.fileToContentType('studies/1/series/2/instances/3/thumbnail')).toBe('image/jpeg');
-    expect(ops.fileToContentType('studies/1/index.json.gz')).toBe('application/json');
   });
 });
 

@@ -139,6 +139,32 @@ Storage format:
   file only for a request form that the edge maps to that key (`PRX-IMP-2`). For a series,
   the forms are `studies/<s>/series/<x>` and `studies/<s>/series?SeriesInstanceUID=<x>`, with
   no other filter. Every other series query passes through.
+- **PRX-IMP-39** (`PRX-USR-22`) Response headers:
+  - `fileToContentType` gives `application/dicom+json` to the DICOM JSON files of the layout:
+    `index.json`, `series-singleton.json`, and `metadata` (with or without `.gz`). Another
+    `.json` file keeps `application/json`. The proxy (`storeJson`), `s3-deploy`, and the
+    static handler of the web server (`gzipHeaders`, when no earlier handler set a type) use
+    the function, so every answer of a stored file has the same type. An object that an older
+    release stored keeps its old type until an operator uploads it again. A web server answer
+    that a build makes in memory also has `application/dicom+json`. Express adds
+    `; charset=utf-8` to a string body, so the parameter can differ; the media type is the same.
+    A successful pass-through query answer of the proxy with a JSON type gets
+    `application/dicom+json`. An upstream error answer becomes an `errorResponse` with the
+    upstream status, because `DicomWebFetch.request` throws on a non-ok answer.
+  - `dicomwebjs` of dcmjs-commands 1.2.0 and later reads `application/dicom+json` (`httprequest`
+    of `src/webRetrieve.js` parses every `+json` type). Version 1.1.0 and earlier parse only
+    `application/json`, and do not parse these answers.
+  - A stored `.gz` object answers with `Content-Encoding: gzip`, also to a request with
+    `Accept-Encoding: identity` or with no `Accept-Encoding`. CloudFront cannot change this:
+    CloudFront compresses an uncompressed origin answer, but it never decompresses an answer.
+    The web server has the same limit (`express.static` of the `.gz` file). Only the Part 10
+    answer of the web server decompresses for a client that does not accept gzip.
+  - An error answer of the proxy (`errorResponse`) has the body `{"status":<status>}` with
+    `Content-Type: application/json`. The proxy always sets a type and a body on an error
+    answer, so that the client never depends on the default of the platform. A successful
+    answer with no body has no type. The 404
+    answer of the fallback handler, a failed range request, and a 503 of a build of the web
+    server have a `text/plain` body.
 - **PRX-IMP-11** The metadata rewrite emits BulkDataURI values in the S3 key form (without
   `.mht.gz`), relative to the metadata document (`PRX-USR-3`). Proxied non-pixel bulkdata has
   the key of D7, for the instance that the upstream URI names. Every other BulkDataURI with no
