@@ -89,8 +89,8 @@ async function renderRequest(baseDir, params, options) {
 /**
  * The rendered image of the chosen frame: the stored image of rule a (PRX-IMP-33), else the
  * cs3d render of `create-dicomweb thumbnail` (PRX-IMP-35), which applies the modality and VOI
- * LUTs, pixel padding, and PALETTE COLOR. The `window` parameter replaces the windows and the
- * VOI LUT sequence of the metadata.
+ * LUTs and PALETTE COLOR, but not pixel padding. The `window` parameter replaces the windows and
+ * the VOI LUT sequence of the metadata.
  * shortcut: a whole slide level of several tiles renders its frame 1 (PRX-IMP-34); compose the
  * tiles when cs3d can render a total pixel matrix.
  */

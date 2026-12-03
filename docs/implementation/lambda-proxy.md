@@ -181,8 +181,10 @@ module, and the web server uses the `cs3d` render.
   shows its frame 1.
 - **PRX-IMP-35** (`PRX-USR-21`, rule c) Every other frame is decoded and rendered in process.
   The web server uses the `cs3d` render of `create-dicomweb thumbnail` (`cs3dRender`), as before
-  D16. That render applies the modality and VOI LUTs, the VOI LUT sequence, pixel padding, and
-  PALETTE COLOR:
+  D16. That render applies the modality and VOI LUTs, the VOI LUT sequence, and PALETTE COLOR.
+  It does not apply pixel padding: `createImage` of `packages/cs3d` and the CPU render of
+  `@cornerstonejs/core` do not read Pixel Padding Value (0028,0120). A later change to the
+  shared fill functions of Cornerstone3D will give both servers the same padding result:
   - The web server gives `cs3d` the size of `fitSize` of the shared module as the JPEG width
     and height, so the two servers give the same size.
   - The `window` parameter replaces WindowCenter, WindowWidth, and the VOI LUT sequence in a copy
@@ -260,9 +262,11 @@ module, and the web server uses the `cs3d` render.
     `canvas`, `jsdom`, or `cs3d`. The web server takes the frame choice, `storedImage`, and
     `fitSize` from the module, and renders with `cs3d` (`PRX-IMP-35`). The `create-dicomweb
     thumbnail` command keeps `cs3d` (decision of 2026-12-03). The render of the proxy is an
-    interim choice; a render without canvas that uses the `cs3d` CPU pipeline is an open
-    question. The packaging options are in the appendix section "Packaging of
-    the local render".
+    interim choice until the canvas-free CPU render of Cornerstone3D
+    (`utilities.renderToImageDataCPU`, cornerstonejs/cornerstone3D#3195; decision of
+    2026-12-03). That render reuses the CPU render pipeline of Cornerstone3D, so that the
+    image of the proxy stays close to the image of the viewer. The packaging options are in the
+    appendix section "Packaging of the local render".
 
 Storage format:
 

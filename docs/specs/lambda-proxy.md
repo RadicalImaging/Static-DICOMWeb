@@ -102,9 +102,10 @@ Retrieval:
       one tile of that level. The web server shows one tile also for a small smallest level.
     - The proxy shows a PALETTE COLOR image in gray, and does not keep that image. The web server
       shows it in colour.
-    - The image of the proxy does not apply a VOI LUT sequence, pixel padding, or a window of one
-      frame of an enhanced multi-frame image. The web server applies the VOI LUT sequence and
-      pixel padding.
+    - The image of the proxy does not apply a VOI LUT sequence, or a window of one frame of an
+      enhanced multi-frame image. The web server applies the VOI LUT sequence.
+    - The proxy and the web server do not apply pixel padding. An image with padding and with no
+      window can show low contrast.
     - In the web server, a new overview image of a whole slide image does not replace the stored
       rendered images of the other images of the same slide.
 - **PRX-USR-5** A client can ask for a frame as single-part or multipart data, and in a
@@ -449,9 +450,8 @@ can change an earlier item, and the line then says so.
   `rendered` resource of a multi-frame instance. The Static-DICOMweb web server uses the same
   frame choice, the stored-image rule, and the parameters, so that a static archive and the
   proxy answer the same way (`PRX-USR-21`). When a frame needs a render, the web server keeps
-  the `cs3d` render, because it applies the modality and VOI LUTs, pixel padding, and the
-  palette. The proxy uses a simpler render. The zip function keeps D9: no `canvas`, no `cs3d`,
-  no container image (`PRX-IMP-38`). D16
-  changes D14 for the `rendered` and `thumbnail` resources: a request with a render parameter
-  never gets the held file, because the CloudFront Function sends it to the proxy
-  (`PRX-IMP-37`).
+  the `cs3d` render, because it applies the modality and VOI LUTs and the palette. Neither
+  render applies pixel padding. The proxy uses a simpler render. The zip function keeps D9: no
+  `canvas`, no `cs3d`, no container image (`PRX-IMP-38`). D16 changes D14 for the `rendered`
+  and `thumbnail` resources: a request with a render parameter never gets the held file,
+  because the CloudFront Function sends it to the proxy (`PRX-IMP-37`).

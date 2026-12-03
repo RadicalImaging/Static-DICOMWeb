@@ -266,7 +266,8 @@ async function decodeImage(frames, info, metadata) {
  * window (the request, else the first window of the metadata, else the range of the image), and
  * MONOCHROME1 inversion.
  * shortcut: no VOI LUT sequence, no pixel padding, and no per-frame functional groups; add
- * them when a client needs them (the web server renders with cs3d, which applies the first two).
+ * them when a client needs them (the web server renders with cs3d, which applies the first; neither
+ * server applies pixel padding).
  */
 function toGray(samples, metadata, info, bitsStored, window) {
   const shift = 32 - bitsStored;
