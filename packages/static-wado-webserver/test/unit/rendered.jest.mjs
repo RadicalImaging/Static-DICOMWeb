@@ -98,13 +98,16 @@ describe('rendered resources of the web server', () => {
     expect(fs.readFileSync(path.join(root, studyKey)).equals(frameOf(SOP.thumbnail))).toBe(true);
   });
 
-  // API contract: PRX-IMP-35 (rule c), a 12-bit frame is decoded, windowed, and encoded as JPEG
-  it('renders a 12-bit frame as a JPEG', async () => {
-    const res = await request(`${seriesPath}/instances/${SOP.ct}/rendered`, {
-      instanceUID: SOP.ct,
-    });
+  // API contract: PRX-IMP-35 (rule c), the web server renders a 12-bit frame with cs3d, at the
+  // size of the viewport, with the window of the request
+  it('renders a 12-bit frame with cs3d into the viewport', async () => {
+    const res = await request(
+      `${seriesPath}/instances/${SOP.ct}/rendered`,
+      { instanceUID: SOP.ct },
+      { viewport: '48,48', window: '40,400', quality: '80' }
+    );
     expect(res.headers['content-type']).toBe('image/jpeg');
-    expect(res.send.mock.calls[0][0].subarray(0, 2).toString('hex')).toBe('ffd8');
+    expect(jpegSize(res.send.mock.calls[0][0])).toEqual({ rows: 48, columns: 48 });
   });
 });
 

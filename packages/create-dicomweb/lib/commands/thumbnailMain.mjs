@@ -234,17 +234,26 @@ export async function readPixelData(
 }
 
 /**
- * Renders one frame to a 256 x 256 JPEG with cs3d (the render of this command).
+ * Renders one frame to a JPEG with cs3d (the render of this command and of the web server).
  * @param {Uint8Array} imageFrame - The frame bytes
  * @param {Object} metadata - The instance metadata
  * @param {string} transferSyntaxUid
+ * @param {{width: number, height: number, quality: number}} [options] - The JPEG size, and the
+ *   quality from 0 to 1; default 256 x 256 at 0.6
  * @returns {Promise<Buffer>}
  */
-export async function cs3dRender(imageFrame, metadata, transferSyntaxUid) {
+export async function cs3dRender(imageFrame, metadata, transferSyntaxUid, options) {
   let rendered;
-  await StaticWado.internalGenerateImage(imageFrame, null, metadata, transferSyntaxUid, buffer => {
-    rendered = buffer;
-  });
+  await StaticWado.internalGenerateImage(
+    imageFrame,
+    null,
+    metadata,
+    transferSyntaxUid,
+    buffer => {
+      rendered = buffer;
+    },
+    options
+  );
   if (!rendered) {
     throw new Error('The cs3d render gave no image');
   }

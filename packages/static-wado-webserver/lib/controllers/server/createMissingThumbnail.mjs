@@ -1,13 +1,13 @@
 import { handleHomeRelative, Tags } from '@radicalimaging/static-wado-util';
 import {
   THUMBNAIL_OPTIONS,
+  fitSize,
   hasRenderParameters,
   instanceImage,
   isImage,
-  isPaletteColor,
-  renderFrame,
   renderOptions,
   seriesImage,
+  storedImage,
   studySeriesOrder,
 } from '@radicalimaging/static-wado-util/render/index.mjs';
 import { FileDicomWebReader, cs3dRender, readPixelData } from '@radicalimaging/create-dicomweb';
@@ -22,6 +22,8 @@ import {
 } from './indexOnDemandController.mjs';
 
 const JPEG = 'image/jpeg';
+/** The cs3d JPEG quality (0 to 1) with no `quality` parameter, as `create-dicomweb thumbnail` */
+const CS3D_QUALITY = 0.6;
 
 /**
  * The instance and frames to render (PRX-IMP-34, PRX-IMP-36), from the stored series metadata:
@@ -85,23 +87,44 @@ async function renderRequest(baseDir, params, options) {
 }
 
 /**
- * The rendered image of the chosen frames. PALETTE COLOR uses the cs3d render of
- * `create-dicomweb thumbnail`, which applies the palette (256 x 256, no parameters).
+ * The rendered image of the chosen frame: the stored image of rule a (PRX-IMP-33), else the
+ * cs3d render of `create-dicomweb thumbnail` (PRX-IMP-35), which applies the modality and VOI
+ * LUTs, pixel padding, and PALETTE COLOR. The `window` parameter replaces the windows and the
+ * VOI LUT sequence of the metadata.
+ * shortcut: a whole slide level of several tiles renders its frame 1 (PRX-IMP-34); compose the
+ * tiles when cs3d can render a total pixel matrix.
  */
 async function renderChosen(baseDir, { studyUID, seriesUID }, chosen, options) {
-  const frames = [];
-  for (const number of chosen.frames) {
-    const pixelData = await readPixelData(baseDir, studyUID, seriesUID, chosen.metadata, number);
-    frames.push({
+  const { metadata } = chosen;
+  const pixelData = await readPixelData(baseDir, studyUID, seriesUID, metadata, chosen.frames[0]);
+  const frames = [
+    {
       body: new Uint8Array(pixelData.binaryData),
       transferSyntaxUid: pixelData.transferSyntaxUid,
-    });
+    },
+  ];
+  const stored = await storedImage({ frames, metadata, ...options });
+  if (stored) {
+    return stored;
   }
-  if (isPaletteColor(chosen.metadata)) {
-    const [{ body, transferSyntaxUid }] = frames;
-    return { body: await cs3dRender(body, chosen.metadata, transferSyntaxUid), contentType: JPEG };
-  }
-  return renderFrame({ frames, metadata: chosen.metadata, ...options });
+  const { viewport, window, quality } = options;
+  const size = fitSize(
+    Tags.getValue(metadata, Tags.Columns),
+    Tags.getValue(metadata, Tags.Rows),
+    viewport
+  );
+  const windowed = window && {
+    ...metadata,
+    '00281050': { vr: 'DS', Value: [window.center] },
+    '00281051': { vr: 'DS', Value: [window.width] },
+    '00283010': undefined,
+  };
+  const body = await cs3dRender(frames[0].body, windowed || metadata, frames[0].transferSyntaxUid, {
+    width: size.columns,
+    height: size.rows,
+    quality: quality ? quality / 100 : CS3D_QUALITY,
+  });
+  return { body, contentType: JPEG };
 }
 
 /**
@@ -124,8 +147,8 @@ async function writeAtomic(file, body) {
 }
 
 /**
- * Makes a missing thumbnail or rendered resource (PRX-USR-4, PRX-USR-21) with the render rules
- * that the proxy uses (`@radicalimaging/static-wado-util/render`). An upload deletes the
+ * Makes a missing thumbnail or rendered resource (PRX-USR-4, PRX-USR-21): the frame choice and
+ * rule a of the proxy (`@radicalimaging/static-wado-util/render`), and the cs3d render. An upload deletes the
  * thumbnails, and also the series and study files that the render reads (SQR-D5). Thus, with
  * builds on demand, this first builds those files in the build job manager: the series level
  * for an instance, and the study level for a series. A build error gives 503 or 500

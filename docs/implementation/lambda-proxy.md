@@ -133,7 +133,8 @@ Miss handling:
   the default form of D13.
 
 Rendered resources (`PRX-USR-21`, D16). The rules `PRX-IMP-33` to `PRX-IMP-37` apply to the proxy
-and to the web server:
+and to the web server. Rule c (`PRX-IMP-35`) differs: the proxy uses the render of the shared
+module, and the web server uses the `cs3d` render.
 
 - **PRX-IMP-33** (`PRX-USR-21`, rule a) A frame that a browser shows as it is goes out as the
   stored bytes, unchanged:
@@ -175,7 +176,21 @@ and to the web server:
   A series thumbnail of a series with a VOLUME instance uses the pyramid of the first VOLUME
   instance. A series thumbnail never uses an instance with `LABEL` or `OVERVIEW` in ImageType.
   `PRX-IMP-33` applies to the frame of a THUMBNAIL instance.
-- **PRX-IMP-35** (`PRX-USR-21`, rule c) Every other frame is decoded and rendered in process:
+
+  Known limit of the web server: the `cs3d` render takes one frame, so a level of several tiles
+  shows its frame 1.
+- **PRX-IMP-35** (`PRX-USR-21`, rule c) Every other frame is decoded and rendered in process.
+  The web server uses the `cs3d` render of `create-dicomweb thumbnail` (`cs3dRender`), as before
+  D16. That render applies the modality and VOI LUTs, the VOI LUT sequence, pixel padding, and
+  PALETTE COLOR:
+  - The web server gives `cs3d` the size of `fitSize` of the shared module as the JPEG width
+    and height, so the two servers give the same size.
+  - The `window` parameter replaces WindowCenter, WindowWidth, and the VOI LUT sequence in a copy
+    of the metadata, because `cs3d` has no window option.
+  - The `quality` parameter goes to the canvas JPEG encoder as `quality / 100`. With no
+    `quality`, the web server uses 0.6, as `create-dicomweb thumbnail` does.
+
+  The proxy has no `cs3d` (D9), and renders with `renderFrame` of the shared module:
   - `decodeFrame` of `@dcmjs-org/commands/pixel` decodes the frame with the WASM codecs. The
     stored metadata describes the stored frame (`PRX-USR-15`).
   - Grayscale: Bits Stored, then RescaleSlope and RescaleIntercept, then the linear VOI window
@@ -195,14 +210,13 @@ and to the web server:
     source region is ignored); `window` has 2 or 3 values (the function is ignored); `quality`
     is 1 to 100. Another form gives 400. The minimum viewport of 32 x 32 and the minimum side of
     the fit avoid the encoder failure below.
-  - Not done (known limits): the VOI LUT sequence, the windows of the per-frame functional
-    groups, and VOILUTFunction SIGMOID. The fit takes the nearest sample, not an area average.
+  - Not done in the proxy (known limits): the VOI LUT sequence, pixel padding (Pixel Padding
+    Value and Pixel Padding Range Limit), the windows of the per-frame functional groups, and
+    VOILUTFunction SIGMOID. The fit takes the nearest sample, not an area average.
     The JPEG encoder of `@cornerstonejs/dicom-codec` 1.2.0 writes a progressive JPEG, and fails
     when the JPEG is larger than the samples, for example for a noisy image with a side under
     32 pixels. A stored frame with a side under 32 pixels can thus still fail (known limit).
-  - PALETTE COLOR: the web server renders it with the `cs3d` render of `create-dicomweb
-    thumbnail` (256 x 256, the parameters do not apply). The proxy has no `cs3d`, and shows
-    the palette indices as gray (known limit). The proxy does not store that image, and sends
+  - PALETTE COLOR: the proxy shows the palette indices as gray (known limit). The proxy does not store that image, and sends
     it with `Cache-Control: no-store`, until the render applies the palette.
 - **PRX-IMP-36** (`PRX-USR-21`, rule d) The instance `rendered` resource renders frame 1, also
   for a multi-frame instance that is not a whole slide image. The proxy does not copy the 400
@@ -231,7 +245,8 @@ and to the web server:
     that instance only. The stored `thumbnail` and `rendered` files of the other instances of
     the pyramid, and of the series, stay until their own upload.
 - **PRX-IMP-38** (`PRX-USR-21`, D16) One shared module holds the rules `PRX-IMP-33` to
-  `PRX-IMP-36`: `@radicalimaging/static-wado-util/render` (`renderFrame`, `instanceImage`,
+  `PRX-IMP-36`: `@radicalimaging/static-wado-util/render` (`renderFrame`, `storedImage`,
+  `fitSize`, `instanceImage`,
   `seriesImage`, `studySeriesOrder`, `renderOptions`, `hasRenderParameters`, `isImage`,
   `isVideo`, `NON_IMAGE_MODALITIES`, `RENDER_PARAMETERS`).
   - The proxy and the web server both depend on `static-wado-util`. Each caller reads the
@@ -242,8 +257,11 @@ and to the web server:
   - The CloudFront Function has no imports, so it has its own copy of `RENDER_PARAMETERS`. A
     test checks that the two lists are equal.
   - The module uses `@dcmjs-org/commands/pixel` for the decode and the encode, so it has no
-    `canvas`, `jsdom`, or `cs3d`. The `create-dicomweb thumbnail` command still renders with
-    `cs3d` (an open decision). The packaging options are in the appendix section "Packaging of
+    `canvas`, `jsdom`, or `cs3d`. The web server takes the frame choice, `storedImage`, and
+    `fitSize` from the module, and renders with `cs3d` (`PRX-IMP-35`). The `create-dicomweb
+    thumbnail` command keeps `cs3d` (decision of 2026-12-03). The render of the proxy is an
+    interim choice; a render without canvas that uses the `cs3d` CPU pipeline is an open
+    question. The packaging options are in the appendix section "Packaging of
     the local render".
 
 Storage format:

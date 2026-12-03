@@ -265,8 +265,8 @@ async function decodeImage(frames, info, metadata) {
  * Grayscale samples to 8 bits (PRX-IMP-35): Bits Stored, the modality rescale, the linear VOI
  * window (the request, else the first window of the metadata, else the range of the image), and
  * MONOCHROME1 inversion.
- * shortcut: no VOI LUT sequence and no per-frame functional groups; add them when a client
- * needs them.
+ * shortcut: no VOI LUT sequence, no pixel padding, and no per-frame functional groups; add
+ * them when a client needs them (the web server renders with cs3d, which applies the first two).
  */
 function toGray(samples, metadata, info, bitsStored, window) {
   const shift = 32 - bitsStored;
@@ -324,14 +324,14 @@ const fits = (columns, rows, viewport) =>
   !viewport || (columns <= viewport.width && rows <= viewport.height);
 
 /**
- * Fits the image into the viewport, with the aspect ratio. Never enlarges. A side of 32 or more
- * stays at 32 or more, because the JPEG encoder can fail under that size (PRX-IMP-35): the image
- * can thus be larger than the viewport in one direction.
- * shortcut: nearest sample; use `downsampleBox` of dcmjs-commands when `/pixel` exports it.
+ * The size of the image fitted into the viewport, with the aspect ratio (PRX-IMP-35). Never
+ * enlarges. A side of 32 or more stays at 32 or more, because the JPEG encoder can fail under
+ * that size: the image can thus be larger than the viewport in one direction.
+ * @returns {{columns: number, rows: number, factor: number}} factor 1 when the image fits
  */
-function fit(data, columns, rows, spp, viewport) {
+export function fitSize(columns, rows, viewport) {
   if (fits(columns, rows, viewport)) {
-    return { data, columns, rows };
+    return { columns, rows, factor: 1 };
   }
   const limit = side => (side >= MIN_VIEWPORT ? side / MIN_VIEWPORT : Infinity);
   const factor = Math.min(
@@ -339,8 +339,22 @@ function fit(data, columns, rows, spp, viewport) {
     limit(columns),
     limit(rows)
   );
-  const width = Math.max(1, Math.round(columns / factor));
-  const height = Math.max(1, Math.round(rows / factor));
+  return {
+    columns: Math.max(1, Math.round(columns / factor)),
+    rows: Math.max(1, Math.round(rows / factor)),
+    factor,
+  };
+}
+
+/**
+ * Fits the image into the viewport (`fitSize`).
+ * shortcut: nearest sample; use `downsampleBox` of dcmjs-commands when `/pixel` exports it.
+ */
+function fit(data, columns, rows, spp, viewport) {
+  const { columns: width, rows: height, factor } = fitSize(columns, rows, viewport);
+  if (factor === 1) {
+    return { data, columns, rows };
+  }
   const out = new Uint8Array(width * height * spp);
   for (let y = 0; y < height; y++) {
     const from = Math.floor(y * factor) * columns;
@@ -353,21 +367,17 @@ function fit(data, columns, rows, spp, viewport) {
 }
 
 /**
- * The rendered image of one frame, or of the tiles of one pyramid level (PRX-IMP-33 to
- * PRX-IMP-35).
+ * The stored image of rule a (PRX-IMP-33), with no render: the proxy and the web server use it.
  * - One JPEG baseline frame of 8-bit samples that a browser shows (MONOCHROME2, RGB, YBR_*),
  *   that fits into the viewport, is the stored bytes, unchanged.
  * - One JPEG XL frame of that kind is the stored bytes when `accept` names `image/jxl`; else
  *   JPEG XL JPEG recompression gives its JPEG baseline bytes back (a bitstream repack).
- * - Any other image, and any request with a `window` or a `quality`, is decoded, windowed to 8 bits, fitted
- *   into the viewport, and encoded as JPEG baseline.
- * @param {{frames: {body: Uint8Array, transferSyntaxUid: string}[], metadata: Object,
- *   accept?: string, viewport?: {width: number, height: number},
- *   window?: {center: number, width: number}, quality?: number}} options - `metadata`
- *   describes the stored frames; several frames are the TILED_FULL tiles of the metadata
- * @returns {Promise<{body: Uint8Array, contentType: string}>}
+ * - A request with a `window` or a `quality` needs a render.
+ * @param {Object} options - The options of `renderFrame`
+ * @returns {Promise<{body: Uint8Array, contentType: string}|undefined>} undefined when the
+ *   image needs a render (rule c)
  */
-export async function renderFrame({ frames, metadata, accept = '', viewport, window, quality }) {
+export async function storedImage({ frames, metadata, accept = '', viewport, window, quality }) {
   const info = imageInfoFromDict(metadata);
   const bitsStored = getValue(metadata, Tags.BitsStored) ?? info.bitsAllocated;
   const [{ body: frame, transferSyntaxUid }] = frames;
@@ -390,6 +400,28 @@ export async function renderFrame({ frames, metadata, accept = '', viewport, win
       return { body, contentType: JPEG };
     }
   }
+  return undefined;
+}
+
+/**
+ * The rendered image of one frame, or of the tiles of one pyramid level (PRX-IMP-33 to
+ * PRX-IMP-35): the stored image of rule a, else the image decoded, windowed to 8 bits, fitted
+ * into the viewport, and encoded as JPEG baseline (rule c, the render of the proxy).
+ * @param {{frames: {body: Uint8Array, transferSyntaxUid: string}[], metadata: Object,
+ *   accept?: string, viewport?: {width: number, height: number},
+ *   window?: {center: number, width: number}, quality?: number}} options - `metadata`
+ *   describes the stored frames; several frames are the TILED_FULL tiles of the metadata
+ * @returns {Promise<{body: Uint8Array, contentType: string}>}
+ */
+export async function renderFrame(options) {
+  const stored = await storedImage(options);
+  if (stored) {
+    return stored;
+  }
+  const { frames, metadata, viewport, window, quality } = options;
+  const info = imageInfoFromDict(metadata);
+  const bitsStored = getValue(metadata, Tags.BitsStored) ?? info.bitsAllocated;
+  const [{ transferSyntaxUid }] = frames;
   const { samples, columns, rows } = await decodeImage(frames, info, metadata);
   const spp = info.samplesPerPixel;
   const pixels =

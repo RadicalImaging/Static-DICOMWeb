@@ -71,9 +71,11 @@ Retrieval:
   deployment renders the thumbnail itself, so the upstream needs no `rendered` resource (D16).
   The thumbnail shows the representative image of `PRX-USR-21`.
 - **PRX-USR-21** A client gets a rendered image of any image frame, and a representative image
-  of any image instance, series, or study. The proxy and the Static-DICOMweb web server give the
-  same answer for the same stored data, so a static archive and the proxy behave the same way
-  (D16, which changes D14).
+  of any image instance, series, or study. The proxy and the Static-DICOMweb web server choose
+  the same frame, give the same stored image, and apply the same parameters, so a static archive
+  and the proxy behave the same way (D16, which changes D14). When a frame needs a render, the
+  two servers can give a different image: the web server uses the full render of the
+  Static-DICOMweb tools, and the proxy uses a simpler render.
   - The resource of a frame is `frames/<n>/rendered` below the instance path. The resource of
     an instance is `rendered` below the instance path, and shows the representative image of
     the instance. The thumbnail of `PRX-USR-4` shows the representative image of an instance or
@@ -97,11 +99,12 @@ Retrieval:
       The image keeps each side at 32 pixels or more, so it can be larger than a small viewport
       in one direction. An image with a side under 32 pixels can give an error.
     - A whole slide image with no small overview image, and with a large smallest level, shows
-      one tile of that level.
+      one tile of that level. The web server shows one tile also for a small smallest level.
     - The proxy shows a PALETTE COLOR image in gray, and does not keep that image. The web server
-      shows it in colour, at 256 x 256 pixels, and does not apply the parameters.
-    - The image does not apply a VOI LUT sequence, or a window of one frame of an enhanced
-      multi-frame image.
+      shows it in colour.
+    - The image of the proxy does not apply a VOI LUT sequence, pixel padding, or a window of one
+      frame of an enhanced multi-frame image. The web server applies the VOI LUT sequence and
+      pixel padding.
     - In the web server, a new overview image of a whole slide image does not replace the stored
       rendered images of the other images of the same slide.
 - **PRX-USR-5** A client can ask for a frame as single-part or multipart data, and in a
@@ -444,8 +447,11 @@ can change an earlier item, and the line then says so.
   `rendered` resource of the upstream: the upstream test of 2026-12-02 showed that the proxy had
   no `rendered` route (404 for every modality), and that the upstream answers 400 for the
   `rendered` resource of a multi-frame instance. The Static-DICOMweb web server uses the same
-  render rules, so that a static archive and the proxy answer the same way (`PRX-USR-21`). The
-  zip function keeps D9: no `canvas`, no `cs3d`, no container image (`PRX-IMP-38`). D16
+  frame choice, the stored-image rule, and the parameters, so that a static archive and the
+  proxy answer the same way (`PRX-USR-21`). When a frame needs a render, the web server keeps
+  the `cs3d` render, because it applies the modality and VOI LUTs, pixel padding, and the
+  palette. The proxy uses a simpler render. The zip function keeps D9: no `canvas`, no `cs3d`,
+  no container image (`PRX-IMP-38`). D16
   changes D14 for the `rendered` and `thumbnail` resources: a request with a render parameter
   never gets the held file, because the CloudFront Function sends it to the proxy
   (`PRX-IMP-37`).
