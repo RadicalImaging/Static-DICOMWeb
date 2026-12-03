@@ -130,6 +130,11 @@ Retrieval:
   cannot compress a native colour frame with PlanarConfiguration 1, the stored frame keeps
   PlanarConfiguration 1. (The related assumption about the client is in the section
   "Assumptions".)
+- **PRX-USR-20** A request for a resource of an instance that does not exist in an existing
+  series returns 404. The resource can be the instance, its metadata, a frame, bulk data, or a
+  thumbnail. The proxy can detect an unknown instance only when the upstream reports the
+  instance as missing, or answers with a server error and no retry time. Otherwise the client
+  gets the status of the upstream.
 
 Storage:
 
@@ -319,10 +324,10 @@ can change an earlier item, and the line then says so.
   requests use `multipart/related; type="application/dicom"; transfer-syntax=*`. The
   assumptions of Q30 apply only when no response gives a transfer syntax (`PRX-IMP-24`).
 - **Q33 - Upstream errors and the quota.** The proxy passes the upstream status to the client,
-  and stores nothing on an error. CloudFront keeps a 404 for 5 minutes, and a 429 or 5xx for
-  10 seconds. The proxy passes the `Retry-After` header through, and logs each 429 with the
-  request key. S3 holds no negative marker, and the proxy has no global stop flag
-  (`PRX-IMP-25`).
+  and stores nothing on an error. An unknown instance returns 404 (`PRX-USR-20`). CloudFront
+  keeps a 404 for 5 minutes, and a 429 or 5xx for 10 seconds. The proxy passes the
+  `Retry-After` header through, and logs each 429 with the request key. S3 holds no negative
+  marker, and the proxy has no global stop flag (`PRX-IMP-25`).
 - **Q34 - Change of upstream data.** Stored data is final, and the deployment does no
   invalidation. The IDC collections do not change per study now, so the deployment needs no
   `refresh` command now. An operator can delete a study prefix in S3 by hand (`PRX-IMP-26`).
