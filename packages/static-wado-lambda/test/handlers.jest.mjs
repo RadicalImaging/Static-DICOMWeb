@@ -64,10 +64,6 @@ describe('metadata and query handlers', () => {
     upstream = http.createServer((req, res) => {
       requests.push(req.url);
       const body = responses[req.url];
-      if (body === null) {
-        res.writeHead(204).end();
-        return;
-      }
       if (!body) {
         res.writeHead(404).end();
         return;
@@ -229,10 +225,10 @@ describe('metadata and query handlers', () => {
     expect(await status('series?Modality=CT')).toBe(403);
     expect(await status('studies?collection=c&offset=5')).toBe(404);
     expect(requests).toHaveLength(1);
-    // PRX-IMP-39: a pass-through 204 has no body and no type
-    responses[`/${instances}?limit=1`] = null;
+    // PRX-IMP-39: a successful pass-through answer with no body has no type
+    jest.spyOn(context.upstream, 'request').mockResolvedValueOnce(new Response(''));
     const empty = await handle(new Request(`http://host/dicomweb/${instances}?limit=1`), context);
-    expect(empty.status).toBe(204);
+    expect(empty.status).toBe(200);
     expect(empty.headers.get('content-type')).toBeNull();
     // PRX-USR-22: a pass-through JSON answer is DICOM JSON
     const json = new Response('[]', { headers: { 'Content-Type': 'application/json' } });
