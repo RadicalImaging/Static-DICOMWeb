@@ -324,14 +324,21 @@ const fits = (columns, rows, viewport) =>
   !viewport || (columns <= viewport.width && rows <= viewport.height);
 
 /**
- * Fits the image into the viewport, with the aspect ratio. Never enlarges.
+ * Fits the image into the viewport, with the aspect ratio. Never enlarges. A side of 32 or more
+ * stays at 32 or more, because the JPEG encoder can fail under that size (PRX-IMP-35): the image
+ * can thus be larger than the viewport in one direction.
  * shortcut: nearest sample; use `downsampleBox` of dcmjs-commands when `/pixel` exports it.
  */
 function fit(data, columns, rows, spp, viewport) {
   if (fits(columns, rows, viewport)) {
     return { data, columns, rows };
   }
-  const factor = Math.max(columns / viewport.width, rows / viewport.height);
+  const limit = side => (side >= MIN_VIEWPORT ? side / MIN_VIEWPORT : Infinity);
+  const factor = Math.min(
+    Math.max(columns / viewport.width, rows / viewport.height),
+    limit(columns),
+    limit(rows)
+  );
   const width = Math.max(1, Math.round(columns / factor));
   const height = Math.max(1, Math.round(rows / factor));
   const out = new Uint8Array(width * height * spp);

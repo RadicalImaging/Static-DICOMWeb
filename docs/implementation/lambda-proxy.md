@@ -187,16 +187,19 @@ and to the web server:
     extended, and JPEG XL `.111` decoders give RGB. The native, deflate, and RLE syntaxes, JPEG
     lossless, JPEG-LS, JPEG 2000, HTJ2K, and JPEG XL `.110` and `.112` keep `YBR_FULL`.
   - The image is fitted into the `viewport`, with its aspect ratio, and is never enlarged.
+    A side of 32 or more pixels stays at 32 or more, so the image can be larger than the
+    viewport in one direction. For example, `viewport=32,32` on a 2560 x 3328 frame gives
+    32 x 42 pixels, not 25 x 32.
   - `encodeFrame` encodes the image as JPEG baseline, with the `quality` parameter (default 90).
   - The parameters: `viewport` has 2 or 6 values, and a width and a height of 32 or more (the
     source region is ignored); `window` has 2 or 3 values (the function is ignored); `quality`
-    is 1 to 100. Another form gives 400. The minimum of 32 x 32 avoids the encoder failure
-    below.
+    is 1 to 100. Another form gives 400. The minimum viewport of 32 x 32 and the minimum side of
+    the fit avoid the encoder failure below.
   - Not done (known limits): the VOI LUT sequence, the windows of the per-frame functional
     groups, and VOILUTFunction SIGMOID. The fit takes the nearest sample, not an area average.
     The JPEG encoder of `@cornerstonejs/dicom-codec` 1.2.0 writes a progressive JPEG, and fails
-    when the JPEG is larger than the samples, for example for an image under about 32 x 32
-    pixels.
+    when the JPEG is larger than the samples, for example for a noisy image with a side under
+    32 pixels. A stored frame with a side under 32 pixels can thus still fail (known limit).
   - PALETTE COLOR: the web server renders it with the `cs3d` render of `create-dicomweb
     thumbnail` (256 x 256, the parameters do not apply). The proxy has no `cs3d`, and shows
     the palette indices as gray (known limit). The proxy does not store that image, and sends

@@ -1,5 +1,6 @@
 import { decodeFrame, encodeFrame, JPEG_BASELINE } from '@dcmjs-org/commands/pixel';
 import { renderFrame, seriesImage } from '../../lib/render/index.mjs';
+import { jpegSize } from '../renderFixtures.mjs';
 
 const EXPLICIT_LE = '1.2.840.10008.1.2.1';
 const JPEG_LS_LOSSLESS = '1.2.840.10008.1.2.4.80';
@@ -65,4 +66,25 @@ it('renders a YBR_FULL frame in JPEG-LS as RGB', async () => {
   });
   const pixel = (await decodeFrame(rendered.body, info, JPEG_BASELINE)).subarray(0, 3);
   expect([pixel[0] > 200, pixel[1] < 50, pixel[2] < 50]).toEqual([true, true, true]);
+});
+
+// API contract: PRX-IMP-35, each side of 32 or more of the fitted image stays at 32 or more, so
+// the JPEG encoder does not fail on a noisy non-square image
+it('keeps each side of a fitted noisy image at 32 or more', async () => {
+  const metadata = {
+    ...level('1.5', 64, 80, 1),
+    '00280002': value('US', 1),
+    '00280004': value('CS', 'MONOCHROME2'),
+    '00280010': value('US', 80),
+  };
+  const noise = Uint8Array.from(
+    { length: 64 * 80 },
+    (_, i) => (i * 7919 + (i >> 3) * 104729) % 256
+  );
+  const { body } = await renderFrame({
+    frames: [{ body: noise, transferSyntaxUid: EXPLICIT_LE }],
+    metadata,
+    viewport: { width: 32, height: 32 },
+  });
+  expect(jpegSize(Buffer.from(body))).toEqual({ rows: 40, columns: 32 });
 });
