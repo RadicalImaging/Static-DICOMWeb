@@ -234,5 +234,10 @@ describe('metadata and query handlers', () => {
     const empty = await handle(new Request(`http://host/dicomweb/${instances}?limit=1`), context);
     expect(empty.status).toBe(204);
     expect(empty.headers.get('content-type')).toBeNull();
+    // PRX-USR-22: a pass-through JSON answer is DICOM JSON
+    const json = new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+    jest.spyOn(context.upstream, 'request').mockResolvedValueOnce(json);
+    const found = await handle(new Request(`http://host/dicomweb/${instances}?limit=2`), context);
+    expect(found.headers.get('content-type')).toBe('application/dicom+json');
   });
 });

@@ -149,10 +149,11 @@ Storage format:
     that a build makes in memory also has `application/dicom+json`. Express adds
     `; charset=utf-8` to a string body, so the parameter can differ; the media type is the same.
     A successful pass-through query answer of the proxy with a JSON type gets
-    `application/dicom+json`. An upstream error answer keeps its own type.
-  - `dicomwebjs` of dcmjs-commands parses a body as JSON only when the type contains
-    `application/json` (`httprequest` of `src/webRetrieve.js`), so it does not parse these
-    answers.
+    `application/dicom+json`. An upstream error answer becomes an `errorResponse` with the
+    upstream status, because `DicomWebFetch.request` throws on a non-ok answer.
+  - `dicomwebjs` of dcmjs-commands 1.2.0 and later reads `application/dicom+json` (`httprequest`
+    of `src/webRetrieve.js` parses every `+json` type). Version 1.1.0 and earlier parse only
+    `application/json`, and do not parse these answers.
   - A stored `.gz` object answers with `Content-Encoding: gzip`, also to a request with
     `Accept-Encoding: identity` or with no `Accept-Encoding`. CloudFront cannot change this:
     CloudFront compresses an uncompressed origin answer, but it never decompresses an answer.
@@ -160,8 +161,8 @@ Storage format:
     answer of the web server decompresses for a client that does not accept gzip.
   - An error answer of the proxy (`errorResponse`) has the body `{"status":<status>}` with
     `Content-Type: application/json`. The proxy always sets a type and a body on an error
-    answer, so that the client never depends on the default of the platform. The exception
-    is a `204 No Content` answer, which is not an error, and has no body and no type. The 404
+    answer, so that the client never depends on the default of the platform. A successful
+    answer with no body (for example an upstream `204` that passes through) has no type. The 404
     answer of the fallback handler, a failed range request, and a 503 of a build of the web
     server have a `text/plain` body.
 - **PRX-IMP-11** The metadata rewrite emits BulkDataURI values in the S3 key form (without

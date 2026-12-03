@@ -34,8 +34,8 @@ async function passThrough(route, request, context) {
   const type = response.headers.get('content-type');
   const headers = { 'Cache-Control': SHORT_CACHE };
   if (body?.byteLength) {
-    // A JSON search answer is DICOM JSON (PRX-USR-22); an error keeps its own type
-    const json = response.ok && (!type || type.includes('json'));
+    // A JSON search answer is DICOM JSON (PRX-USR-22); an upstream error throws before this
+    const json = !type || type.includes('json');
     headers['Content-Type'] = json ? 'application/dicom+json' : type || 'application/octet-stream';
   }
   return new Response(body, { status: response.status, headers });
