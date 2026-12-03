@@ -19,11 +19,14 @@ describe('errorResponse', () => {
     [429, '30', 'max-age=10'],
     [502, undefined, 'max-age=10'],
     [401, undefined, 'max-age=10'],
-  ])('maps %s', (status, retryAfter, cacheControl) => {
+  ])('maps %s', async (status, retryAfter, cacheControl) => {
     const response = errorResponse({ status, retryAfter });
     expect(response.status).toBe(status);
     expect(response.headers.get('Cache-Control')).toBe(cacheControl);
     expect(response.headers.get('Retry-After')).toBe(retryAfter ?? null);
+    // A client that parses a JSON error body must not fail (PRX-IMP-39)
+    expect(response.headers.get('Content-Type')).toBe('application/json');
+    expect(await response.json()).toEqual({ status });
   });
 });
 

@@ -106,7 +106,9 @@ async function seriesList(studyUID, context) {
   const series = await search(context, `studies/${studyUID}/series`);
   if (!series.length) {
     // The path names a study that does not exist (D15); short cache, so a later study shows
-    return new Response(null, { status: 404, headers: { 'Cache-Control': SHORT_CACHE } });
+    const response = errorResponse({ status: 404 });
+    response.headers.set('Cache-Control', SHORT_CACHE);
+    return response;
   }
   return storeJson(context.store, [[`studies/${studyUID}/series/index.json.gz`, series]]);
 }

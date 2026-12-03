@@ -181,7 +181,11 @@ describe('metadata and query handlers', () => {
     const response = await fetch(`${proxyUrl}/${query}`);
     expect(response.status).toBe(status);
     expect(response.headers.get('cache-control')).toBe('max-age=60');
-    expect(await response.text()).toBe(status === 200 ? '[]' : '');
+    // The 404 has the error body of every proxy error (PRX-IMP-25)
+    expect(response.headers.get('content-type')).toBe(
+      status === 200 ? 'application/dicom+json' : 'application/json'
+    );
+    expect(await response.text()).toBe(status === 200 ? '[]' : '{"status":404}');
     expect(await store.exists(`studies/${query.match(/\d+(?:\.\d+)+/)[0]}`)).toBe(false);
   });
 
