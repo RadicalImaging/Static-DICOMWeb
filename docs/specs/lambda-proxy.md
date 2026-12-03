@@ -132,7 +132,9 @@ Retrieval:
   "Assumptions".)
 - **PRX-USR-20** A request for a resource of an instance that does not exist in an existing
   series returns 404. The resource can be the instance, its metadata, a frame, bulk data, or a
-  thumbnail.
+  thumbnail. The proxy can detect an unknown instance only when the upstream reports the
+  instance as missing, or answers with a server error and no retry time. Otherwise the client
+  gets the status of the upstream.
 
 Storage:
 

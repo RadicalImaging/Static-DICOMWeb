@@ -48,10 +48,11 @@ Miss handling:
   study. A frame miss sends at most these upstream requests (`PRX-USR-7`): one for the
   instance metadata when S3 does not hold it (D5), one for the frame, and one more for the
   frame after a 406 or 500 (`PRX-IMP-24`). When the instance metadata request gives 500 or
-  502, one series metadata request replaces the frame requests (`PRX-IMP-25`). A variant
-  that the deployment does not store adds one frame request. Each request can repeat one time
-  after a 401 (`PRX-IMP-3`). A request for several frames does this work for each frame. A series thumbnail is the exception to "only
-  that resource": it reads the metadata of the whole series (`PRX-IMP-9`).
+  502 with no `Retry-After`, and S3 does not hold the series metadata, one series metadata
+  request replaces the frame requests (`PRX-IMP-25`). A variant that the deployment does not
+  store adds one frame request. Each request can repeat one time after a 401 (`PRX-IMP-3`). A
+  request for several frames does this work for each frame. A series thumbnail is the
+  exception to "only that resource": it reads the metadata of the whole series (`PRX-IMP-9`).
 - **PRX-IMP-6** Metadata: fetch, rewrite BulkDataURI values, store in S3, then respond. The
   proxy gives series and instance metadata only. A request for the study-level
   `studies/<s>/metadata` returns 404, because its answer must hold the metadata of every series.
