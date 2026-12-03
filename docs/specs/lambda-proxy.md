@@ -425,21 +425,25 @@ can change an earlier item, and the line then says so.
     Resource". The target resource of `studies/<uid>/series` includes the study, so 404 fits
     when the study does not exist. This part is a reading of §8.5, not a quoted rule.
 
-  Thus a query on an existing collection with no match returns 200 with an empty list, and the
-  series list of a study that does not exist returns 404. Both answers have a cache time of 60
-  seconds, not 5 minutes, so that a study that arrives later shows. The deployment treats an upstream
-  204, an empty list, and an upstream 404 the same way, because any DICOMweb upstream can be
-  set (D11).
+  Thus a query with no match returns 200 with an empty list, and the series list of a study that
+  does not exist returns 404. Both answers have a cache time of 60 seconds, not 5 minutes, so
+  that a study that arrives later shows. The deployment treats an upstream 204, an empty list,
+  and an upstream 404 the same way, because any DICOMweb upstream can be set (D11).
 
-  The edge gives `studies?StudyInstanceUID=<uid>` and `studies/<uid>` one key, and also
-  `studies/<s>/series?SeriesInstanceUID=<x>` and `studies/<s>/series/<x>` (`PRX-IMP-2`). One
-  key has one cached answer. Thus the proxy also returns 200 with an empty list for the path
-  forms `studies/<uid>` and `studies/<s>/series/<x>` with no match, and not the 404 of a target
-  resource that does not exist.
+  Known limits of the deployment:
+  - The edge gives `studies?StudyInstanceUID=<uid>` and `studies/<uid>` one CloudFront and S3
+    key, and also `studies/<s>/series?SeriesInstanceUID=<x>` and `studies/<s>/series/<x>`
+    (`PRX-IMP-2`). One key has one answer, so the two forms cannot get different answers. Thus
+    the proxy also returns 200 with an empty list for the path forms `studies/<uid>` and
+    `studies/<s>/series/<x>` with no match, and not the 404 of a target resource that does not
+    exist.
+  - The series query by SeriesInstanceUID does not check that the study exists. A series query
+    on a study that does not exist returns 200 with an empty list, in the proxy and in the web
+    server.
 
   The web server returned 404 with a text body for these queries. The web server now gives the
-  same answers, so that a static archive and the proxy give the same answer. Limits of the web
-  server:
+  same status codes, so that a static archive and the proxy give the same answer. Limits of the
+  web server:
   - It returns 200 with an empty list only when a build on demand looked for the data. With
     `createIndexOnDemand: false` or `hashStudyUidPath`, data can exist with no summary file, so
     a query with no summary file still gets 404.

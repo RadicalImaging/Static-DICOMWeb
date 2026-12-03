@@ -188,7 +188,11 @@ Storage format:
   `studies/<s>/series?SeriesInstanceUID=<x>` when a build on demand found no data (`noMatch` of
   `indexOnDemandController.mjs`). It keeps `next` (404) for the series list, with
   `createIndexOnDemand: false`, with `hashStudyUidPath`, and with a `proxyAe` configuration
-  (`hasProxyFallback`), because the data can exist at the remote AE.
+  (`hasProxyFallback`), because the data can exist at the remote AE. Known limits (D15): the
+  path forms `studies/<x>` and `studies/<s>/series/<x>` share the CloudFront and S3 key of the
+  query forms (`PRX-IMP-2`), so they also return 200 with `[]`, and not 404. The series query does
+  not check that the study exists, so a series query on a study that does not exist returns 200
+  with `[]`, in the proxy and in the web server.
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
   object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key
