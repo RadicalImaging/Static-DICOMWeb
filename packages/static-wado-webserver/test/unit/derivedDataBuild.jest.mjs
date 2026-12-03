@@ -234,10 +234,11 @@ describe('builds of missing derived files', () => {
   });
 
   // Test 15. The API must do this (SQR-D11, SQR-D12, PRX-USR-6): an unknown study starts no job,
-  // writes nothing, and answers 204 to a search; with no builds on demand the server cannot
-  // know that the search has no match, and answers 404
+  // and writes nothing. A query-key search answers 200 with an empty list; with no builds on
+  // demand the server cannot know that the search has no match, and answers 404. The path
+  // `studies/<x>/series` names the study, and answers 404.
   it.each([
-    [{}, 204],
+    [{}, 200],
     [{ createIndexOnDemand: false }, 404],
   ])(
     'answers an unknown study with %j: %i, with no job and no directory',
@@ -245,13 +246,19 @@ describe('builds of missing derived files', () => {
       await startServer(createJobManager(), options);
       const runSpy = jest.spyOn(jobs, 'run');
 
-      const response = await fetch(`${baseUrl}/studies/9.9.9/series`);
-      const studyResponse = await fetch(`${baseUrl}/studies?StudyInstanceUID=9.9.9`);
+      const pathResponse = await fetch(`${baseUrl}/studies/9.9.9/series`);
+      for (const query of [
+        'studies?StudyInstanceUID=9.9.9',
+        'studies/9.9.9/series?SeriesInstanceUID=9.9.8',
+      ]) {
+        const response = await fetch(`${baseUrl}/${query}`);
+        expect(response.status).toBe(status);
+        if (status === 200) {
+          expect(await response.json()).toEqual([]);
+        }
+      }
 
-      expect(response.status).toBe(status);
-      expect(studyResponse.status).toBe(status);
-      // A 204 has no body, so it has no Content-Type
-      expect(response.headers.get('content-type') === null).toBe(status === 204);
+      expect(pathResponse.status).toBe(404);
       expect(runSpy).not.toHaveBeenCalled();
       expect(fs.existsSync(path.join(root, 'studies', '9.9.9'))).toBe(false);
     }

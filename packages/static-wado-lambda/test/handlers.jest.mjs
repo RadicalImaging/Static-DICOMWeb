@@ -155,20 +155,34 @@ describe('metadata and query handlers', () => {
     expect(await store.exists('studies/9.8.7')).toBe(false);
   });
 
-  // User behaviour: PRX-USR-6, D15, a search with no match answers 204 with a short cache time,
-  // also after an upstream 404, and is not stored (PRX-IMP-26)
+  // User behaviour: PRX-USR-6, D15, a search with no match answers 200 `[]`, and the series list
+  // of a missing study answers 404; both with a short cache time, and not stored (PRX-IMP-26).
+  // The edge maps the path forms `studies/<x>` and `studies/<s>/series/<x>` to the search keys.
+  // An upstream URL of null makes the upstream answer 404, else it answers 204.
   it.each([
-    ['studies?StudyInstanceUID=9.9.1', 'studies/9.9.1', 204],
-    ['studies/9.9.2/series', 'studies/9.9.2', 404],
-    ['studies/9.9.3/series/9.9.4', 'studies/9.9.3', 204],
-  ])('answers 204 to %s when the upstream has no match', async (query, prefix, upstreamStatus) => {
-    if (upstreamStatus === 204) {
-      responses[`/${query.replace(/series\/(.+)$/, 'series?SeriesInstanceUID=$1')}`] = null;
+    ['studies?StudyInstanceUID=9.9.1', '/studies?StudyInstanceUID=9.9.1', 200],
+    [
+      'studies/9.9.6/series?SeriesInstanceUID=9.9.7',
+      '/studies/9.9.6/series?SeriesInstanceUID=9.9.7',
+      200,
+    ],
+    [
+      'studies/9.9.8/series/9.9.9/instances?SOPInstanceUID=1',
+      '/studies/9.9.8/series/9.9.9/instances?SOPInstanceUID=1',
+      200,
+    ],
+    ['studies/9.9.5', null, 200],
+    ['studies/9.9.2/series', null, 404],
+    ['studies/9.9.3/series/9.9.4', '/studies/9.9.3/series?SeriesInstanceUID=9.9.4', 200],
+  ])('answers %s with no match (upstream %s): %i', async (query, upstreamUrl, status) => {
+    if (upstreamUrl) {
+      responses[upstreamUrl] = null;
     }
     const response = await fetch(`${proxyUrl}/${query}`);
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(status);
     expect(response.headers.get('cache-control')).toBe('max-age=60');
-    expect(await store.exists(prefix)).toBe(false);
+    expect(await response.text()).toBe(status === 200 ? '[]' : '');
+    expect(await store.exists(`studies/${query.match(/\d+(?:\.\d+)+/)[0]}`)).toBe(false);
   });
 
   // API contract: PRX-IMP-2, PRX-IMP-26, only the series query forms that the edge maps are stored

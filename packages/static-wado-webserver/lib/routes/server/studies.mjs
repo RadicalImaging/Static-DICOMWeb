@@ -88,11 +88,14 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
     next();
   });
 
-  // Study and Series query have custom endpoints to retrieve single-UID response
-  routerExpress.get('/studies', studyQueryController(dir, { ...params, hashStudyUidPath }));
   // With a proxyAe configuration, the data can exist at the remote AE, so a search keeps 404
   const hasProxyFallback =
     assertions.assertAeDefinition(params, 'proxyAe') && !!params.staticWadoAe;
+  // Study and Series query have custom endpoints to retrieve single-UID response
+  routerExpress.get(
+    '/studies',
+    studyQueryController(dir, { ...params, hashStudyUidPath, hasProxyFallback })
+  );
   routerExpress.get(
     '/studies/:studyUID/series',
     seriesQueryController(dir, { ...params, hasProxyFallback })

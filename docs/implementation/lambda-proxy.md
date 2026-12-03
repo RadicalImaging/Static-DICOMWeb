@@ -172,18 +172,23 @@ Storage format:
   nothing. CloudFront caches a 404 for 5 minutes, and every other error for 10 seconds (for
   example a 429, a 5xx, or a 401 or 403 of an upstream auth fault). The proxy passes
   `Retry-After` through and logs each 429 with the request key. An upstream answer with no
-  record (204, 200 with `[]`, or 404) for a query with a stored index form is not an error: the
-  proxy returns 204 with `Cache-Control: max-age=60` (`PRX-USR-6`, D15), the time of a query
-  that passes through, and stores nothing (`PRX-IMP-26`). The AWS documentation does not name
-  the status `204`. The cache time follows the general expiration rule of CloudFront: with
-  `MinTTL: 0` in the cache policy of the proxy site, CloudFront keeps a response for its
-  `max-age` value. Confirm with the `X-Cache` header after a deployment. The time is short, so
-  a study that the upstream gets later shows within a minute. A shorter time (10 s) would send
+  record (204, 200 with `[]`, or 404) for a query with a stored index form is not an error, and
+  the proxy stores nothing (`PRX-USR-6`, D15, `PRX-IMP-26`). The study query and the series
+  query return 200 with `[]` and `Content-Type: application/dicom+json`. The series list
+  `studies/<s>/series` returns 404 with no body. A query that passes through and gets an
+  upstream 204 also returns 200 with `[]`. Each of these answers has `Cache-Control:
+  max-age=60`, the time of a query that passes through; the 404 of the series list does not use
+  the 5 minutes of `errorResponse`. CloudFront keeps the 200 for its `max-age` value, by the
+  general expiration rule, because the cache policy of the proxy site has `MinTTL: 0`.
+  CloudFront keeps the 404 for the larger of `max-age` and the error caching minimum TTL (10 s
+  by default). Confirm with the `X-Cache` header after a deployment. The time is short, so a
+  study that the upstream gets later shows within a minute. A shorter time (10 s) would send
   more repeats of a wrong UID to the upstream, with no gain for a viewer. The web server
-  returns 204 for the same queries when a build on demand found no data (`noMatch` of
-  `indexOnDemandController.mjs`). It keeps `next` (404) with `createIndexOnDemand: false`, with
-  `hashStudyUidPath`, and, for the series query, with a `proxyAe` configuration: the data can
-  exist at the remote AE, so the server keeps 404.
+  returns 200 with `[]` for `studies?StudyInstanceUID=<x>` and
+  `studies/<s>/series?SeriesInstanceUID=<x>` when a build on demand found no data (`noMatch` of
+  `indexOnDemandController.mjs`). It keeps `next` (404) for the series list, with
+  `createIndexOnDemand: false`, with `hashStudyUidPath`, and with a `proxyAe` configuration
+  (`hasProxyFallback`), because the data can exist at the remote AE.
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
   object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key

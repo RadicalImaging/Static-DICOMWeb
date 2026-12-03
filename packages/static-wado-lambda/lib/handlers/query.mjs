@@ -9,9 +9,16 @@ const SHORT_CACHE = 'max-age=60';
 const STUDY_KEYS = ['0020000d', 'studyinstanceuid'];
 const SERIES_KEYS = ['0020000e', 'seriesinstanceuid'];
 
-/** The answer of a search with no match (PRX-USR-6): 204, not stored, short cache time */
+/**
+ * A search with no match (PRX-USR-6, D15): 200 with an empty list, a short cache time, and
+ * not stored. The edge maps `studies?StudyInstanceUID=<x>` and `studies/<x>` to one key, so
+ * both forms get this answer.
+ */
 const noMatch = () =>
-  new Response(null, { status: 204, headers: { 'Cache-Control': SHORT_CACHE } });
+  new Response('[]', {
+    status: 200,
+    headers: { 'Content-Type': 'application/dicom+json', 'Cache-Control': SHORT_CACHE },
+  });
 
 /** An upstream search; an upstream 404 is a search with no match, as 204 is (D15) */
 const search = (context, path, query) =>
@@ -43,8 +50,11 @@ async function passThrough(route, request, context) {
   const { pathname, search } = new URL(request.url);
   const path = pathname.slice(context.config.root.length + 1);
   const response = await context.upstream.request(`${path}${search}`, JSON_ACCEPT);
+  if (response.status === 204) {
+    return noMatch();
+  }
   // Buffered, so that an upstream body that fails gives an error and not a cut 200.
-  const body = response.status === 204 ? null : await response.arrayBuffer();
+  const body = await response.arrayBuffer();
   return new Response(body, {
     status: response.status,
     headers: {
@@ -95,7 +105,8 @@ export async function studyQuery(route, request, context) {
 async function seriesList(studyUID, context) {
   const series = await search(context, `studies/${studyUID}/series`);
   if (!series.length) {
-    return noMatch();
+    // The path names a study that does not exist (D15); short cache, so a later study shows
+    return new Response(null, { status: 404, headers: { 'Cache-Control': SHORT_CACHE } });
   }
   return storeJson(context.store, [[`studies/${studyUID}/series/index.json.gz`, series]]);
 }

@@ -57,9 +57,12 @@ export function seriesQueryController(dir, params = {}) {
         return handleBuildError(err, res, next, label);
       }
     }
-    // 204 only when the build looked for the data, and no remote AE can hold it (D15)
+    // 200 [] only for SeriesInstanceUID after a build, and no remote AE can hold it (D15)
     const done =
-      createOnDemand && !params.hashStudyUidPath && !params.hasProxyFallback
+      seriesUIDFromQuery &&
+      createOnDemand &&
+      params.hashStudyUidPath !== true &&
+      !params.hasProxyFallback
         ? noMatch(res, next)
         : next;
     serveStored(root, seriesSingleMap, req, res, done, createOnDemand && build, label);

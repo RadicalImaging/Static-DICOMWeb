@@ -272,12 +272,13 @@ export function sendBuildPayload(res, data) {
 }
 
 /**
- * The `next` of a search for which a build looked for the data: a search with no match answers
- * `204 No Content`, the answer of the Lambda proxy (PRX-USR-6, D15), and an error goes to
- * `next`. A search with no build (createIndexOnDemand false, hashStudyUidPath) keeps `next`,
- * because its data can exist with no summary file.
+ * The `next` of a query-key search for which a build looked for the data: a search with no
+ * match answers 200 with an empty list (PS3.18 Table 10.6.3-1), the answer of the Lambda proxy
+ * (PRX-USR-6, D15), and an error goes to `next`. A caller keeps `next` (404) when the data can
+ * exist with no summary file (no build on demand, hashStudyUidPath) or at a proxyAe, and for a
+ * path that names the study.
  */
-export const noMatch = (res, next) => err => (err ? next(err) : res.status(204).send());
+export const noMatch = (res, next) => err => (err ? next(err) : sendBuildPayload(res, []));
 
 /** Root directory -> static handler of the stored derived files */
 const staticHandlers = new Map();
@@ -418,6 +419,7 @@ export function studyQueryController(dir, params = {}) {
       return studySingleMap(req, res, next);
     }
     const build = studyUID && createOnDemand && !hashStudyUidPath && buildStudy;
-    serveStored(root, studySingleMap, req, res, build ? noMatch(res, next) : next, build, label);
+    const done = build && !params.hasProxyFallback ? noMatch(res, next) : next;
+    serveStored(root, studySingleMap, req, res, done, build, label);
   };
 }

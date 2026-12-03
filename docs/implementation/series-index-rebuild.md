@@ -1227,10 +1227,11 @@ The API must do this:
 14. A build of series A reads its data, and an upload then stores an instance in series B of
     the same study. The build of A commits. A study build that started before the upload
     does not commit (SQR-D6).
-15. Send a series query and a study query for a study that does not exist. Each response has
-    status 204 (`PRX-USR-6`), the job manager starts no job, and the server creates no
-    directory (SQR-D11, SQR-D12). With `createIndexOnDemand: false`, each response has
-    status 404, because the data can exist with no summary file.
+15. Send a study query, a series query by SeriesInstanceUID, and a series list request for a
+    study that does not exist. The two queries answer 200 with an empty list (`PRX-USR-6`), the
+    series list answers 404, the job manager starts no job, and the server creates no directory
+    (SQR-D11, SQR-D12). With `createIndexOnDemand: false`, each response has status 404,
+    because the data can exist with no summary file.
 16. Build a series whose instance metadata is corrupt. A second call reads no data.
     After an upload into the series, the next call builds the series (SQR-D3).
 23. A series with no instances starts no build, and a build stores no series `metadata` for

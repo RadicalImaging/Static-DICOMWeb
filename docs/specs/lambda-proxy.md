@@ -97,13 +97,15 @@ Retrieval:
   when S3 holds a file at the path of the query (the URL without the query string), S3 returns
   that file, and the deployment does not apply the filters of the query. For example, after an upload of the study list
   `studies`, a query `studies?PatientName=A*` returns the whole stored study list (D14).
-  A query with a stored index form that has no match returns 204 No Content, not 404, also when the
-  upstream has no such study or series. The deployment stores nothing for that query, and
-  its answer has a cache time of 60 s, so that a study that the upstream gets later shows
-  within a minute. The Static-DICOMweb web server gives the same answer for the query forms
-  `studies?StudyInstanceUID=<uid>`, `studies/<uid>/series`, and
-  `studies/<uid>/series?SeriesInstanceUID=<uid>`, when it builds the summary files on demand
-  (D15).
+  A query with a stored index form that has no match returns 200 with an empty list. The series
+  list of a study that does not exist (`studies/<uid>/series`) returns 404. The deployment
+  stores nothing for these answers, and each answer has a cache time of 60 s, so that a study
+  that the upstream gets later shows within a minute. The deployment gives the same answers
+  when the upstream has no such study or series. The path forms `studies/<uid>` and
+  `studies/<uid>/series/<uid>` give the answer of the query for that UID (D15). The
+  Static-DICOMweb web server gives 200 with an empty list for `studies?StudyInstanceUID=<uid>`
+  and `studies/<uid>/series?SeriesInstanceUID=<uid>`, and 404 for `studies/<uid>/series`, when
+  it builds the summary files on demand (D15).
 - **PRX-USR-7** A request for one frame that S3 does not hold makes at most 3 upstream
   requests, or 4 for a variant that the deployment does not store. The number does not depend
   on the size of the series. A repeat of a request after an upstream auth refusal (401) does
@@ -412,19 +414,36 @@ can change an earlier item, and the line then says so.
   behaviour, because the static DICOMweb proxy of `dicomwebserver` behaves the same way. A
   client that needs the filter must not expect it from a path that S3 holds.
 - **D15 - A query with no match (changes `PRX-USR-6`).** Before this decision, an exact-UID
-  study or series query, or the series list of a study, with no match returned 404 for
-  5 minutes. A client reads a 404 of a query as a failure. PS3.18 permits 200 with an empty
-  array, or 204, for a query with no match. The upstream (the IDC public proxy) returns 204,
-  so the deployment also returns 204. The deployment also returns 204 when the upstream
-  returns 404 for the query, because any DICOMweb upstream can be set (D11). The proxy
-  treats the path `studies/<uid>` as the study query, so a request for an unknown study at
-  that path also gets 204. The proxy also returns 204 for the path form
-  `studies/<uid>/series/<uid>` with no match. The web server returned 404 with a text body for the query forms
-  of `PRX-USR-6`, and now also returns 204, so that a static archive and the proxy give the
-  same answer. Limits of the web server:
-  - It returns 204 only when a build on demand looked for the data. With
-    `createIndexOnDemand: false` or `hashStudyUidPath`, data can exist with no summary file,
-    so a query with no summary file still gets 404.
+  study or series query, or the series list of a study, with no match returned 404 for 5
+  minutes. A client reads a 404 of a query as a failure. The current PS3.18 (2026e) gives two
+  rules:
+  - Search, Table 10.6.3-1, row 200: "This status code is also to be used to indicate a
+    successful search that yields zero results, in which case the payload includes an empty
+    list of results." The table has no 204 row. An earlier edition named 204, and the upstream
+    (the IDC public proxy) still returns 204.
+  - Table 8.5-1, row 404: "The origin server did not find a representation for the Target
+    Resource". The target resource of `studies/<uid>/series` includes the study, so 404 fits
+    when the study does not exist. This part is a reading of §8.5, not a quoted rule.
+
+  Thus a query on an existing collection with no match returns 200 with an empty list, and the
+  series list of a study that does not exist returns 404. Both answers have a cache time of 60
+  seconds, not 5 minutes, so that a study that arrives later shows. The deployment treats an upstream
+  204, an empty list, and an upstream 404 the same way, because any DICOMweb upstream can be
+  set (D11).
+
+  The edge gives `studies?StudyInstanceUID=<uid>` and `studies/<uid>` one key, and also
+  `studies/<s>/series?SeriesInstanceUID=<x>` and `studies/<s>/series/<x>` (`PRX-IMP-2`). One
+  key has one cached answer. Thus the proxy also returns 200 with an empty list for the path
+  forms `studies/<uid>` and `studies/<s>/series/<x>` with no match, and not the 404 of a target
+  resource that does not exist.
+
+  The web server returned 404 with a text body for these queries. The web server now gives the
+  same answers, so that a static archive and the proxy give the same answer. Limits of the web
+  server:
+  - It returns 200 with an empty list only when a build on demand looked for the data. With
+    `createIndexOnDemand: false` or `hashStudyUidPath`, data can exist with no summary file, so
+    a query with no summary file still gets 404.
   - With a `proxyAe` configuration, the data can exist at the remote AE, so the server keeps
-    404 for the series query.
-  - The path forms `studies/<uid>` and `studies/<uid>/series/<uid>` still get 404.
+    404 for the study query and the series query.
+  - The path forms `studies/<uid>` and `studies/<uid>/series/<uid>` get 404. The proxy gives
+    200 with an empty list for these forms, because of the shared key.
