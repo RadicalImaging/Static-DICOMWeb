@@ -1,3 +1,4 @@
+import { DicomWebFetchError } from '@dcmjs-org/commands/dicomweb-fetch';
 import { Tags } from '@radicalimaging/static-wado-util/dictionary/Tags.mjs';
 import { errorResponse } from '../handle.mjs';
 import { findKey, onlyFilter, UID } from '../edge/mapRequest.mjs';
@@ -7,6 +8,26 @@ const JSON_ACCEPT = 'application/dicom+json, application/json';
 const SHORT_CACHE = 'max-age=60';
 const STUDY_KEYS = ['0020000d', 'studyinstanceuid'];
 const SERIES_KEYS = ['0020000e', 'seriesinstanceuid'];
+
+/**
+ * A search with no match (PRX-USR-6, D15): 200 with an empty list, a short cache time, and
+ * not stored. The edge maps `studies?StudyInstanceUID=<x>` and `studies/<x>` to one key, so
+ * both forms get this answer.
+ */
+const noMatch = () =>
+  new Response('[]', {
+    status: 200,
+    headers: { 'Content-Type': 'application/dicom+json', 'Cache-Control': SHORT_CACHE },
+  });
+
+/** An upstream search; an upstream 404 is a search with no match, as 204 is (D15) */
+const search = (context, path, query) =>
+  context.upstream.search(path, query).catch(error => {
+    if (error instanceof DicomWebFetchError && error.status === 404) {
+      return [];
+    }
+    throw error;
+  });
 
 /** The query in the shape of the edge mapping, for its `findKey` and `onlyFilter` (PRX-IMP-2) */
 const edgeQuery = query => Object.fromEntries([...query].map(([key, value]) => [key, { value }]));
@@ -29,8 +50,11 @@ async function passThrough(route, request, context) {
   const { pathname, search } = new URL(request.url);
   const path = pathname.slice(context.config.root.length + 1);
   const response = await context.upstream.request(`${path}${search}`, JSON_ACCEPT);
+  if (response.status === 204) {
+    return noMatch();
+  }
   // Buffered, so that an upstream body that fails gives an error and not a cut 200.
-  const body = response.status === 204 ? null : await response.arrayBuffer();
+  const body = await response.arrayBuffer();
   return new Response(body, {
     status: response.status,
     headers: {
@@ -62,12 +86,12 @@ export async function studyQuery(route, request, context) {
     return errorResponse({ status: 403 });
   }
   const studies = withUID(
-    await context.upstream.search('studies', { StudyInstanceUID: studyUID }),
+    await search(context, 'studies', { StudyInstanceUID: studyUID }),
     Tags.StudyInstanceUID,
     studyUID
   );
   if (!studies.length) {
-    return errorResponse({ status: 404 });
+    return noMatch();
   }
   return storeJson(context.store, [[`studies/${studyUID}/index.json.gz`, studies]]);
 }
@@ -79,9 +103,12 @@ export async function studyQuery(route, request, context) {
  * page when a study has more series.
  */
 async function seriesList(studyUID, context) {
-  const series = await context.upstream.search(`studies/${studyUID}/series`);
+  const series = await search(context, `studies/${studyUID}/series`);
   if (!series.length) {
-    return errorResponse({ status: 404 });
+    // The path names a study that does not exist (D15); short cache, so a later study shows
+    const response = errorResponse({ status: 404 });
+    response.headers.set('Cache-Control', SHORT_CACHE);
+    return response;
   }
   return storeJson(context.store, [[`studies/${studyUID}/series/index.json.gz`, series]]);
 }
@@ -105,12 +132,12 @@ export async function seriesQuery(route, request, context) {
     return passThrough(route, request, context);
   }
   const series = withUID(
-    await context.upstream.search(`studies/${studyUID}/series`, { SeriesInstanceUID: seriesUID }),
+    await search(context, `studies/${studyUID}/series`, { SeriesInstanceUID: seriesUID }),
     Tags.SeriesInstanceUID,
     seriesUID
   );
   if (!series.length) {
-    return errorResponse({ status: 404 });
+    return noMatch();
   }
   return storeJson(context.store, [
     [`studies/${studyUID}/series/${seriesUID}/series-singleton.json.gz`, series],
