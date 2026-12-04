@@ -55,9 +55,7 @@ describe('fileToContentType', () => {
   it('labels raw codestream frames by their transfer syntax, not multipart', () => {
     // These are single-part binaries; multipart/related would send clients hunting for a
     // boundary that is not in the object.
-    expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1.jxl')).toBe(
-      'image/jxl'
-    );
+    expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1.jxl')).toBe('image/jxl');
     expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1.jll')).toBe('image/jll');
     expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1.jls.gz')).toBe(
       'image/jls'
@@ -69,6 +67,9 @@ describe('fileToContentType', () => {
     expect(ops.fileToContentType('studies/1/series/2/metadata.gz')).toBe('application/json');
     expect(ops.fileToContentType('studies/1/bulkdata/ab/cd/hash.mht.gz')).toBe('multipart/related');
     expect(ops.fileToContentType('studies/1/series/2/instances/3/thumbnail')).toBe('image/jpeg');
+    expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1/rendered')).toBe(
+      'image/jpeg'
+    );
     expect(ops.fileToContentType('studies/1/index.json.gz')).toBe('application/json');
   });
 });

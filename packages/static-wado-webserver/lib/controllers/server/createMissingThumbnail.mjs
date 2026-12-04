@@ -1,6 +1,19 @@
-import { handleHomeRelative } from '@radicalimaging/static-wado-util';
-import { thumbnailMain } from '@radicalimaging/create-dicomweb';
+import { handleHomeRelative, Tags } from '@radicalimaging/static-wado-util';
+import {
+  THUMBNAIL_OPTIONS,
+  fitSize,
+  hasRenderParameters,
+  instanceImage,
+  isImage,
+  renderOptions,
+  seriesImage,
+  storedImage,
+  studySeriesOrder,
+} from '@radicalimaging/static-wado-util/render/index.mjs';
+import { FileDicomWebReader, cs3dRender, readPixelData } from '@radicalimaging/create-dicomweb';
+import { randomUUID } from 'crypto';
 import fs from 'fs';
+import path from 'path';
 import { getBuildJobManager } from '../../util/buildJobManager.mjs';
 import {
   ensureSeriesLevel,
@@ -8,12 +21,143 @@ import {
   handleBuildError,
 } from './indexOnDemandController.mjs';
 
+const JPEG = 'image/jpeg';
+/** The cs3d JPEG quality (0 to 1) with no `quality` parameter, as `create-dicomweb thumbnail` */
+const CS3D_QUALITY = 0.6;
+
 /**
- * Makes a missing instance or series thumbnail. An upload deletes the thumbnails, and also the
- * series and study files that thumbnailMain reads (SQR-D5). Thus, with builds on demand, this
- * first builds those files in the build job manager: the series level for an instance
- * thumbnail, and the study level for a series thumbnail. A build error gives 503 or 500
+ * The instance and frames to render (PRX-IMP-34, PRX-IMP-36), from the stored series metadata:
+ * the requested frame, frame 1 of an instance, or the middle frame of the middle instance of a
+ * series. A whole slide image uses the image of its pyramid. Video and the non-image modalities
+ * give undefined.
+ */
+async function chooseImage(reader, { studyUID, seriesUID, instanceUID, frame }) {
+  const series = await reader.readJsonFile(reader.getSeriesPath(studyUID, seriesUID), 'metadata');
+  if (!series?.length) {
+    return undefined;
+  }
+  if (!instanceUID) {
+    return seriesImage(series);
+  }
+  const instance = series.find(item => Tags.getValue(item, Tags.SOPInstanceUID) === instanceUID);
+  if (!instance || !isImage(instance)) {
+    return undefined;
+  }
+  if (!frame) {
+    return instanceImage(instance, series);
+  }
+  const count = Number(Tags.getValue(instance, Tags.NumberOfFrames)) || 1;
+  const number = Number(frame);
+  return number >= 1 && number <= count ? { metadata: instance, frames: [number] } : undefined;
+}
+
+/**
+ * The series to try, in order: the series of the request, or for a study the series of the
+ * study index by SeriesNumber (D12), with no series of a non-image modality.
+ */
+async function candidateSeries(reader, { studyUID, seriesUID }) {
+  if (seriesUID) {
+    return [seriesUID];
+  }
+  const list = await reader.readJsonFile(
+    reader.getStudyPath(studyUID, { path: 'series' }),
+    'index.json'
+  );
+  return studySeriesOrder(list ?? []).map(item => Tags.getValue(item, Tags.SeriesInstanceUID));
+}
+
+/**
+ * The rendered image of the request: the first series that gives one, for a study thumbnail.
+ * A series that fails is skipped, as in the proxy (PRX-IMP-9).
+ */
+async function renderRequest(baseDir, params, options) {
+  const reader = new FileDicomWebReader(baseDir);
+  let failure = new Error('No such image');
+  for (const seriesUID of await candidateSeries(reader, params)) {
+    try {
+      const chosen = await chooseImage(reader, { ...params, seriesUID });
+      if (chosen) {
+        return await renderChosen(baseDir, { ...params, seriesUID }, chosen, options);
+      }
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
+/**
+ * The rendered image of the chosen frame: the stored image of rule a (PRX-IMP-33), else the
+ * cs3d render of `create-dicomweb thumbnail` (PRX-IMP-35), which applies the modality and VOI
+ * LUTs and PALETTE COLOR, but not pixel padding. The `window` parameter replaces the windows and
+ * the VOI LUT sequence of the metadata.
+ * shortcut: a whole slide level of several tiles renders its frame 1 (PRX-IMP-34); compose the
+ * tiles when cs3d can render a total pixel matrix.
+ */
+async function renderChosen(baseDir, { studyUID, seriesUID }, chosen, options) {
+  const { metadata } = chosen;
+  const pixelData = await readPixelData(baseDir, studyUID, seriesUID, metadata, chosen.frames[0]);
+  const frames = [
+    {
+      body: new Uint8Array(pixelData.binaryData),
+      transferSyntaxUid: pixelData.transferSyntaxUid,
+    },
+  ];
+  const stored = await storedImage({ frames, metadata, ...options });
+  if (stored) {
+    return stored;
+  }
+  const { viewport, window, quality } = options;
+  const size = fitSize(
+    Tags.getValue(metadata, Tags.Columns),
+    Tags.getValue(metadata, Tags.Rows),
+    viewport
+  );
+  const windowed = window && {
+    ...metadata,
+    '00281050': { vr: 'DS', Value: [window.center] },
+    '00281051': { vr: 'DS', Value: [window.width] },
+    '00283010': undefined,
+  };
+  const body = await cs3dRender(frames[0].body, windowed || metadata, frames[0].transferSyntaxUid, {
+    width: size.columns,
+    height: size.rows,
+    quality: quality ? quality / 100 : CS3D_QUALITY,
+  });
+  return { body, contentType: JPEG };
+}
+
+/**
+ * Writes a file through a temporary file and a rename, so that a reader never sees a part (as
+ * the directory store of the proxy). A failure deletes the temporary file, and logs.
+ * @returns {Promise<boolean>} true when the file is written
+ */
+async function writeAtomic(file, body) {
+  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    await fs.promises.writeFile(temp, body);
+    await fs.promises.rename(temp, file);
+    return true;
+  } catch (error) {
+    console.warn('Could not store', file, error?.message || error);
+    await fs.promises.rm(temp, { force: true });
+    return false;
+  }
+}
+
+/**
+ * Makes a missing thumbnail or rendered resource (PRX-USR-4, PRX-USR-21): the frame choice and
+ * rule a of the proxy (`@radicalimaging/static-wado-util/render`), and the cs3d render. An upload deletes the
+ * thumbnails, and also the series and study files that the render reads (SQR-D5). Thus, with
+ * builds on demand, this first builds those files in the build job manager: the series level
+ * for an instance, and the study level for a series. A build error gives 503 or 500
  * (handleBuildError), as for a query.
+ * - A request with no render parameter (`viewport`, `window`, `quality`) is stored at its path
+ *   (PRX-IMP-37). The next handler (thumbnailMap) serves a thumbnail; a rendered resource is
+ *   sent. The directory `rendered/` of an older layout goes to the next route.
+ * - A request with render parameters is rendered and sent, also when a file is stored, and is
+ *   not stored. A malformed parameter gives 400.
  * @param {Object} options - Server params (dir, createIndexOnDemand, studyIndex, and the job limits)
  */
 export default function createMissingThumbnail(options) {
@@ -23,23 +167,31 @@ export default function createMissingThumbnail(options) {
 
   return async (req, res, next) => {
     const fullPath = `${baseDir}${req.staticWadoPath}`;
-    if (fs.existsSync(fullPath)) {
-      console.verbose('Path', fullPath, ' already exists, no need to create');
+    const isRendered = req.staticWadoPath.endsWith('/rendered');
+    const query = new URLSearchParams(req.query ?? {});
+    const withParameters = hasRenderParameters(query);
+    const stat = fs.statSync(fullPath, { throwIfNoEntry: false });
+    if (stat?.isDirectory()) {
+      next('route');
+      return;
+    }
+    if (stat && !withParameters) {
+      if (isRendered) {
+        res.setHeader('content-type', JPEG);
+        res.sendFile(path.resolve(fullPath));
+        return;
+      }
       next();
+      return;
+    }
+    const parameters = renderOptions(query);
+    // shortcut: the cs3d canvas render has no source region (PRX-IMP-35); 400 until it has one
+    if (!parameters || parameters.viewport?.displayedArea) {
+      res.status(400).json({ error: 'Malformed viewport, window, or quality' });
       return;
     }
 
     const { studyUID, seriesUID, instanceUID } = req.params;
-
-    console.noQuiet(
-      'Need to create thumbnail on path',
-      fullPath,
-      'for',
-      studyUID,
-      seriesUID,
-      instanceUID
-    );
-
     if (createOnDemand) {
       try {
         const jobOptions = { jobs: getBuildJobManager(options), studyIndex: options.studyIndex };
@@ -54,29 +206,14 @@ export default function createMissingThumbnail(options) {
       }
     }
 
+    let image;
     try {
-      const thumbnailOptions = {
-        dicomdir: baseDir,
-      };
-
-      if (instanceUID) {
-        // Generate thumbnail for specific instance
-        thumbnailOptions.instanceUid = instanceUID;
-        if (seriesUID) {
-          thumbnailOptions.seriesUid = seriesUID;
-        }
-      } else if (seriesUID) {
-        // Generate series thumbnail (middle SOP instance, middle frame)
-        thumbnailOptions.seriesUid = seriesUID;
-        thumbnailOptions.seriesThumbnail = true;
-      } else {
-        // Only studyUID provided - use default behavior (first series, first instance)
-        // Note: study-level thumbnails are not currently supported
-        console.verbose('Only studyUID provided, using default behavior');
-      }
-
-      await thumbnailMain(studyUID, thumbnailOptions);
-      console.verbose('Created missing thumbnail');
+      image = await renderRequest(baseDir, req.params, {
+        ...parameters,
+        ...(isRendered
+          ? { accept: req.header('accept') }
+          : { viewport: parameters.viewport ?? THUMBNAIL_OPTIONS.viewport, accept: JPEG }),
+      });
     } catch (e) {
       console.warn('Thumbnail generation failed:', e?.message || e);
       if (!res.headersSent) {
@@ -84,6 +221,14 @@ export default function createMissingThumbnail(options) {
       }
       return;
     }
-    next();
+    const body = Buffer.from(image.body);
+    const stored =
+      image.contentType === JPEG && !withParameters && (await writeAtomic(fullPath, body));
+    if (stored && !isRendered) {
+      next();
+      return;
+    }
+    res.setHeader('content-type', image.contentType);
+    res.send(body);
   };
 }

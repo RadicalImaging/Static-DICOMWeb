@@ -1,5 +1,11 @@
 const paletteColor = require('./paletteColor');
 
+/** A palette descriptor as numbers: dcmjs can keep the `US|SS` value as InlineBinary */
+const descriptor = value =>
+  typeof value?.InlineBinary === 'string'
+    ? [0, 2, 4].map(i => Buffer.from(value.InlineBinary, 'base64').readUInt16LE(i))
+    : value;
+
 /**
  * Get image frame from dataset
  *
@@ -8,17 +14,20 @@ const paletteColor = require('./paletteColor');
  * @returns image frame
  */
 function fromDataset(dataSet, decodedPixelData) {
+  const blueDescriptor = descriptor(dataSet.BluePaletteColorLookupTableDescriptor);
+  const greenDescriptor = descriptor(dataSet.GreenPaletteColorLookupTableDescriptor);
+  const redDescriptor = descriptor(dataSet.RedPaletteColorLookupTableDescriptor);
   const bluePaletteColorLookupTableData = paletteColor(
     dataSet.BluePaletteColorLookupTableData,
-    dataSet.BluePaletteColorLookupTableDescriptor
+    blueDescriptor
   );
   const greenPaletteColorLookupTableData = paletteColor(
     dataSet.GreenPaletteColorLookupTableData,
-    dataSet.GreenPaletteColorLookupTableDescriptor
+    greenDescriptor
   );
   const redPaletteColorLookupTableData = paletteColor(
     dataSet.RedPaletteColorLookupTableData,
-    dataSet.RedPaletteColorLookupTableDescriptor
+    redDescriptor
   );
 
   return {
@@ -33,11 +42,11 @@ function fromDataset(dataSet, decodedPixelData) {
     smallestPixelValue: dataSet.SmallestImagePixelValue,
     largestPixelValue: dataSet.LargestImagePixelValue,
     bluePaletteColorLookupTableData,
-    bluePaletteColorLookupTableDescriptor: dataSet.BluePaletteColorLookupTableDescriptor,
+    bluePaletteColorLookupTableDescriptor: blueDescriptor,
     greenPaletteColorLookupTableData,
-    greenPaletteColorLookupTableDescriptor: dataSet.GreenPaletteColorLookupTableDescriptor,
+    greenPaletteColorLookupTableDescriptor: greenDescriptor,
     redPaletteColorLookupTableData,
-    redPaletteColorLookupTableDescriptor: dataSet.RedPaletteColorLookupTableDescriptor,
+    redPaletteColorLookupTableDescriptor: redDescriptor,
     pixelData: decodedPixelData,
   };
 }

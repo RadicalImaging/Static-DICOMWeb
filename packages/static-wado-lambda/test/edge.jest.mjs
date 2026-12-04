@@ -1,5 +1,6 @@
 import { fileToKey } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
-import { mapRequest } from '../lib/edge/mapRequest.mjs';
+import { RENDER_PARAMETERS as SHARED_PARAMETERS } from '@radicalimaging/static-wado-util/render/index.mjs';
+import { mapRequest, RENDER_PARAMETERS } from '../lib/edge/mapRequest.mjs';
 import { buildCloudFrontFunction } from '../lib/edge/cloudfrontFunction.mjs';
 
 const options = { root: '/dicomweb', variants: ['jls', 'jpeg'], collectionParameter: 'collection' };
@@ -66,6 +67,19 @@ describe('mapRequest', () => {
     ]) {
       expect(map('/dicomweb/studies', query).uri).toBe('/dicomweb/studies');
     }
+  });
+
+  it('maps a rendered or thumbnail request with render parameters to a key that S3 never holds', () => {
+    expect(map(`${frame}/rendered`, { viewport: '64,64' }).uri).toBe(
+      `${frame}/rendered/parameters`
+    );
+    expect(map('/dicomweb/studies/1.2/thumbnail', { quality: '50' }).uri).toBe(
+      '/dicomweb/studies/1.2/thumbnail/parameters'
+    );
+    expect(map(`${frame}/rendered`, { Window: '40,400' }).uri).toBe(`${frame}/rendered/parameters`);
+    expect(map(`${frame}/rendered`).uri).toBe(`${frame}/rendered`);
+    // The CloudFront Function has no imports: its list must equal the list of the proxy
+    expect(RENDER_PARAMETERS).toEqual(SHARED_PARAMETERS);
   });
 
   it('leaves other queries and requests unchanged', () => {
