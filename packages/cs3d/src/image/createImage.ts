@@ -203,6 +203,15 @@ export function createImage(
     if (!alreadyTyped) {
       imageFrameUtils.convert.pixelDataType(imageFrame);
     }
+    // The colour conversions write 8-bit samples; a palette index keeps its bits
+    if (
+      isColorImage &&
+      imageFrame.bitsStored > 8 &&
+      imageFrame.photometricInterpretation !== 'PALETTE COLOR'
+    ) {
+      const shift = imageFrame.bitsStored - 8;
+      imageFrame.pixelData = Uint8Array.from(imageFrame.pixelData, v => v >> shift);
+    }
 
     // convert color space
     if (isColorImage) {

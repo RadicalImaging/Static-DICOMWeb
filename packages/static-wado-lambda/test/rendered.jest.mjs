@@ -56,7 +56,8 @@ describe('rendered resources', () => {
     // A PALETTE COLOR instance (the CT samples), only as instance metadata: a dark red
     // palette of 16-bit little endian entries 0x8000
     const ct = fixtures.find(f => f.metadata['00080018'].Value[0] === SOP.ct);
-    const descriptor = { vr: 'US', Value: [256, 0, 16] };
+    // The descriptor as dcmjs keeps a `US|SS` value: InlineBinary
+    const descriptor = inline(new Uint8Array(new Uint16Array([256, 0, 16]).buffer));
     const palette = {
       metadata: {
         ...ct.metadata,

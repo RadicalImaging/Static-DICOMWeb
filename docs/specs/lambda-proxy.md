@@ -103,14 +103,13 @@ Retrieval:
       The image keeps each side at 32 pixels or more, so it can be larger than a small viewport
       in one direction. An image with a side under 32 pixels can give an error.
     - A source region with a side under 32 pixels, with more than 16 M pixels, with a negative
-      value (a flip), or with a fraction gives 400.
+      offset, with a negative side (a flip), or with a fraction gives 400.
     - The web server gives 400 for a source region. A client does not get the whole image in
       place of the region.
     - A whole slide image with no small overview image, and with a large smallest level, shows
       one tile of that level. The web server shows one tile also for a small smallest level.
     - A PALETTE COLOR image shows in colour only when the metadata holds the palette data. Else
       the render fails.
-    - The web server shows a colour image with more than 8 bits for each sample too bright.
     - The proxy and the web server do not apply a window of one frame of an enhanced
       multi-frame image, or the SIGMOID VOI LUT function. A `window` has no effect on a colour
       image.
@@ -460,8 +459,7 @@ can change an earlier item, and the line then says so.
   `rendered` resource of a multi-frame instance. The Static-DICOMweb web server uses the same
   frame choice, the stored-image rule, and the parameters, so that a static archive and the
   proxy answer the same way (`PRX-USR-21`). When a frame needs a render, the web server keeps
-  the `cs3d` render, because it applies the modality and VOI LUTs and the palette. Neither
-  render applies pixel padding. The proxy uses the canvas-free CPU render of Cornerstone3D, with
+  the `cs3d` canvas render (decision of 2026-12-03). Neither render applies pixel padding. The proxy uses the canvas-free CPU render of Cornerstone3D, with
   the same image creation as the web server, so that its image stays close to the image of the
   viewer. The zip function keeps D9: no `canvas`, no container image (`PRX-IMP-38`). D16 changes D14 for the `rendered`
   and `thumbnail` resources: a request with a render parameter never gets the held file,

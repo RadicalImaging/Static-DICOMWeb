@@ -1,6 +1,7 @@
 import dcmjs from 'dcmjs';
 import renderToImageDataCPU from '@cornerstonejs/core/utilities/renderToImageDataCPU';
 import { createImage } from '@radicalimaging/cs3d/image/createImage.ts';
+import getMinMax from '@radicalimaging/cs3d/util/imageFrame/get/pixelDataMinMax.js';
 import {
   decodeFrame,
   encodeFrame,
@@ -369,28 +370,15 @@ export async function storedImage({ frames, metadata, accept = '', viewport, win
 
 /**
  * The samples in a form that the cs3d render takes, with the metadata changed to match
- * (PRX-IMP-35):
- * - Colour samples over 8 bits go to 8 bits, because the colour conversion of cs3d clamps them.
- * - 32-bit integer samples are masked to Bits Stored (or sign-extended), and go to 16 bits from
- *   their minimum, scaled when the range is over 16 bits. The rescale changes so that the
- *   modality values stay the same. The cs3d LUT has one entry for each stored value, and
- *   `pixelDataType` of cs3d reads 32 bits as float. The LUT sequences then do not apply.
+ * (PRX-IMP-35): 32-bit integer samples are masked to Bits Stored (or sign-extended), and go to
+ * 16 bits from their minimum, scaled when the range is over 16 bits. The rescale changes so
+ * that the modality values stay the same. The cs3d LUT has one entry for each stored value,
+ * and `pixelDataType` of cs3d reads 32 bits as float. The LUT sequences then do not apply.
  * shortcut: drop this when cs3d renders these samples itself.
  * @returns {{samples: Object, metadata: Object}}
  */
 function forCs3d(samples, metadata, info) {
   const bitsStored = getValue(metadata, Tags.BitsStored) ?? info.bitsAllocated;
-  const bits = n => ({
-    '00280100': { vr: 'US', Value: [n] },
-    '00280101': { vr: 'US', Value: [n] },
-  });
-  if (info.samplesPerPixel > 1 && bitsStored > 8) {
-    const shift = bitsStored - 8;
-    return {
-      samples: Uint8Array.from(samples, v => v >> shift),
-      metadata: { ...metadata, ...bits(8) },
-    };
-  }
   if (info.bitsAllocated !== 32) {
     return { samples, metadata };
   }
@@ -398,12 +386,7 @@ function forCs3d(samples, metadata, info) {
   const stored = Float64Array.from(samples, v =>
     info.pixelRepresentation ? (v << shift) >> shift : (v << shift) >>> shift
   );
-  let min = Infinity;
-  let max = -Infinity;
-  for (const v of stored) {
-    min = Math.min(min, v);
-    max = Math.max(max, v);
-  }
+  const { min, max } = getMinMax(stored);
   const k = Math.min(1, 0xffff / (max - min || 1));
   const slope = Number(getValue(metadata, Tags.RescaleSlope)) || 1;
   const intercept = Number(getValue(metadata, Tags.RescaleIntercept)) || 0;
@@ -411,7 +394,8 @@ function forCs3d(samples, metadata, info) {
     samples: Uint16Array.from(stored, v => Math.round((v - min) * k)),
     metadata: {
       ...metadata,
-      ...bits(16),
+      '00280100': { vr: 'US', Value: [16] },
+      '00280101': { vr: 'US', Value: [16] },
       '00280103': { vr: 'US', Value: [0] },
       '00281052': { vr: 'DS', Value: [intercept + slope * min] },
       '00281053': { vr: 'DS', Value: [slope / k] },
@@ -442,7 +426,7 @@ async function renderPixels({ frames, metadata, viewport, window }) {
   });
   const image = createImage(EXPLICIT_LITTLE_ENDIAN, samples, {
     ...described,
-    // createImage copies the metadata; the per-frame groups are not used
+    // createImage copies and naturalizes the whole metadata: drop the per-frame groups
     52009230: undefined,
     '00280004': { vr: 'CS', Value: [photometric] },
     '00280006': { vr: 'US', Value: [0] },
