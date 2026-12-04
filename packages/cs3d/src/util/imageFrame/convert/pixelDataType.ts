@@ -18,11 +18,16 @@ export function pixelDataType(imageFrame) {
         ? Int8Array
         : Uint8Array;
   imageFrame.pixelData = new Type(imageFrame.pixelData);
-  if (bitsStored > 0 && bitsStored < bitsAllocated) {
+  const data = imageFrame.pixelData;
+  if (bitsStored > 0 && bitsStored < bitsAllocated && pixelRepresentation) {
     const shift = 32 - bitsStored;
-    const data = imageFrame.pixelData;
     for (let i = 0; i < data.length; i++) {
-      data[i] = pixelRepresentation ? (data[i] << shift) >> shift : data[i] & (2 ** bitsStored - 1);
+      data[i] = (data[i] << shift) >> shift;
+    }
+  } else if (bitsStored > 0 && bitsStored < bitsAllocated) {
+    const mask = 2 ** bitsStored - 1;
+    for (let i = 0; i < data.length; i++) {
+      data[i] &= mask;
     }
   }
 }

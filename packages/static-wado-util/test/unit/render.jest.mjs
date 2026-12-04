@@ -74,7 +74,7 @@ it('maps the source region sx,sy,sw,sh to displayedArea', () => {
   expect(viewport.displayedArea).toEqual({ tlhc: { x: 11, y: 21 }, brhc: { x: 42, y: 60 } });
 });
 
-// API contract: PRX-IMP-35, only Bits Stored counts, and a 32-bit range renders
+// API contract: PRX-IMP-35, only Bits Stored counts, also for 32 bits, and a 32-bit range renders
 it('renders a ramp with bits over Bits Stored, and a 32-bit ramp', async () => {
   const ramp = async (Type, sample, bits, stored) => {
     const metadata = {
@@ -97,6 +97,8 @@ it('renders a ramp with bits over Bits Stored, and a 32-bit ramp', async () => {
   const overlay = x => (x * 65) | (x < 32 ? 0x8000 : 0);
   expect(await ramp(Uint16Array, overlay, 16, 12)).toEqual([true, true]);
   expect(await ramp(Uint32Array, x => x * 16000000, 32, 32)).toEqual([true, true]);
+  const overlay32 = x => (x * 260000 + (x < 32 ? 0x80000000 : 0)) >>> 0;
+  expect(await ramp(Uint32Array, overlay32, 32, 24)).toEqual([true, true]);
 });
 
 // API contract: PRX-IMP-35, each side of 32 or more of the fitted image stays at 32 or more, so

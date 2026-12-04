@@ -54,7 +54,7 @@ describe('rendered resources', () => {
     };
     const frames = {};
     // A PALETTE COLOR instance (the CT samples), only as instance metadata: a dark red
-    // palette of 16-bit entries 0x8080
+    // palette of 16-bit little endian entries 0x8000
     const ct = fixtures.find(f => f.metadata['00080018'].Value[0] === SOP.ct);
     const descriptor = { vr: 'US', Value: [256, 0, 16] };
     const palette = {
@@ -65,7 +65,7 @@ describe('rendered resources', () => {
         '00281101': descriptor,
         '00281102': descriptor,
         '00281103': descriptor,
-        '00281201': inline(new Uint8Array(512).fill(0x80)),
+        '00281201': inline(Uint8Array.from({ length: 512 }, (_, i) => (i % 2 ? 0x80 : 0))),
         '00281202': inline(new Uint8Array(512)),
         '00281203': inline(new Uint8Array(512)),
       },

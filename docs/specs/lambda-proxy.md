@@ -110,6 +110,7 @@ Retrieval:
       one tile of that level. The web server shows one tile also for a small smallest level.
     - A PALETTE COLOR image shows in colour only when the metadata holds the palette data. Else
       the render fails.
+    - The web server shows a colour image with more than 8 bits for each sample too bright.
     - The proxy and the web server do not apply a window of one frame of an enhanced
       multi-frame image, or the SIGMOID VOI LUT function. A `window` has no effect on a colour
       image.
