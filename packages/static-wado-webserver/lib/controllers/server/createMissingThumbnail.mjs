@@ -185,7 +185,8 @@ export default function createMissingThumbnail(options) {
       return;
     }
     const parameters = renderOptions(query);
-    if (!parameters) {
+    // shortcut: the cs3d canvas render has no source region (PRX-IMP-35); 400 until it has one
+    if (!parameters || parameters.viewport?.displayedArea) {
       res.status(400).json({ error: 'Malformed viewport, window, or quality' });
       return;
     }

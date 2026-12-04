@@ -1,4 +1,6 @@
 import dcmjs from 'dcmjs';
+import renderToImageDataCPU from '@cornerstonejs/core/utilities/renderToImageDataCPU';
+import { createImage } from '@radicalimaging/cs3d/image/createImage.ts';
 import {
   decodeFrame,
   encodeFrame,
@@ -30,7 +32,10 @@ const JXL = 'image/jxl';
 const JXL_SYNTAXES = [JPEG_XL_LOSSLESS, JPEG_XL_JPEG_RECOMPRESSION, JPEG_XL];
 /** Photometric interpretations that a browser shows as they are, with 8-bit samples */
 const SHOWN = /^(MONOCHROME2|RGB|YBR_.+)$/;
-/** The most tiles, and the most pixels, of a pyramid level that a render composes (PRX-IMP-34) */
+/**
+ * The most tiles, and the most pixels, of a pyramid level that a render composes (PRX-IMP-34);
+ * PIXEL_LIMIT is also the largest source region of a `viewport` (PRX-IMP-35)
+ */
 const TILE_LIMIT = 64;
 const PIXEL_LIMIT = 16 * 1024 * 1024;
 /** The smallest viewport: the JPEG encoder fails for an image under about 32 x 32 (PRX-IMP-33) */
@@ -47,7 +52,6 @@ export const NON_IMAGE_MODALITIES = ['SEG', 'SR', 'DOC', 'PR', 'RTSTRUCT', 'RTPL
 /** The options of a thumbnail: a JPEG for a viewport of 256 x 256 pixels (PRX-USR-4) */
 export const THUMBNAIL_OPTIONS = { viewport: { width: 256, height: 256 } };
 
-const first = (metadata, tag) => [].concat(getValue(metadata, tag) ?? [])[0];
 const frameCount = metadata => Number(getValue(metadata, Tags.NumberOfFrames)) || 1;
 const imageType = metadata => getList(metadata, Tags.ImageType) || [];
 const range = count => Array.from({ length: count }, (_, i) => i + 1);
@@ -59,10 +63,6 @@ const range = count => Array.from({ length: count }, (_, i) => i + 1);
 export const isVideo = metadata =>
   VIDEO_SOP_CLASSES.includes(getValue(metadata, Tags.SOPClassUID)) ||
   Boolean(isVideoTransferSyntax(getValue(metadata, Tags.AvailableTransferSyntaxUID)));
-
-/** True for PALETTE COLOR, which the render does not apply (PRX-IMP-35) */
-export const isPaletteColor = metadata =>
-  getValue(metadata, Tags.PhotometricInterpretation) === 'PALETTE COLOR';
 
 /** True for a whole slide image VOLUME instance with more than one frame (PRX-IMP-34) */
 export const isWsiVolume = metadata =>
@@ -188,10 +188,22 @@ export function studySeriesOrder(seriesList) {
 }
 
 /**
+ * True for a PS3.18 source region `sx,sy,sw,sh` that the render supports: whole pixels, an
+ * offset of 0 or more, each side at least MIN_VIEWPORT, and at most PIXEL_LIMIT pixels
+ */
+const validRegion = ([sx, sy, sw, sh]) =>
+  [sx, sy, sw, sh].every(Number.isInteger) &&
+  sx >= 0 &&
+  sy >= 0 &&
+  sw >= MIN_VIEWPORT &&
+  sh >= MIN_VIEWPORT &&
+  sw * sh <= PIXEL_LIMIT;
+
+/**
  * The render options of the PS3.18 query parameters `viewport` (width and height, each at
- * least 32), `window` (center and width; the function is ignored) and `quality`.
- * shortcut: a 6-value `viewport` (a source region) gives 400; accept it when the render moves to
- * `renderToImageDataCPU` of cs3d, which crops to `viewport.displayedArea` (cornerstone3D#3195).
+ * least 32, and an optional source region), `window` (center and width; the function is
+ * ignored) and `quality`. The region `sx,sy,sw,sh` maps to the cs3d `displayedArea`, which
+ * counts from 1 (PRX-IMP-35).
  * @param {URLSearchParams} [query]
  * @returns {Object|undefined} undefined for a malformed parameter (400)
  */
@@ -205,16 +217,25 @@ export function renderOptions(query) {
   const quality = numbers('quality');
   const valid =
     (!viewport ||
-      (viewport.length === 2 && viewport[0] >= MIN_VIEWPORT && viewport[1] >= MIN_VIEWPORT)) &&
+      ([2, 6].includes(viewport.length) &&
+        viewport[0] >= MIN_VIEWPORT &&
+        viewport[1] >= MIN_VIEWPORT &&
+        (viewport.length === 2 || validRegion(viewport.slice(2))))) &&
     (!window || ([2, 3].includes(window.length) && Number.isFinite(window[0]) && window[1] > 0)) &&
     (!quality || (quality.length === 1 && quality[0] >= 1 && quality[0] <= 100));
-  return valid
-    ? {
-        viewport: viewport && { width: viewport[0], height: viewport[1] },
-        window: window && { center: window[0], width: window[1] },
-        quality: quality?.[0],
-      }
-    : undefined;
+  if (!valid) {
+    return undefined;
+  }
+  const [width, height, sx, sy, sw, sh] = viewport ?? [];
+  const displayedArea = sw && {
+    tlhc: { x: sx + 1, y: sy + 1 },
+    brhc: { x: sx + sw, y: sy + sh },
+  };
+  return {
+    viewport: viewport && { width, height, ...(displayedArea && { displayedArea }) },
+    window: window && { center: window[0], width: window[1] },
+    quality: quality?.[0],
+  };
 }
 
 /** The decoded samples as a typed array of their size and sign */
@@ -259,65 +280,6 @@ async function decodeImage(frames, info, metadata) {
     }
   }
   return { samples, columns, rows };
-}
-
-/**
- * Grayscale samples to 8 bits (PRX-IMP-35): Bits Stored, the modality rescale, the linear VOI
- * window (the request, else the first window of the metadata, else the range of the image), and
- * MONOCHROME1 inversion.
- * shortcut: no VOI LUT sequence, no pixel padding, and no per-frame functional groups; add
- * them when a client needs them (the web server renders with cs3d, which applies the first; neither
- * server applies pixel padding).
- */
-function toGray(samples, metadata, info, bitsStored, window) {
-  const shift = 32 - bitsStored;
-  const stored =
-    bitsStored >= info.bitsAllocated
-      ? v => v
-      : info.pixelRepresentation
-        ? v => (v << shift) >> shift
-        : v => v & (2 ** bitsStored - 1);
-  const slope = Number(first(metadata, Tags.RescaleSlope)) || 1;
-  const intercept = Number(first(metadata, Tags.RescaleIntercept)) || 0;
-  const values = Float64Array.from(samples, v => stored(v) * slope + intercept);
-  let center = window?.center ?? Number(first(metadata, Tags.WindowCenter));
-  let width = window?.width ?? Number(first(metadata, Tags.WindowWidth));
-  if (!(width > 0) || Number.isNaN(center)) {
-    let min = Infinity;
-    let max = -Infinity;
-    for (const v of values) {
-      min = Math.min(min, v);
-      max = Math.max(max, v);
-    }
-    center = (min + max + 1) / 2;
-    width = max - min + 1;
-  }
-  const scale = 255 / Math.max(width - 1, 1);
-  const invert = info.photometric === 'MONOCHROME1';
-  return Uint8ClampedArray.from(values, v => {
-    const y = (v - (center - 0.5)) * scale + 127.5;
-    return invert ? 255 - y : y;
-  });
-}
-
-/** Colour samples to 8-bit RGB: YBR_FULL that the decoder keeps goes to RGB (PS3.3 C.7.6.3.1.2) */
-function toRgb(samples, info, bitsStored, transferSyntaxUid) {
-  const out = Uint8ClampedArray.from(samples, v => (bitsStored > 8 ? v >> (bitsStored - 8) : v));
-  const decoded = photometricAfter({
-    photometric: info.photometric,
-    sourceUid: transferSyntaxUid,
-    target: { uid: EXPLICIT_LITTLE_ENDIAN },
-  });
-  if (decoded !== 'YBR_FULL') {
-    return out;
-  }
-  for (let i = 0; i < out.length; i += 3) {
-    const [y, cb, cr] = [out[i], out[i + 1] - 128, out[i + 2] - 128];
-    out[i] = y + 1.402 * cr;
-    out[i + 1] = y - 0.344136 * cb - 0.714136 * cr;
-    out[i + 2] = y + 1.772 * cb;
-  }
-  return out;
 }
 
 /** True when the image fits into the viewport, or when there is no viewport */
@@ -373,7 +335,7 @@ function fit(data, columns, rows, spp, viewport) {
  *   that fits into the viewport, is the stored bytes, unchanged.
  * - One JPEG XL frame of that kind is the stored bytes when `accept` names `image/jxl`; else
  *   JPEG XL JPEG recompression gives its JPEG baseline bytes back (a bitstream repack).
- * - A request with a `window` or a `quality` needs a render.
+ * - A request with a `window`, a `quality`, or a source region needs a render.
  * @param {Object} options - The options of `renderFrame`
  * @returns {Promise<{body: Uint8Array, contentType: string}|undefined>} undefined when the
  *   image needs a render (rule c)
@@ -386,6 +348,7 @@ export async function storedImage({ frames, metadata, accept = '', viewport, win
     frames.length === 1 &&
     !window &&
     !quality &&
+    !viewport?.displayedArea &&
     bitsStored <= 8 &&
     SHOWN.test(info.photometric) &&
     fits(info.columns, info.rows, viewport);
@@ -405,11 +368,53 @@ export async function storedImage({ frames, metadata, accept = '', viewport, win
 }
 
 /**
+ * The 8-bit samples of the decoded image, rendered by the CPU render of cs3d (PRX-IMP-35):
+ * `createImage` of `@radicalimaging/cs3d` builds the image (colour conversion, PALETTE COLOR,
+ * modality and VOI LUTs), and `renderToImageDataCPU` applies the window, MONOCHROME1, and the
+ * source region (`displayedArea`). A `window` replaces the windows and the VOI LUT sequence.
+ * @returns {Promise<{data: Uint8Array, columns: number, rows: number, spp: number}>}
+ */
+async function renderPixels({ frames, metadata, viewport, window }) {
+  const info = imageInfoFromDict(metadata);
+  const { samples, columns, rows } = await decodeImage(frames, info, metadata);
+  // The decoder gives interleaved samples, and can change the photometric (YBR_FULL_422)
+  const photometric = photometricAfter({
+    photometric: info.photometric,
+    sourceUid: frames[0].transferSyntaxUid,
+    target: { uid: EXPLICIT_LITTLE_ENDIAN },
+  });
+  const image = createImage(EXPLICIT_LITTLE_ENDIAN, samples, {
+    ...metadata,
+    '00280004': { vr: 'CS', Value: [photometric] },
+    '00280006': { vr: 'US', Value: [0] },
+    '00280010': { vr: 'US', Value: [rows] },
+    '00280011': { vr: 'US', Value: [columns] },
+  });
+  if (window) {
+    image.voiLUT = undefined;
+  }
+  const { data, width, height } = renderToImageDataCPU(image, {
+    viewport: {
+      voi: window && { windowCenter: window.center, windowWidth: window.width },
+      displayedArea: viewport?.displayedArea,
+    },
+  });
+  const spp = image.color ? 3 : 1;
+  const out = new Uint8Array(width * height * spp);
+  for (let i = 0, o = 0; i < data.length; i += 4) {
+    for (let c = 0; c < spp; c++) {
+      out[o++] = data[i + c];
+    }
+  }
+  return { data: out, columns: width, rows: height, spp };
+}
+
+/**
  * The rendered image of one frame, or of the tiles of one pyramid level (PRX-IMP-33 to
- * PRX-IMP-35): the stored image of rule a, else the image decoded, windowed to 8 bits, fitted
+ * PRX-IMP-35): the stored image of rule a, else the image decoded, rendered by cs3d, fitted
  * into the viewport, and encoded as JPEG baseline (rule c, the render of the proxy).
  * @param {{frames: {body: Uint8Array, transferSyntaxUid: string}[], metadata: Object,
- *   accept?: string, viewport?: {width: number, height: number},
+ *   accept?: string, viewport?: {width: number, height: number, displayedArea?: Object},
  *   window?: {center: number, width: number}, quality?: number}} options - `metadata`
  *   describes the stored frames; several frames are the TILED_FULL tiles of the metadata
  * @returns {Promise<{body: Uint8Array, contentType: string}>}
@@ -419,17 +424,8 @@ export async function renderFrame(options) {
   if (stored) {
     return stored;
   }
-  const { frames, metadata, viewport, window, quality } = options;
-  const info = imageInfoFromDict(metadata);
-  const bitsStored = getValue(metadata, Tags.BitsStored) ?? info.bitsAllocated;
-  const [{ transferSyntaxUid }] = frames;
-  const { samples, columns, rows } = await decodeImage(frames, info, metadata);
-  const spp = info.samplesPerPixel;
-  const pixels =
-    spp === 1
-      ? toGray(samples, metadata, info, bitsStored, window)
-      : toRgb(samples, info, bitsStored, transferSyntaxUid);
-  const image = fit(new Uint8Array(pixels.buffer), columns, rows, spp, viewport);
+  const { data, columns, rows, spp } = await renderPixels(options);
+  const image = fit(data, columns, rows, spp, options.viewport);
   const body = await encodeFrame(
     image.data,
     {
@@ -443,7 +439,7 @@ export async function renderFrame(options) {
       planarConfiguration: 0,
     },
     JPEG_BASELINE,
-    { quality }
+    { quality: options.quality }
   );
   return { body, contentType: JPEG };
 }

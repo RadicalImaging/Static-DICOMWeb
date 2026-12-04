@@ -5,7 +5,6 @@ import {
   hasRenderParameters,
   instanceImage,
   isImage,
-  isPaletteColor,
   isWsiVolume,
   renderFrame,
   renderOptions,
@@ -59,8 +58,7 @@ async function chooseImage(route, context) {
 /**
  * The rendered image of a route (PRX-IMP-33 to PRX-IMP-36), from the stored frames (the frames
  * handler fills a miss, FRAME_LIMIT in parallel).
- * shortcut: PALETTE COLOR renders its indices as gray (PRX-IMP-35); the answer has `noStore`.
- * @returns {Promise<{body: Uint8Array, contentType: string, noStore?: boolean}|undefined>}
+ * @returns {Promise<{body: Uint8Array, contentType: string}|undefined>}
  *   undefined for an unknown instance or frame, a non-image modality, or a video
  */
 async function renderImage(route, options, context) {
@@ -80,8 +78,7 @@ async function renderImage(route, options, context) {
     return undefined;
   }
   const frames = found.map(item => item.part);
-  const rendered = await renderFrame({ frames, metadata: image.metadata, ...options });
-  return { ...rendered, noStore: isPaletteColor(image.metadata) };
+  return renderFrame({ frames, metadata: image.metadata, ...options });
 }
 
 /**
@@ -112,15 +109,14 @@ async function studyThumbnail(route, options, context) {
 
 /**
  * Stores a JPEG result at `key` (PRX-IMP-37), and answers it. The cache key of CloudFront has
- * no Accept header, so a JPEG XL answer (for an Accept with `image/jxl`) has `no-store`. A
- * PALETTE COLOR answer (`noStore`) also has `no-store`, until the render applies the palette.
+ * no Accept header, so a JPEG XL answer (for an Accept with `image/jxl`) has `no-store`.
  */
 async function answer(image, key, context) {
   if (!image) {
     return errorResponse({ status: 404 });
   }
-  const { body, contentType, noStore } = image;
-  if (contentType !== JPEG || noStore) {
+  const { body, contentType } = image;
+  if (contentType !== JPEG) {
     return new Response(body, {
       headers: { 'Content-Type': contentType, 'Cache-Control': 'no-store' },
     });

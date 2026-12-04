@@ -74,18 +74,21 @@ Retrieval:
   of any image instance, series, or study. The proxy and the Static-DICOMweb web server choose
   the same frame, give the same stored image, and apply the same parameters, so a static archive
   and the proxy behave the same way (D16, which changes D14). When a frame needs a render, the
-  two servers can give a different image: the web server uses the full render of the
-  Static-DICOMweb tools, and the proxy uses a simpler render.
+  two servers can give a different image. Both servers use the render of Cornerstone3D, but
+  the web server draws the image on a canvas, and the proxy draws it with no canvas. The size
+  reduction and the whole slide image can differ (see the known exceptions).
   - The resource of a frame is `frames/<n>/rendered` below the instance path. The resource of
     an instance is `rendered` below the instance path, and shows the representative image of
     the instance. The thumbnail of `PRX-USR-4` shows the representative image of an instance or
     a series.
   - The answer is a JPEG image. When the Accept header of the request names `image/jxl`, the
     answer can be the stored JPEG XL image.
-  - The request can have the PS3.18 parameters `viewport` (width and height), `window` (center
-    and width), and `quality`. The answer applies the parameters, also when the deployment holds
-    the image of the request with no parameters (a change to D14). A malformed parameter gives
-    400.
+  - The request can have the PS3.18 parameters `viewport` (width and height, and an optional
+    source region `sx,sy,sw,sh`), `window` (center and width), and `quality`. The answer applies
+    the parameters, also when the deployment holds the image of the request with no parameters
+    (a change to D14). A malformed parameter gives 400.
+  - With a source region, the answer shows only that region of the image, fitted into the
+    viewport. A part of the region outside the image is black.
   - The image fits into the viewport. A thumbnail fits into 256 x 256 pixels.
   - The representative image of a multi-frame instance is its first frame. The deployment does
     not refuse a multi-frame instance.
@@ -98,14 +101,17 @@ Retrieval:
     - A viewport smaller than 32 x 32 pixels gives 400, from the proxy and from the web server.
       The image keeps each side at 32 pixels or more, so it can be larger than a small viewport
       in one direction. An image with a side under 32 pixels can give an error.
-    - A `viewport` with a source region (6 values) gives 400, from the proxy and from the web
-      server. A client does not get the whole image in place of the region.
+    - A source region with a side under 32 pixels, with more than 16 M pixels, with a negative
+      value (a flip), or with a fraction gives 400.
+    - The web server gives 400 for a source region. A client does not get the whole image in
+      place of the region.
     - A whole slide image with no small overview image, and with a large smallest level, shows
       one tile of that level. The web server shows one tile also for a small smallest level.
-    - The proxy shows a PALETTE COLOR image in gray, and does not keep that image. The web server
-      shows it in colour.
-    - The image of the proxy does not apply a VOI LUT sequence, or a window of one frame of an
-      enhanced multi-frame image. The web server applies the VOI LUT sequence.
+    - A PALETTE COLOR image shows in colour only when the metadata holds the palette data. Else
+      the render fails.
+    - The proxy and the web server do not apply a window of one frame of an enhanced
+      multi-frame image, or the SIGMOID VOI LUT function. A `window` has no effect on a colour
+      image.
     - The proxy and the web server do not apply pixel padding. An image with padding and with no
       window can show low contrast.
     - In the web server, a new overview image of a whole slide image does not replace the stored
@@ -453,7 +459,8 @@ can change an earlier item, and the line then says so.
   frame choice, the stored-image rule, and the parameters, so that a static archive and the
   proxy answer the same way (`PRX-USR-21`). When a frame needs a render, the web server keeps
   the `cs3d` render, because it applies the modality and VOI LUTs and the palette. Neither
-  render applies pixel padding. The proxy uses a simpler render. The zip function keeps D9: no
-  `canvas`, no `cs3d`, no container image (`PRX-IMP-38`). D16 changes D14 for the `rendered`
+  render applies pixel padding. The proxy uses the canvas-free CPU render of Cornerstone3D, with
+  the same image creation as the web server, so that its image stays close to the image of the
+  viewer. The zip function keeps D9: no `canvas`, no container image (`PRX-IMP-38`). D16 changes D14 for the `rendered`
   and `thumbnail` resources: a request with a render parameter never gets the held file,
   because the CloudFront Function sends it to the proxy (`PRX-IMP-37`).

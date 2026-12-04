@@ -19,6 +19,7 @@ import { listen } from './listen.mjs';
 const seriesDir = `studies/${STUDY}/series/${SERIES}`;
 const instanceDir = sop => `${seriesDir}/instances/${sop}`;
 const value = (vr, v) => ({ vr, Value: [v] });
+const inline = bytes => ({ vr: 'OW', InlineBinary: Buffer.from(bytes).toString('base64') });
 const PALETTE = '1.2.3.9.5';
 const bytes = async response => Buffer.from(await response.arrayBuffer());
 
@@ -52,13 +53,20 @@ describe('rendered resources', () => {
       ],
     };
     const frames = {};
-    // A PALETTE COLOR instance (the CT samples), only as instance metadata
+    // A PALETTE COLOR instance (the CT samples), only as instance metadata: a red palette
     const ct = fixtures.find(f => f.metadata['00080018'].Value[0] === SOP.ct);
+    const descriptor = { vr: 'US', Value: [256, 0, 8] };
     const palette = {
       metadata: {
         ...ct.metadata,
         '00080018': value('UI', PALETTE),
         '00280004': value('CS', 'PALETTE COLOR'),
+        '00281101': descriptor,
+        '00281102': descriptor,
+        '00281103': descriptor,
+        '00281201': inline(new Uint8Array(256).fill(255)),
+        '00281202': inline(new Uint8Array(256)),
+        '00281203': inline(new Uint8Array(256)),
       },
       frames: ct.frames,
     };
@@ -124,7 +132,7 @@ describe('rendered resources', () => {
     expect(jpegSize(small)).toEqual({ rows: 32, columns: 32 });
     expect((await fetch(`${proxyUrl}/${key}?viewport=,32`)).status).toBe(400);
     expect((await fetch(`${proxyUrl}/${key}?viewport=16,16`)).status).toBe(400);
-    // A source region is not supported yet: 400, not the whole frame
+    // A source region needs whole pixels, and sides of 32 or more
     expect((await fetch(`${proxyUrl}/${key}?viewport=32,32,0,0,16,16`)).status).toBe(400);
     // A quality re-encodes the frame (rule c), also when the frame fits
     const low = await bytes(await fetch(`${proxyUrl}/${key}?quality=10`));
@@ -172,12 +180,24 @@ describe('rendered resources', () => {
     expect((await store.get(key)).body.equals(body)).toBe(true);
   });
 
-  // API contract: PRX-IMP-35, PRX-IMP-37: the proxy does not keep a PALETTE COLOR render
-  it('sends a PALETTE COLOR render with no-store, and does not store it', async () => {
+  // API contract: PRX-USR-21, a 6-value viewport renders the source region `sx,sy,sw,sh`
+  it('renders the source region of a viewport', async () => {
+    const key = `${instanceDir(SOP.ct)}/rendered`;
+    const body = await bytes(await fetch(`${proxyUrl}/${key}?viewport=64,64,32,0,32,64`));
+    expect(jpegSize(body)).toEqual({ rows: 64, columns: 32 });
+    const info = { rows: 64, columns: 32, samplesPerPixel: 1, bitsAllocated: 8 };
+    const pixels = await decodeFrame(body, info, JPEG_BASELINE);
+    // The right half of the ramp: about 130 at the left, 255 at the right
+    expect([Math.abs(pixels[0] - 130) < 8, pixels[31] > 247]).toEqual([true, true]);
+  });
+
+  // User behaviour: PRX-USR-21, a PALETTE COLOR frame shows the colours of its palette
+  it('renders a PALETTE COLOR frame with its palette', async () => {
     const key = `${instanceDir(PALETTE)}/rendered`;
-    const response = await fetch(`${proxyUrl}/${key}`);
-    expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await store.get(key)).toBeUndefined();
+    const body = await bytes(await fetch(`${proxyUrl}/${key}`));
+    const info = { rows: 64, columns: 64, samplesPerPixel: 3, bitsAllocated: 8 };
+    const pixel = (await decodeFrame(body, info, JPEG_BASELINE)).subarray(0, 3);
+    expect([pixel[0] > 200, pixel[1] < 50, pixel[2] < 50]).toEqual([true, true, true]);
+    expect((await store.get(key)).body.equals(body)).toBe(true);
   });
 });

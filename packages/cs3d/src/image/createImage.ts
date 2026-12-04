@@ -1,4 +1,4 @@
-import { utilities } from '@cornerstonejs/core';
+import VoxelManager from '@cornerstonejs/core/utilities/VoxelManager';
 import { IImage } from '@cornerstonejs/core/types';
 import { VOILUTFunctionType } from '@cornerstonejs/core/enums';
 import * as dcmjs from 'dcmjs';
@@ -156,7 +156,8 @@ function isModalityOutputInteger(modalityLUT, slope, intercept) {
  * @param {*} transferSyntax
  * @param {*} decodedPixelData
  * @param {*} metadata
- * @param {*} canvas browser canvas (this param is mutate)
+ * @param {*} canvas browser canvas (this param is mutate); with none, a colour image gets no
+ *   `getCanvas`, so that a render with no canvas (`renderToImageDataCPU`) can use the image
  * @param {*} options
  * @returns
  */
@@ -205,8 +206,9 @@ export function createImage(
 
     // convert color space
     if (isColorImage) {
-      const context = canvas.getContext('2d');
-      const imageData = context.createImageData(imageFrame.columns, imageFrame.rows);
+      const imageData = canvas
+        ? canvas.getContext('2d').createImageData(imageFrame.columns, imageFrame.rows)
+        : { data: new Uint8ClampedArray(imageFrame.columns * imageFrame.rows * 4) };
 
       // imageData.data is being changed by reference.
       imageFrameUtils.convert.colorSpace(imageFrame, imageData.data);
@@ -261,7 +263,7 @@ export function createImage(
     rgba,
     dataType: null,
     numberOfComponents,
-    voxelManager: utilities.VoxelManager.createImageVoxelManager({
+    voxelManager: VoxelManager.createImageVoxelManager({
       width: columns,
       height: rows,
       scalarData: imageFrame.pixelData,
@@ -286,7 +288,7 @@ export function createImage(
     image.getPixelData = () => imageFrame.pixelData;
   }
 
-  if (image.color && imageFrame.imageData) {
+  if (image.color && imageFrame.imageData && canvas) {
     // let lastImageIdDrawn;
     image.getCanvas = () => {
       canvas.height = image.rows;

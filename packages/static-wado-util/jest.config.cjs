@@ -9,7 +9,11 @@ module.exports = {
     '^.+\\.(js|mjs|ts)$': [
       'babel-jest',
       {
-        presets: [['@babel/preset-env', { targets: { node: 'current' } }]],
+        presets: [
+          ['@babel/preset-env', { targets: { node: 'current' } }],
+          // createImage of @radicalimaging/cs3d is TypeScript
+          '@babel/preset-typescript',
+        ],
         plugins: ['babel-plugin-transform-import-meta'],
       },
     ],

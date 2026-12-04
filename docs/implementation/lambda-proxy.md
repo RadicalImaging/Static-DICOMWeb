@@ -133,8 +133,8 @@ Miss handling:
   the default form of D13.
 
 Rendered resources (`PRX-USR-21`, D16). The rules `PRX-IMP-33` to `PRX-IMP-37` apply to the proxy
-and to the web server. Rule c (`PRX-IMP-35`) differs: the proxy uses the render of the shared
-module, and the web server uses the `cs3d` render.
+and to the web server. Rule c (`PRX-IMP-35`) differs: the proxy uses `renderToImageDataCPU` of
+Cornerstone3D, and the web server uses the `cs3d` canvas render.
 
 - **PRX-IMP-33** (`PRX-USR-21`, rule a) A frame that a browser shows as it is goes out as the
   stored bytes, unchanged:
@@ -151,8 +151,8 @@ module, and the web server uses the `cs3d` render.
   - The frame qualifies only when it fits into the `viewport`: no viewport, or Columns and Rows
     not over the viewport width and height. A thumbnail has the viewport 256 x 256. A larger
     frame goes to `PRX-IMP-35`.
-  - A request with a `window` or a `quality` parameter goes to `PRX-IMP-35`, so that the
-    parameter has an effect.
+  - A request with a `window`, a `quality`, or a source region goes to `PRX-IMP-35`, so that
+    the parameter has an effect.
 - **PRX-IMP-34** (`PRX-USR-21`, rule b) The thumbnail and the instance `rendered` resource of
   a whole slide image use one image of the pyramid. A whole slide VOLUME instance has the WSI
   SOP class, `VOLUME` in ImageType, and more than one frame. The pyramid holds the WSI
@@ -192,37 +192,47 @@ module, and the web server uses the `cs3d` render.
   - The `quality` parameter goes to the canvas JPEG encoder as `quality / 100`. With no
     `quality`, the web server uses 0.6, as `create-dicomweb thumbnail` does.
 
-  The proxy has no `cs3d` (D9), and renders with `renderFrame` of the shared module:
+  The proxy has no `canvas` (D9), and renders with `renderFrame` of the shared module:
   - `decodeFrame` of `@dcmjs-org/commands/pixel` decodes the frame with the WASM codecs. The
     stored metadata describes the stored frame (`PRX-USR-15`).
-  - Grayscale: Bits Stored, then RescaleSlope and RescaleIntercept, then the linear VOI window
-    of PS3.3 C.11.2.1.2. The window is the `window` parameter, else the first WindowCenter and
-    WindowWidth of the metadata, else the range of the frame. MONOCHROME1 is inverted.
-  - Colour: samples over 8 bits are shifted to 8 bits. `photometricAfter` of
-    `@dcmjs-org/commands/pixel` gives the photometric interpretation of the decoded samples.
-    When it is `YBR_FULL`, the render converts the samples to RGB. The JPEG baseline, JPEG
-    extended, and JPEG XL `.111` decoders give RGB. The native, deflate, and RLE syntaxes, JPEG
-    lossless, JPEG-LS, JPEG 2000, HTJ2K, and JPEG XL `.110` and `.112` keep `YBR_FULL`.
+  - `createImage` of `@radicalimaging/cs3d` (the function of the web server render, with no
+    canvas) makes the Cornerstone3D image. It applies the colour conversion (`YBR_*` to RGB),
+    PALETTE COLOR, the Modality LUT sequence, and the VOI LUT sequence. A copy of the metadata
+    gives it the interleaved samples, the matrix size of a composed level, and the photometric
+    interpretation after the decode (`photometricAfter` of `@dcmjs-org/commands/pixel`: the
+    JPEG baseline, JPEG extended, and JPEG XL `.111` decoders give RGB).
+  - `utilities.renderToImageDataCPU` of `@cornerstonejs/core` 5.28.0 renders the image to RGBA
+    with the CPU render of Cornerstone3D: the rescale, the LUTs, the VOI window, and
+    MONOCHROME1. The window is the `window` parameter, else the first WindowCenter and
+    WindowWidth of the metadata, else the range of the frame. A `window` parameter also
+    removes the VOI LUT sequence, as in the web server. The render keeps one channel of a gray
+    image and three channels of a colour image.
   - The image is fitted into the `viewport`, with its aspect ratio, and is never enlarged.
     A side of 32 or more pixels stays at 32 or more, so the image can be larger than the
     viewport in one direction. For example, `viewport=32,32` on a 2560 x 3328 frame gives
     32 x 42 pixels, not 25 x 32.
   - `encodeFrame` encodes the image as JPEG baseline, with the `quality` parameter (default 90).
-  - The parameters: `viewport` has 2 values, a width and a height of 32 or more; `window` has
-    2 or 3 values (the function is ignored); `quality` is 1 to 100. Another form gives 400. The minimum viewport of 32 x 32 and the minimum side of
-    the fit avoid the encoder failure below.
-  - `renderOptions` of the shared module gives 400 for a 6-value `viewport` (a source region),
-    for the proxy and for the web server. The source region comes when the render moves to
-    `renderToImageDataCPU` of cs3d: `viewport.displayedArea` crops the render to the region
-    (cornerstonejs/cornerstone3D#3195). Then rule a and the fit apply to the region.
-  - Not done in the proxy (known limits): the VOI LUT sequence, pixel padding (Pixel Padding
-    Value and Pixel Padding Range Limit), the windows of the per-frame functional groups, and
-    VOILUTFunction SIGMOID. The fit takes the nearest sample, not an area average.
+  - The parameters: `viewport` has 2 values, a width and a height of 32 or more, or 6 values
+    with a source region; `window` has 2 or 3 values (the function is ignored); `quality` is 1
+    to 100. Another form gives 400. The minimum viewport of 32 x 32 and the minimum side of the
+    fit avoid the encoder failure below.
+  - Source region: `renderOptions` maps the PS3.18 `sx,sy,sw,sh` to the Cornerstone3D
+    `displayedArea`, which counts from 1: `tlhc = (sx+1, sy+1)`, `brhc = (sx+sw, sy+sh)`.
+    `renderToImageDataCPU` crops its result to that area, and a part outside the image is
+    opaque black. The fit then applies to the region. A region needs whole pixels, `sx` and
+    `sy` of 0 or more, `sw` and `sh` of 32 or more, and 16 M pixels or fewer (the composition
+    limit of `PRX-IMP-34`); another region gives 400. Rule a does not apply to a region.
+  - The web server gives 400 for a source region: the canvas render (`renderToCanvasCPU` of
+    Cornerstone3D 5.28.0) ignores the viewport options, so it cannot crop.
+  - Not done (known limits of both servers): pixel padding (Pixel Padding Value and Pixel
+    Padding Range Limit), the windows of the per-frame functional groups, and VOILUTFunction
+    SIGMOID (`createImage` sets LINEAR). `createImage` reads the palette and the LUT data only
+    from InlineBinary or values in the metadata; a BulkDataURI fails the render. The proxy fit
+    takes the nearest sample, not an area average. `renderToImageDataCPU` renders the whole
+    image before the crop, so the memory of a region render is that of the whole image.
     The JPEG encoder of `@cornerstonejs/dicom-codec` 1.2.0 writes a progressive JPEG, and fails
     when the JPEG is larger than the samples, for example for a noisy image with a side under
     32 pixels. A stored frame with a side under 32 pixels can thus still fail (known limit).
-  - PALETTE COLOR: the proxy shows the palette indices as gray (known limit). The proxy does not store that image, and sends
-    it with `Cache-Control: no-store`, until the render applies the palette.
 - **PRX-IMP-36** (`PRX-USR-21`, rule d) The instance `rendered` resource renders frame 1, also
   for a multi-frame instance that is not a whole slide image. The proxy does not copy the 400
   of the upstream. A frame number of 0, or over NumberOfFrames, gives 404. A `viewport` with a
@@ -237,8 +247,8 @@ module, and the web server uses the `cs3d` render.
     `<path>/parameters`, with the query string. S3 never holds that key, so the proxy renders
     the request with the parameters, and does not store it (this changes D14 for these
     resources). The web server also renders such a request, and does not store it.
-  - A JPEG XL answer and a PALETTE COLOR answer of the proxy are not stored, and have
-    `Cache-Control: no-store`. The CloudFront cache key has no Accept header.
+  - A JPEG XL answer of the proxy is not stored, and has `Cache-Control: no-store`. The
+    CloudFront cache key has no Accept header.
   - `fileToContentType` gives `image/jpeg` to a stored `rendered` file with no extension, also
     below `frames/<n>`, so an upload of a web server directory keeps the type.
   - The web server writes the same file, through a temporary file and a rename. When the write
@@ -261,15 +271,15 @@ module, and the web server uses the `cs3d` render.
     index of the study, as the proxy does with its upstream series query (D12).
   - The CloudFront Function has no imports, so it has its own copy of `RENDER_PARAMETERS`. A
     test checks that the two lists are equal.
-  - The module uses `@dcmjs-org/commands/pixel` for the decode and the encode, so it has no
-    `canvas`, `jsdom`, or `cs3d`. The web server takes the frame choice, `storedImage`, and
-    `fitSize` from the module, and renders with `cs3d` (`PRX-IMP-35`). The `create-dicomweb
-    thumbnail` command keeps `cs3d` (decision of 2026-12-03). The render of the proxy is an
-    interim choice until the canvas-free CPU render of Cornerstone3D
-    (`utilities.renderToImageDataCPU`, cornerstonejs/cornerstone3D#3195; decision of
-    2026-12-03). That render reuses the CPU render pipeline of Cornerstone3D, so that the
-    image of the proxy stays close to the image of the viewer. The packaging options are in the
-    appendix section "Packaging of the local render".
+  - The module uses `@dcmjs-org/commands/pixel` for the decode and the encode, `createImage`
+    of `@radicalimaging/cs3d` (imported by its path, so with no `canvas` or `jsdom`), and
+    `renderToImageDataCPU` of `@cornerstonejs/core` 5.28.0 (decision of 2026-12-03). That
+    render reuses the CPU render pipeline of Cornerstone3D, so that the image of the proxy
+    stays close to the image of the viewer. `packages/cs3d` uses the same Cornerstone3D
+    version, so the repository has one version. The web server takes the frame choice,
+    `storedImage`, and `fitSize` from the module, and renders with `cs3d` (`PRX-IMP-35`). The
+    `create-dicomweb thumbnail` command keeps `cs3d` (decision of 2026-12-03). The packaging
+    options are in the appendix section "Packaging of the local render".
 
 Storage format:
 
@@ -399,12 +409,15 @@ already held the WASM codecs of `@cornerstonejs/dicom-codec` 1.2.0 for the compr
 | --- | --- | --- |
 | A. Zip with native `canvas` | `canvas` built for Amazon Linux (x64 or arm64), with cairo and pango, plus `cs3d` and `jsdom` | A build on Linux for each architecture. The native libraries add tens of MB, near the 50 MB zipped limit. Reuses the `create-dicomweb` render as it is. |
 | B. Container image | The Lambda container image with `canvas` and `cs3d` (the Q14 answer before D9) | Up to 10 GB. Needs an image build and a registry, and a second function. Slower cold start. |
-| C. WASM codecs, no canvas (recommended, done) | `decodeFrame` and `encodeFrame` (JPEG baseline, libjpeg-turbo WASM) of `@dcmjs-org/commands/pixel`, and about 150 lines of window, tile, and fit code in `static-wado-util/render` | No new package in the zip. One function, one architecture-free build. |
+| C. WASM codecs, no canvas (recommended, done) | `decodeFrame` and `encodeFrame` (JPEG baseline, libjpeg-turbo WASM) of `@dcmjs-org/commands/pixel`, `createImage` of `cs3d`, `renderToImageDataCPU` of `@cornerstonejs/core`, and the tile and fit code in `static-wado-util/render` | No new package in the `node_modules` of the zip. One function, one architecture-free build. |
 | D. Pure JavaScript JPEG encoder | `jpeg-js` (a dependency of dcmjs-commands) in place of the WASM encoder | Not necessary: option C already has an encoder. |
 
-The decision is option C. The esbuild bundle (`dist/lambda/index.mjs`) grows by the render
-module only; the `node_modules` of the zip does not change. The `create-dicomweb` render
-(`cs3d`, `getRenderedBuffer`) stays for the `thumbnail` command, because it needs `canvas`.
+The decision is option C. The esbuild bundle (`dist/lambda/index.mjs`) holds the render
+module and the parts of `@cornerstonejs/core`, `@cornerstonejs/metadata`, `@kitware/vtk.js`, and
+`gl-matrix` that the CPU render imports: the bundle grew from 1.94 MB to 2.92 MB. The
+`node_modules` of the zip does not change. The `create-dicomweb` render (`cs3d`,
+`getRenderedBuffer`) stays for the `thumbnail` command and the web server, because it uses
+`canvas`.
 
 ## Appendix: facts
 
