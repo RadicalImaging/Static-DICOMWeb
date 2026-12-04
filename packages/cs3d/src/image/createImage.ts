@@ -210,7 +210,7 @@ export function createImage(
       imageFrame.photometricInterpretation !== 'PALETTE COLOR'
     ) {
       const shift = imageFrame.bitsStored - 8;
-      imageFrame.pixelData = Uint8Array.from(imageFrame.pixelData, v => v >> shift);
+      imageFrame.pixelData = Uint8Array.from(imageFrame.pixelData, (v: number) => v >> shift);
     }
 
     // convert color space
