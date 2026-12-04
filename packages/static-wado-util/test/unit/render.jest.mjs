@@ -1,5 +1,5 @@
 import { decodeFrame, encodeFrame, JPEG_BASELINE } from '@dcmjs-org/commands/pixel';
-import { renderFrame, seriesImage } from '../../lib/render/index.mjs';
+import { renderFrame, renderOptions, seriesImage } from '../../lib/render/index.mjs';
 import { jpegSize } from '../renderFixtures.mjs';
 
 const EXPLICIT_LE = '1.2.840.10008.1.2.1';
@@ -66,6 +66,37 @@ it('renders a YBR_FULL frame in JPEG-LS as RGB', async () => {
   });
   const pixel = (await decodeFrame(rendered.body, info, JPEG_BASELINE)).subarray(0, 3);
   expect([pixel[0] > 200, pixel[1] < 50, pixel[2] < 50]).toEqual([true, true, true]);
+});
+
+// API contract: PRX-IMP-35, the PS3.18 source region maps to the cs3d displayedArea
+it('maps the source region sx,sy,sw,sh to displayedArea', () => {
+  const { viewport } = renderOptions(new URLSearchParams('viewport=64,64,10,20,32,40'));
+  expect(viewport.displayedArea).toEqual({ tlhc: { x: 11, y: 21 }, brhc: { x: 42, y: 60 } });
+});
+
+// API contract: PRX-IMP-35, only Bits Stored counts, and a 32-bit range renders
+it('renders a ramp with bits over Bits Stored, and a 32-bit ramp', async () => {
+  const ramp = async (Type, sample, bits, stored) => {
+    const metadata = {
+      ...level('1.6', 64, 64, 1),
+      '00280002': value('US', 1),
+      '00280004': value('CS', 'MONOCHROME2'),
+      '00280100': value('US', bits),
+      '00280101': value('US', stored),
+    };
+    const samples = Type.from({ length: 64 * 64 }, (_, i) => sample(i % 64));
+    const { body } = await renderFrame({
+      frames: [{ body: new Uint8Array(samples.buffer), transferSyntaxUid: EXPLICIT_LE }],
+      metadata,
+    });
+    const info = { rows: 64, columns: 64, samplesPerPixel: 1, bitsAllocated: 8 };
+    const pixels = await decodeFrame(body, info, JPEG_BASELINE);
+    return [pixels[0] < 8, pixels[63] > 247];
+  };
+  // Bit 15 (for example an overlay) is set on the left half of a 12-bit ramp
+  const overlay = x => (x * 65) | (x < 32 ? 0x8000 : 0);
+  expect(await ramp(Uint16Array, overlay, 16, 12)).toEqual([true, true]);
+  expect(await ramp(Uint32Array, x => x * 16000000, 32, 32)).toEqual([true, true]);
 });
 
 // API contract: PRX-IMP-35, each side of 32 or more of the fitted image stays at 32 or more, so

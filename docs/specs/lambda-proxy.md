@@ -75,8 +75,7 @@ Retrieval:
   the same frame, give the same stored image, and apply the same parameters, so a static archive
   and the proxy behave the same way (D16, which changes D14). When a frame needs a render, the
   two servers can give a different image. Both servers use the render of Cornerstone3D, but
-  the web server draws the image on a canvas, and the proxy draws it with no canvas. The size
-  reduction and the whole slide image can differ (see the known exceptions).
+  the size reduction and the whole slide image can differ (see the known exceptions).
   - The resource of a frame is `frames/<n>/rendered` below the instance path. The resource of
     an instance is `rendered` below the instance path, and shows the representative image of
     the instance. The thumbnail of `PRX-USR-4` shows the representative image of an instance or
@@ -88,7 +87,9 @@ Retrieval:
     the parameters, also when the deployment holds the image of the request with no parameters
     (a change to D14). A malformed parameter gives 400.
   - With a source region, the answer shows only that region of the image, fitted into the
-    viewport. A part of the region outside the image is black.
+    viewport. A part of the region outside the image is black. For a whole slide image, the
+    region is in the pixels of the image that the answer shows (the overview image or the
+    level), not in the pixels of the requested instance.
   - The image fits into the viewport. A thumbnail fits into 256 x 256 pixels.
   - The representative image of a multi-frame instance is its first frame. The deployment does
     not refuse a multi-frame instance.

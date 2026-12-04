@@ -53,9 +53,10 @@ describe('rendered resources', () => {
       ],
     };
     const frames = {};
-    // A PALETTE COLOR instance (the CT samples), only as instance metadata: a red palette
+    // A PALETTE COLOR instance (the CT samples), only as instance metadata: a dark red
+    // palette of 16-bit entries 0x8080
     const ct = fixtures.find(f => f.metadata['00080018'].Value[0] === SOP.ct);
-    const descriptor = { vr: 'US', Value: [256, 0, 8] };
+    const descriptor = { vr: 'US', Value: [256, 0, 16] };
     const palette = {
       metadata: {
         ...ct.metadata,
@@ -64,9 +65,9 @@ describe('rendered resources', () => {
         '00281101': descriptor,
         '00281102': descriptor,
         '00281103': descriptor,
-        '00281201': inline(new Uint8Array(256).fill(255)),
-        '00281202': inline(new Uint8Array(256)),
-        '00281203': inline(new Uint8Array(256)),
+        '00281201': inline(new Uint8Array(512).fill(0x80)),
+        '00281202': inline(new Uint8Array(512)),
+        '00281203': inline(new Uint8Array(512)),
       },
       frames: ct.frames,
     };
@@ -197,7 +198,11 @@ describe('rendered resources', () => {
     const body = await bytes(await fetch(`${proxyUrl}/${key}`));
     const info = { rows: 64, columns: 64, samplesPerPixel: 3, bitsAllocated: 8 };
     const pixel = (await decodeFrame(body, info, JPEG_BASELINE)).subarray(0, 3);
-    expect([pixel[0] > 200, pixel[1] < 50, pixel[2] < 50]).toEqual([true, true, true]);
+    expect([Math.abs(pixel[0] - 128) < 12, pixel[1] < 40, pixel[2] < 40]).toEqual([
+      true,
+      true,
+      true,
+    ]);
     expect((await store.get(key)).body.equals(body)).toBe(true);
   });
 });

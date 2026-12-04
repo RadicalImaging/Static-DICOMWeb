@@ -1,5 +1,5 @@
 import VoxelManager from '@cornerstonejs/core/utilities/VoxelManager';
-import { IImage } from '@cornerstonejs/core/types';
+import type { IImage } from '@cornerstonejs/core/types';
 import { VOILUTFunctionType } from '@cornerstonejs/core/enums';
 import * as dcmjs from 'dcmjs';
 import { imageFrameUtils } from '../util';

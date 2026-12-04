@@ -368,15 +368,52 @@ export async function storedImage({ frames, metadata, accept = '', viewport, win
 }
 
 /**
+ * 32-bit integer samples with a range over 16 bits, scaled to 16 bits, with the rescale of the
+ * metadata changed to give the same modality values.
+ * shortcut: the cs3d LUT has one entry per stored value (gigabytes for a 32-bit range); drop
+ * this when cs3d renders a large range. The VOI LUT sequence does not apply.
+ * @returns {{samples: Object, metadata: Object}}
+ */
+function to16Bits(samples, metadata) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of samples) {
+    min = Math.min(min, v);
+    max = Math.max(max, v);
+  }
+  if (samples.BYTES_PER_ELEMENT < 4 || max - min <= 0xffff) {
+    return { samples, metadata };
+  }
+  const k = 0xffff / (max - min);
+  const slope = Number(getValue(metadata, Tags.RescaleSlope)) || 1;
+  const intercept = Number(getValue(metadata, Tags.RescaleIntercept)) || 0;
+  return {
+    samples: Uint16Array.from(samples, v => Math.round((v - min) * k)),
+    metadata: {
+      ...metadata,
+      '00280100': { vr: 'US', Value: [16] },
+      '00280101': { vr: 'US', Value: [16] },
+      '00280103': { vr: 'US', Value: [0] },
+      '00281052': { vr: 'DS', Value: [intercept + slope * min] },
+      '00281053': { vr: 'DS', Value: [slope / k] },
+      '00283010': undefined,
+    },
+  };
+}
+
+/**
  * The 8-bit samples of the decoded image, rendered by the CPU render of cs3d (PRX-IMP-35):
  * `createImage` of `@radicalimaging/cs3d` builds the image (colour conversion, PALETTE COLOR,
  * modality and VOI LUTs), and `renderToImageDataCPU` applies the window, MONOCHROME1, and the
- * source region (`displayedArea`). A `window` replaces the windows and the VOI LUT sequence.
+ * source region (`displayedArea`). A `window` replaces the windows and the VOI LUT sequence
+ * of a gray image, and has no effect on a colour image (as in the web server).
  * @returns {Promise<{data: Uint8Array, columns: number, rows: number, spp: number}>}
  */
 async function renderPixels({ frames, metadata, viewport, window }) {
   const info = imageInfoFromDict(metadata);
-  const { samples, columns, rows } = await decodeImage(frames, info, metadata);
+  const decoded = await decodeImage(frames, info, metadata);
+  const { columns, rows } = decoded;
+  const { samples, metadata: described } = to16Bits(decoded.samples, metadata);
   // The decoder gives interleaved samples, and can change the photometric (YBR_FULL_422)
   const photometric = photometricAfter({
     photometric: info.photometric,
@@ -384,18 +421,21 @@ async function renderPixels({ frames, metadata, viewport, window }) {
     target: { uid: EXPLICIT_LITTLE_ENDIAN },
   });
   const image = createImage(EXPLICIT_LITTLE_ENDIAN, samples, {
-    ...metadata,
+    ...described,
+    // createImage copies the metadata; the per-frame groups are not used
+    52009230: undefined,
     '00280004': { vr: 'CS', Value: [photometric] },
     '00280006': { vr: 'US', Value: [0] },
     '00280010': { vr: 'US', Value: [rows] },
     '00280011': { vr: 'US', Value: [columns] },
   });
-  if (window) {
+  const windowed = window && !image.color;
+  if (windowed) {
     image.voiLUT = undefined;
   }
   const { data, width, height } = renderToImageDataCPU(image, {
     viewport: {
-      voi: window && { windowCenter: window.center, windowWidth: window.width },
+      voi: windowed && { windowCenter: window.center, windowWidth: window.width },
       displayedArea: viewport?.displayedArea,
     },
   });

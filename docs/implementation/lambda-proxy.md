@@ -205,8 +205,13 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     with the CPU render of Cornerstone3D: the rescale, the LUTs, the VOI window, and
     MONOCHROME1. The window is the `window` parameter, else the first WindowCenter and
     WindowWidth of the metadata, else the range of the frame. A `window` parameter also
-    removes the VOI LUT sequence, as in the web server. The render keeps one channel of a gray
-    image and three channels of a colour image.
+    removes the VOI LUT sequence, as in the web server; it has no effect on a colour image, as
+    in the web server. The render keeps one channel of a gray image and three channels of a
+    colour image.
+  - `pixelDataType` of `packages/cs3d` keeps only the Bits Stored of an 8-bit or 16-bit sample
+    (mask, or sign extension), for both servers. 32-bit samples with a range over 16 bits go to
+    16 bits, with the rescale of the metadata changed (`to16Bits`), because the LUT of
+    Cornerstone3D has one entry for each stored value.
   - The image is fitted into the `viewport`, with its aspect ratio, and is never enlarged.
     A side of 32 or more pixels stays at 32 or more, so the image can be larger than the
     viewport in one direction. For example, `viewport=32,32` on a 2560 x 3328 frame gives
@@ -230,6 +235,8 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     from InlineBinary or values in the metadata; a BulkDataURI fails the render. The proxy fit
     takes the nearest sample, not an area average. `renderToImageDataCPU` renders the whole
     image before the crop, so the memory of a region render is that of the whole image.
+    `createImage` has no conversion for `YBR_PARTIAL_422` (the render fails), and clamps
+    colour samples of more than 8 bits.
     The JPEG encoder of `@cornerstonejs/dicom-codec` 1.2.0 writes a progressive JPEG, and fails
     when the JPEG is larger than the samples, for example for a noisy image with a side under
     32 pixels. A stored frame with a side under 32 pixels can thus still fail (known limit).
@@ -280,6 +287,9 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     `storedImage`, and `fitSize` from the module, and renders with `cs3d` (`PRX-IMP-35`). The
     `create-dicomweb thumbnail` command keeps `cs3d` (decision of 2026-12-03). The packaging
     options are in the appendix section "Packaging of the local render".
+  - `createImage` is TypeScript, and `packages/cs3d` mixes ES modules and CommonJS. The module
+    thus runs in the esbuild bundle of the Lambda function, under bun, and in jest, but not in
+    plain Node.
 
 Storage format:
 

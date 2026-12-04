@@ -11,7 +11,7 @@ function paletteColor(colorLutData, colorLutDescriptor) {
   if (!colorLutDescriptor || !colorLutData) {
     return undefined;
   }
-  const numLutEntries = colorLutDescriptor[0];
+  const numLutEntries = colorLutDescriptor[0] || 65536;
   const bits = colorLutDescriptor[2];
 
   const typedArrayToPaletteColorLUT = typedArray => {
@@ -20,7 +20,7 @@ function paletteColor(colorLutData, colorLutDescriptor) {
     if (bits === 16) {
       let j = 0;
       for (let i = 0; i < numLutEntries; i++) {
-        lut[i] = (typedArray[j++] + typedArray[j++]) << 8;
+        lut[i] = typedArray[j++] | (typedArray[j++] << 8);
       }
     } else {
       for (let i = 0; i < numLutEntries; i++) {
