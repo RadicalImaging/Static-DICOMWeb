@@ -117,7 +117,8 @@ async function renderChosen(baseDir, { studyUID, seriesUID }, chosen, options) {
     metadata,
     chosen.frames[0]
   ).catch(error => {
-    throw new RenderError(error);
+    const missing = error?.code === 'ENOENT' || /^Failed to read bulk data/.test(error?.message);
+    throw missing ? new RenderError(error) : error;
   });
   const frames = [
     {
