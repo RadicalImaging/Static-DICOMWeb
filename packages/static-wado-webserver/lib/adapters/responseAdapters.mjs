@@ -1,22 +1,33 @@
+import path from 'path';
+import mime from 'mime-types';
 import { fileToContentType } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 
+/** A compressed bulkdata file is multipart; another file gets the type of its stored object */
+const dicomwebContentType = file =>
+  file.includes('bulkdata') ? 'multipart/related' : fileToContentType(file);
+
 /**
- * Adds the compression headers to the response. A compressed file gets the content type of
- * its stored object (PRX-IMP-39), for example `application/dicom+json` for `metadata.gz`,
- * when no earlier handler set a type.
+ * The `setHeaders` of a static handler of `root`: the compression headers, and the content type
+ * of a compressed file when no earlier handler set a type. The type comes from the path relative
+ * to `root`, so that the name of the root folder cannot change it.
+ * @param {string} root - The folder of the static handler
+ * @param {(file: string) => string|false} [contentType] - The type of the relative name. The
+ *   default is the type of the stored object of the DICOMweb layout (PRX-IMP-39), for example
+ *   `application/dicom+json` for `metadata.gz`.
  */
-export const gzipHeaders = (res, path) => {
-  if (path.indexOf('.gz') !== -1) {
-    res.setHeader('Content-Encoding', 'gzip');
-    if (path.indexOf('bulkdata') !== -1) {
-      res.setHeader('Content-Type', 'multipart/related');
+export const gzipHeaders =
+  (root, contentType = dicomwebContentType) =>
+  (res, file) => {
+    if (file.endsWith('.gz')) {
+      res.setHeader('Content-Encoding', 'gzip');
+    } else if (file.endsWith('.br')) {
+      res.setHeader('Content-Encoding', 'br');
+    } else {
+      return;
     }
-  } else if (path.indexOf('.br') !== -1) {
-    res.setHeader('Content-Encoding', 'br');
-  } else {
-    return;
-  }
-  // shortcut: serve-static gives the absolute path, so a root path that contains a layout word
-  // (frames, bulkdata) can change the type; pass the root-relative path if that happens
-  if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', fileToContentType(path));
-};
+    const type = !res.getHeader('Content-Type') && contentType(path.relative(root, file));
+    if (type) res.setHeader('Content-Type', type);
+  };
+
+/** The type of a client (viewer) file from its name without the compression extension */
+export const clientContentType = file => mime.lookup(file.replace(/\.(gz|br)$/, ''));

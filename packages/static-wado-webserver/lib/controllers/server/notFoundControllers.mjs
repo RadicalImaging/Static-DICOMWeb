@@ -2,7 +2,7 @@
 /**
  * Default handling when a request isn't found.  Just responds with a 404 and a message saying it wasn't found.
  */
-export function defaultNotFoundController(req, res, next) {
+export function defaultNotFoundController(req, res) {
   console.log(
     'Not found',
     req.params.studyUID,
@@ -20,5 +20,4 @@ export function defaultNotFoundController(req, res, next) {
         req.query
       )}`
     );
-  next();
 }

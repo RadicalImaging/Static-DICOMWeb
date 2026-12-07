@@ -363,12 +363,16 @@ Storage format:
     `index.json`, `series-singleton.json`, and `metadata` (with or without `.gz`). Another
     `.json` file keeps `application/json`. The proxy (`storeJson`), `s3-deploy`, and the
     static handler of the web server (`gzipHeaders`, when no earlier handler set a type) use
-    the function, so every answer of a stored file has the same type. An object that an older
-    release stored keeps its old type until an operator uploads it again. A web server answer
+    the function, so every answer of a stored file has the same type. The web server gives the
+    path relative to the static root, so that the name of the root folder cannot change the
+    type. The client (viewer) files use `mime.lookup` of the name without `.gz`. An object that
+    an older release stored keeps `application/json`. `s3-deploy` skips an object of the same
+    size, so a new deploy does not change the type (review question Q4). A web server answer
     that a build makes in memory also has `application/dicom+json`. Express adds
     `; charset=utf-8` to a string body, so the parameter can differ; the media type is the same.
-    A successful pass-through query answer of the proxy with a JSON type gets
-    `application/dicom+json`. An upstream error answer becomes an `errorResponse` with the
+    A successful pass-through query answer of the proxy with the type `application/json` or
+    `application/dicom+json`, or with no type, gets `application/dicom+json`. Another type, for
+    example `multipart/related` with its boundary, stays as it is. An upstream error answer becomes an `errorResponse` with the
     upstream status, because `DicomWebFetch.request` throws on a non-ok answer.
   - `dicomwebjs` of dcmjs-commands 1.2.0 and later reads `application/dicom+json` (`httprequest`
     of `src/webRetrieve.js` parses every `+json` type). Version 1.1.0 and earlier parse only
@@ -380,10 +384,13 @@ Storage format:
     answer of the web server decompresses for a client that does not accept gzip.
   - An error answer of the proxy (`errorResponse`) has the body `{"status":<status>}` with
     `Content-Type: application/json`. The proxy always sets a type and a body on an error
-    answer, so that the client never depends on the default of the platform. A successful
+    answer, so that the client never depends on the default of the platform. A status that
+    cannot have a body (101, 204, 205, 304) becomes 502. A successful
     answer with no body has no type. The 404 answer of the fallback handler, a failed range
     request, an error of the Part 10 handler, and a 503 of a build of the web server have a
-    `text/plain` body.
+    `text/plain` body. An error of a thumbnail or a `rendered` resource of the web server
+    (`createMissingThumbnail`) has a JSON body `{"error":<message>}` with `application/json`.
+    The render paths of the proxy use `errorResponse`.
 - **PRX-IMP-11** The metadata rewrite emits BulkDataURI values in the S3 key form (without
   `.mht.gz`), relative to the metadata document (`PRX-USR-3`). Proxied non-pixel bulkdata has
   the key of D7, for the instance that the upstream URI names. Every other BulkDataURI with no
