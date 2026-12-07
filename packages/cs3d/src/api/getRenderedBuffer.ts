@@ -21,13 +21,16 @@ function getValue(metadata, tag) {
  * @param {*} decodedPixelData data to be rendered on canvas
  * @param {*} metadata
  * @param {*} doneCallback Callback method that is invoked once image is rendered
+ * @param {*} options The JPEG `width`, `height` and `quality`, and an optional `displayedArea`
+ *   (`tlhc`, `brhc`, counted from 1): the source region that is rendered and scaled to the
+ *   JPEG size, with `renderToImageDataCPU`, because `renderToCanvasCPU` ignores the region
  */
 export async function getRenderedBuffer(
   transferSyntaxUid,
   decodedPixelData,
   metadata,
   doneCallback,
-  options = { quality: 0.3, width: 0, height: 0 }
+  options: Record<string, any> = { quality: 0.3, width: 0, height: 0 }
 ) {
   try {
     setCanvasCreator(createCanvas);
@@ -45,7 +48,20 @@ export async function getRenderedBuffer(
     // try {
     const imageObj = createImage(transferSyntaxUid, decodedPixelData, metadata, canvas);
 
-    await utilities.renderToCanvasCPU(canvasDest, imageObj);
+    if (options.displayedArea) {
+      const viewport = { displayedArea: options.displayedArea };
+      const region = utilities.renderToImageDataCPU(imageObj, { viewport });
+      const regionCanvas = createCanvas(region.width, region.height);
+      const context = regionCanvas.getContext('2d');
+      const imageData = context.createImageData(region.width, region.height);
+      imageData.data.set(region.data);
+      context.putImageData(imageData, 0, 0);
+      const { width: destWidth, height: destHeight } = canvasDest;
+      const image = regionCanvas as unknown as HTMLCanvasElement;
+      canvasDest.getContext('2d').drawImage(image, 0, 0, destWidth, destHeight);
+    } else {
+      await utilities.renderToCanvasCPU(canvasDest, imageObj);
+    }
 
     const buffer = canvasImageToBuffer(canvasDest, 'image/jpeg', quality);
     await doneCallback?.(buffer, canvasDest);

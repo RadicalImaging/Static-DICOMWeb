@@ -7,6 +7,7 @@ import os from 'os';
 import path from 'path';
 import { createVerboseLog } from '@radicalimaging/static-wado-util';
 import { wrapMultipart } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
+import { decodeFrame, JPEG_BASELINE } from '@dcmjs-org/commands/pixel';
 import {
   jpegSize,
   renderFixtures,
@@ -80,6 +81,7 @@ describe('rendered resources of the web server', () => {
     expect(fs.existsSync(path.join(root, key))).toBe(false);
     const tiny = await request(key, { instanceUID: SOP.jpeg, frame: '1' }, { viewport: '16,16' });
     expect(tiny.status).toHaveBeenCalledWith(400);
+    // A source region needs sides of 32 or more
     const region = { viewport: '32,32,0,0,16,16' };
     const regionRes = await request(key, { instanceUID: SOP.jpeg, frame: '1' }, region);
     expect(regionRes.status).toHaveBeenCalledWith(400);
@@ -111,6 +113,21 @@ describe('rendered resources of the web server', () => {
     );
     expect(res.headers['content-type']).toBe('image/jpeg');
     expect(jpegSize(res.send.mock.calls[0][0])).toEqual({ rows: 48, columns: 48 });
+  });
+
+  // User behaviour: PRX-USR-21, a 6-value viewport renders the source region `sx,sy,sw,sh`
+  it('renders the source region of a viewport', async () => {
+    const res = await request(
+      `${seriesPath}/instances/${SOP.ct}/rendered`,
+      { instanceUID: SOP.ct },
+      { viewport: '64,64,32,0,32,64' }
+    );
+    const body = res.send.mock.calls[0][0];
+    expect(jpegSize(body)).toEqual({ rows: 64, columns: 32 });
+    const info = { rows: 64, columns: 32, samplesPerPixel: 3, bitsAllocated: 8 };
+    const pixels = await decodeFrame(body, info, JPEG_BASELINE);
+    // The right half of the ramp: about 130 at the left, 255 at the right
+    expect([Math.abs(pixels[0] - 130) < 12, pixels[31 * 3] > 240]).toEqual([true, true]);
   });
 });
 

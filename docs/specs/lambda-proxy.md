@@ -104,8 +104,6 @@ Retrieval:
       in one direction. An image with a side under 32 pixels can give an error.
     - A source region with a side under 32 pixels, with more than 16 M pixels, with a negative
       offset, with a negative side (a flip), or with a fraction gives 400.
-    - The web server gives 400 for a source region. A client does not get the whole image in
-      place of the region.
     - A whole slide image with no small overview image, and with a large smallest level, shows
       one tile of that level. The web server shows one tile also for a small smallest level.
     - A PALETTE COLOR image shows in colour only when the deployment can get the palette data:

@@ -113,9 +113,11 @@ async function renderChosen(baseDir, { studyUID, seriesUID }, chosen, options) {
     return stored;
   }
   const { viewport, window, quality } = options;
+  // A source region (PRX-IMP-35) is fitted, not the whole frame
+  const area = viewport?.displayedArea;
   const size = fitSize(
-    Tags.getValue(metadata, Tags.Columns),
-    Tags.getValue(metadata, Tags.Rows),
+    area ? area.brhc.x - area.tlhc.x + 1 : Tags.getValue(metadata, Tags.Columns),
+    area ? area.brhc.y - area.tlhc.y + 1 : Tags.getValue(metadata, Tags.Rows),
     viewport
   );
   const windowed = window && {
@@ -128,6 +130,7 @@ async function renderChosen(baseDir, { studyUID, seriesUID }, chosen, options) {
     width: size.columns,
     height: size.rows,
     quality: quality ? quality / 100 : CS3D_QUALITY,
+    displayedArea: area,
   });
   return { body, contentType: JPEG };
 }
@@ -190,8 +193,7 @@ export default function createMissingThumbnail(options) {
       return;
     }
     const parameters = renderOptions(query);
-    // shortcut: the cs3d canvas render has no source region (PRX-IMP-35); 400 until it has one
-    if (!parameters || parameters.viewport?.displayedArea) {
+    if (!parameters) {
       res.status(400).json({ error: 'Malformed viewport, window, or quality' });
       return;
     }

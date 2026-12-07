@@ -237,8 +237,11 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     opaque black. The fit then applies to the region. A region needs whole pixels, `sx` and
     `sy` of 0 or more, `sw` and `sh` of 32 or more, and 16 M pixels or fewer (the composition
     limit of `PRX-IMP-34`); another region gives 400. Rule a does not apply to a region.
-  - The web server gives 400 for a source region: the canvas render (`renderToCanvasCPU` of
-    Cornerstone3D 5.28.0) ignores the viewport options, so it cannot crop.
+  - The web server renders a source region with `getRenderedBuffer` of `packages/cs3d`: the
+    canvas render (`renderToCanvasCPU` of Cornerstone3D 5.28.0) ignores the viewport options,
+    so for a region `getRenderedBuffer` calls `renderToImageDataCPU` with the `displayedArea`,
+    puts the result on a canvas, and scales it to the `fitSize` size of the region. The region
+    render does not correct the pixel aspect ratio.
   - Not done (known limits of both servers): pixel padding (Pixel Padding Value and Pixel
     Padding Range Limit), the windows of the per-frame functional groups, and VOILUTFunction
     SIGMOID (`createImage` sets LINEAR). `createImage` reads the palette and the LUT data only
