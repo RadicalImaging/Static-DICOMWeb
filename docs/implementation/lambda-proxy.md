@@ -279,6 +279,9 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
   - An upload deletes the `rendered` files of the instance with its thumbnail (SQR-D5). When
     the directory has the older `rendered/` directory (`rendered/1.jpg`, `index.mp4`,
     `index.pdf`), the older handler serves it, and the upload does not delete it.
+  - The web server also gives these requests of an instance `rendered` resource to the older
+    handler (`renderedMap`): an `Accept` header or an `accept` parameter that names
+    `application/pdf` or `video/mp4`, and an instance that is not an image.
   - Known limit: in the web server, an upload of a new THUMBNAIL instance deletes the files of
     that instance only. The stored `thumbnail` and `rendered` files of the other instances of
     the pyramid, and of the series, stay until their own upload.

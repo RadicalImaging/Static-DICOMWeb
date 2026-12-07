@@ -55,7 +55,7 @@ describe('rendered resources of the web server', () => {
   afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
   /** Runs the middleware for `staticWadoPath`, and resolves to the response double */
-  async function request(staticWadoPath, params, query = {}) {
+  async function request(staticWadoPath, params, query = {}, headers = {}) {
     const res = { headers: {}, status: jest.fn(() => res), json: jest.fn() };
     res.setHeader = (name, value) => {
       res.headers[name] = value;
@@ -66,7 +66,7 @@ describe('rendered resources of the web server', () => {
       staticWadoPath,
       params: { studyUID: STUDY, seriesUID: SERIES, ...params },
       originalUrl: `${staticWadoPath}?${new URLSearchParams(query)}`,
-      header: () => undefined,
+      header: name => headers[name],
     };
     await createMissingThumbnail({ dir: root, createIndexOnDemand: false })(req, res, res.next);
     return res;
@@ -120,6 +120,15 @@ describe('rendered resources of the web server', () => {
     );
     expect(res.headers['content-type']).toBe('image/jpeg');
     expect(jpegSize(res.send.mock.calls[0][0])).toEqual({ rows: 48, columns: 48 });
+  });
+
+  // API contract: a PDF or a video of an instance goes to renderedMap (rendered/index.*)
+  it('leaves an instance rendered request for a PDF or a video to the next route', async () => {
+    const key = `${seriesPath}/instances/${SOP.ct}/rendered`;
+    const params = { instanceUID: SOP.ct };
+    const pdf = await request(key, params, {}, { accept: 'application/pdf' });
+    const video = await request(key, params, { accept: 'video/mp4' });
+    expect([pdf.next.mock.calls, video.next.mock.calls]).toEqual([[['route']], [['route']]]);
   });
 
   // User behaviour: PRX-USR-21, a 6-value viewport renders the source region `sx,sy,sw,sh`

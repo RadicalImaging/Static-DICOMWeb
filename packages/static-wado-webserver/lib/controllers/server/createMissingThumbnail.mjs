@@ -29,8 +29,9 @@ const CS3D_QUALITY = 0.6;
 /**
  * The instance and frames to render (PRX-IMP-34, PRX-IMP-36), from the stored series metadata:
  * the requested frame, frame 1 of an instance, or the middle frame of the middle instance of a
- * series. A whole slide image uses the image of its pyramid. Video and the non-image modalities
- * give undefined.
+ * series. A whole slide image uses the image of its pyramid. An unknown instance or frame, and a
+ * series with no image, give undefined; an instance that is not an image (video, a non-image
+ * modality) gives null.
  */
 async function chooseImage(reader, { studyUID, seriesUID, instanceUID, frame }) {
   const series = await reader.readJsonFile(reader.getSeriesPath(studyUID, seriesUID), 'metadata');
@@ -41,8 +42,11 @@ async function chooseImage(reader, { studyUID, seriesUID, instanceUID, frame }) 
     return seriesImage(series);
   }
   const instance = series.find(item => Tags.getValue(item, Tags.SOPInstanceUID) === instanceUID);
-  if (!instance || !isImage(instance)) {
+  if (!instance) {
     return undefined;
+  }
+  if (!isImage(instance)) {
+    return null;
   }
   if (!frame) {
     return instanceImage(instance, series);
@@ -71,7 +75,7 @@ async function candidateSeries(reader, { studyUID, seriesUID }) {
  * The rendered image of the request: the first series that gives one, for a study thumbnail.
  * A series that fails is skipped (PRX-IMP-9). When no series gives an image, the error of the
  * first series that failed with an error other than a RenderError is thrown (500), else a
- * RenderError (404).
+ * RenderError (404). An instance that is not an image gives undefined.
  */
 async function renderRequest(baseDir, params, options) {
   const reader = new FileDicomWebReader(baseDir);
@@ -79,6 +83,9 @@ async function renderRequest(baseDir, params, options) {
   for (const seriesUID of await candidateSeries(reader, params)) {
     try {
       const chosen = await chooseImage(reader, { ...params, seriesUID });
+      if (chosen === null) {
+        return undefined;
+      }
       if (chosen) {
         return await renderChosen(baseDir, { ...params, seriesUID }, chosen, options);
       }
@@ -180,7 +187,12 @@ export default function createMissingThumbnail(options) {
     const query = new URL(req.originalUrl ?? '', 'http://localhost').searchParams;
     const withParameters = hasRenderParameters(query);
     const stat = fs.statSync(fullPath, { throwIfNoEntry: false });
-    if (stat?.isDirectory()) {
+    // A PDF or a video of an instance is for renderedMap (rendered/index.pdf, index.mp4)
+    const instanceRendered = isRendered && !req.params.frame;
+    const document =
+      instanceRendered &&
+      /application\/pdf|video\/mp4/.test(`${req.header('accept')},${query.get('accept')}`);
+    if (stat?.isDirectory() || document) {
       next('route');
       return;
     }
@@ -227,6 +239,14 @@ export default function createMissingThumbnail(options) {
       if (!res.headersSent) {
         const status = e instanceof RenderError ? 404 : 500;
         res.status(status).json({ error: e?.message || 'Thumbnail not available' });
+      }
+      return;
+    }
+    if (!image) {
+      if (instanceRendered) {
+        next('route');
+      } else {
+        res.status(404).json({ error: 'Not an image' });
       }
       return;
     }
