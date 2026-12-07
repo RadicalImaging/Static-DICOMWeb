@@ -75,7 +75,10 @@ Miss handling:
   render module (a failure of `renderFrame` or `cs3dRender`). Each other error ends the
   request: an upstream 429 or 5xx, a store error, a network error, or a code error. The web
   server also skips each failed series, but when no series gives a thumbnail and one series
-  failed with an error that is not a `RenderError`, it answers 500, not 404. A series or instance request whose metadata has a non-image modality returns 404
+  failed with an error that is not a `RenderError`, it answers 500, not 404. In the web server,
+  a failure of `readPixelData` (a frame file that is not local, in a partial deployment) is a
+  `RenderError`, so it gives 404 and skips the series, as a missing frame does in the proxy.
+  A series or instance request whose metadata has a non-image modality returns 404
   before the frame request. The proxy stores the JPEG at the `create-dicomweb thumbnail` key.
   No thumbnail for video. The web server makes a missing thumbnail with the same rules
   (`PRX-IMP-38`).
@@ -287,14 +290,17 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     The upload renames an older `rendered` file with no extension to the name of its
     signature before the upload. When a file with an extension exists, the upload skips the
     older file. `fileToContentType` keeps `image/jpeg` for a `rendered` file with no extension
-    that is not renamed (a dry run, or an unknown signature).
+    that is not renamed (a dry run, or an unknown signature). A retrieve from S3 writes the key
+    `.../rendered` to the local file `rendered` with no extension, and a key `frames/<n>` with
+    only a `rendered` child stays a frame file.
   - An upload deletes the `rendered` files of the instance with its thumbnail (SQR-D5), with
     and with no extension. When
     the directory has the older `rendered/` directory (`rendered/1.jpg`, `index.mp4`,
     `index.pdf`), the older handler serves it, and the upload does not delete it.
   - The web server also gives these requests of an instance `rendered` resource to the older
-    handler (`renderedMap`): an `Accept` header or an `accept` parameter that names
-    `application/pdf` or `video/mp4`, and an instance that is not an image.
+    handler (`renderedMap`): a first media type of `application/pdf` or `video/mp4` (the
+    `accept` parameter wins over the `Accept` header), and an instance that is not an image.
+    A PDF or a video type later in the list (for example with a low `q`) does not count.
   - Known limit: in the web server, an upload of a new THUMBNAIL instance deletes the files of
     that instance only. The stored `thumbnail` and `rendered` files of the other instances of
     the pyramid, and of the series, stay until their own upload.

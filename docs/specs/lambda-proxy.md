@@ -63,7 +63,13 @@ Retrieval:
 - **PRX-USR-4** A client can get a thumbnail for a study, series, or instance, also when S3
   holds no data for that study yet. The thumbnail is the resource `thumbnail` below the study,
   series, or instance path, and is a JPEG image for a viewport of 256 x 256 pixels. A study
-  thumbnail is the thumbnail of the first series that can give one (D12). Exceptions: the
+  thumbnail is the thumbnail of the first series that can give one (D12). The study thumbnail
+  skips a series with no image to show, and a series that the deployment cannot render. A
+  server-side error (a storage error, or an upstream error other than a client error, or a
+  "too many requests" error) ends the request with a server error, and the proxy tries no
+  later series. The Static-DICOMweb web server tries the later series, and gives the server
+  error only when no series gives a thumbnail. (Earlier, the deployment also skipped a series
+  with a server-side error.) Exceptions: the
   deployment creates no thumbnail for video, and none for a study that has only video series
   and series of a non-image modality (SEG, SR, DOC, PR, RTSTRUCT, RTPLAN, KO). A thumbnail
   request for a series or an instance of a non-image modality returns 404. For that request the
@@ -80,9 +86,14 @@ Retrieval:
     an instance is `rendered` below the instance path, and shows the representative image of
     the instance. The thumbnail of `PRX-USR-4` shows the representative image of an instance or
     a series.
-  - The answer is a JPEG image. When the Accept header of the request names `image/jxl`, the
-    answer can be the stored JPEG XL image. A stored image that `mkdicomweb --rendered` made is
-    a PNG image. The media type of the answer is always the type of the image.
+  - The answer is a JPEG image, with two exceptions. When the Accept header of the request
+    names `image/jxl`, the answer can be the stored JPEG XL image. When the deployment holds a
+    PNG image that `mkdicomweb --rendered` made, the answer is that PNG image. The media type
+    of the answer is always the type of the image.
+  - For the resource of an instance, the Static-DICOMweb web server keeps its earlier answer
+    when the first media type of the Accept header, or of the `accept` parameter, is
+    `application/pdf` or `video/mp4`: the stored PDF or video of the instance, not a rendered
+    image. A PDF or a video type that is not first in the list does not change the answer.
   - The request can have the PS3.18 parameters `viewport` (width and height, and an optional
     source region `sx,sy,sw,sh`), `window` (center and width), and `quality`. The answer applies
     the parameters, also when the deployment holds the image of the request with no parameters
@@ -98,7 +109,8 @@ Retrieval:
     non-image modality, or a LABEL or OVERVIEW image.
   - The representative image of a whole slide image shows the whole slide, not one tile of it.
   - The exceptions of `PRX-USR-4` apply: video and the non-image modalities give 404. A frame
-    number of 0, or over the number of frames, gives 404.
+    number of 0, or over the number of frames, gives 404. A frame that the deployment holds the
+    metadata of, but not the pixel data of (a partial copy of a static archive), gives 404.
   - Known exceptions, until a later change removes them:
     - A viewport smaller than 32 x 32 pixels gives 400, from the proxy and from the web server.
       The image keeps each side at 32 pixels or more, so it can be larger than a small viewport
