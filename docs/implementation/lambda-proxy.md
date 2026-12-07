@@ -245,8 +245,11 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     from InlineBinary or values in the metadata; a BulkDataURI fails the render. The proxy fit
     takes the nearest sample, not an area average. `renderToImageDataCPU` renders the whole
     image before the crop, so the memory of a region render is that of the whole image.
-    `createImage` has no conversion for `YBR_PARTIAL_422` (the render fails). `paletteColor`
-    of `cs3d` reads the palette data only from InlineBinary.
+    `createImage` has no conversion for `YBR_PARTIAL_422` (the render fails).
+  - The palette data of a BulkDataURI in the proxy: before the render, the proxy gets the
+    bulkdata of each palette data attribute (0028,1201 to 0028,1203) from the store, or with
+    the bulkdata handler on a miss (D7), and puts it in a copy of the metadata as InlineBinary.
+    The web server reads the metadata of `create-dicomweb`, which holds a palette inline.
     The JPEG encoder of `@cornerstonejs/dicom-codec` 1.2.0 writes a progressive JPEG, and fails
     when the JPEG is larger than the samples, for example for a noisy image with a side under
     32 pixels. A stored frame with a side under 32 pixels can thus still fail (known limit).

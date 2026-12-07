@@ -12,13 +12,18 @@ import {
   seriesImage,
   studySeriesOrder,
 } from '@radicalimaging/static-wado-util/render/index.mjs';
+import { unwrapMultipart } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import { errorResponse } from '../handle.mjs';
 import { mapLimit } from '../mapLimit.mjs';
+import { route as parseRoute } from '../router.mjs';
+import { decodedBody } from '../stores/decodedBody.mjs';
 import { loadInstanceMetadata, storedFrame } from './frames.mjs';
-import { instanceDir } from './instance.mjs';
+import { bulkdata, instanceDir } from './instance.mjs';
 import { loadSeriesMetadata } from './metadata.mjs';
 
 const JPEG = 'image/jpeg';
+/** The palette data of PALETTE COLOR: red, green, blue */
+const PALETTE_DATA = ['00281201', '00281202', '00281203'];
 /** The frame requests of one render in parallel: the tiles of a pyramid level (PRX-IMP-34) */
 const FRAME_LIMIT = 8;
 
@@ -41,6 +46,36 @@ async function chooseImage(route, context) {
     instance,
     isWsiVolume(instance) ? await loadSeriesMetadata(route, context) : undefined
   );
+}
+
+/** The bytes of a stored bulkdata key, from the bulkdata handler on a miss (D7) */
+async function bulkdataBytes(key, context) {
+  const hit = await context.store.get(key);
+  let body = hit && decodedBody(hit);
+  if (!hit) {
+    const found = parseRoute(key);
+    const response = found?.kind === 'bulkdata' && (await bulkdata(found, undefined, context));
+    body = response?.ok && Buffer.from(await response.arrayBuffer());
+  }
+  return body && unwrapMultipart(body)?.[0]?.body;
+}
+
+/**
+ * A copy of the metadata with each palette data BulkDataURI replaced by InlineBinary, because
+ * `createImage` of cs3d reads the palette only from InlineBinary (PRX-IMP-35). The proxy keeps
+ * the BulkDataURI of an upstream that sends the palette as bulkdata. A palette that the proxy
+ * cannot get stays a BulkDataURI, and the render fails.
+ */
+async function withInlinePalette(metadata, dir, context) {
+  const copy = { ...metadata };
+  for (const tag of PALETTE_DATA.filter(name => metadata[name]?.BulkDataURI)) {
+    const key = new URL(metadata[tag].BulkDataURI, `http://host/${dir}/`).pathname.slice(1);
+    const bytes = await bulkdataBytes(key, context);
+    if (bytes) {
+      copy[tag] = { vr: metadata[tag].vr, InlineBinary: Buffer.from(bytes).toString('base64') };
+    }
+  }
+  return copy;
 }
 
 /**
@@ -66,7 +101,12 @@ async function renderImage(route, options, context) {
     return undefined;
   }
   const frames = found.map(item => item.part);
-  return renderFrame({ frames, metadata: image.metadata, ...options });
+  const metadata = await withInlinePalette(
+    image.metadata,
+    instanceDir({ ...route, sopUID }),
+    context
+  );
+  return renderFrame({ frames, metadata, ...options });
 }
 
 /** True for an error that skips a series: a render error, or an upstream 4xx other than 429 */

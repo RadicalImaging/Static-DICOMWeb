@@ -108,8 +108,9 @@ Retrieval:
       place of the region.
     - A whole slide image with no small overview image, and with a large smallest level, shows
       one tile of that level. The web server shows one tile also for a small smallest level.
-    - A PALETTE COLOR image shows in colour only when the metadata holds the palette data. Else
-      the render fails.
+    - A PALETTE COLOR image shows in colour only when the deployment can get the palette data:
+      from the metadata, or in the proxy also from the bulkdata of the upstream. Else the render
+      fails.
     - The proxy and the web server do not apply a window of one frame of an enhanced
       multi-frame image, or the SIGMOID VOI LUT function. A `window` has no effect on a colour
       image.
