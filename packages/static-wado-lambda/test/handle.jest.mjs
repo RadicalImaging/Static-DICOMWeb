@@ -29,7 +29,7 @@ describe('errorResponse', () => {
     expect(await response.json()).toEqual({ status });
   });
 
-  it('answers 502 for an upstream status that cannot have a body', async () => {
+  it('answers 502 for an upstream status that is not an error status', async () => {
     const response = errorResponse({ status: 304 });
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ status: 502 });

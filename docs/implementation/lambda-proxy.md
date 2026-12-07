@@ -359,25 +359,27 @@ Storage format:
   the forms are `studies/<s>/series/<x>` and `studies/<s>/series?SeriesInstanceUID=<x>`, with
   no other filter. Every other series query passes through.
 - **PRX-IMP-39** (`PRX-USR-22`) Response headers:
-  - `fileToContentType` gives `application/dicom+json` to the DICOM JSON files of the layout:
-    `index.json`, `series-singleton.json`, and `metadata` (with or without `.gz`). Another
-    `.json` file keeps `application/json`. The proxy (`storeJson`), `s3-deploy`, and the
-    static handler of the web server (`gzipHeaders`, when no earlier handler set a type) use
-    the function, so every answer of a stored file has the same type. One exception is older
-    than this rule: the web server answers a compressed `bulkdata` file as `multipart/related`,
-    and `fileToContentType` gives `application/octet-stream` to a `bulkdata` file with no
-    `.mht`. The web server gives the path relative to the static root, so that the name of the
+  - Stored files: `fileToContentType` gives `application/dicom+json` to the DICOM JSON files
+    of the layout: `index.json`, `series-singleton.json`, and `metadata` (with or without
+    `.gz`). Another `.json` file keeps `application/json`. The proxy (`storeJson`),
+    `s3-deploy`, and the static handler of the web server use the function, so every answer of
+    a stored file has the same type. One exception is older than this rule: the web server
+    answers a compressed `bulkdata` file as `multipart/related`, and `fileToContentType` gives
+    `application/octet-stream` to a `bulkdata` file with no `.mht`.
+  - The static handler of the web server (`gzipHeaders`) sets the type only when no earlier
+    handler set a type. It gives the path relative to the static root, so that the name of the
     root folder cannot change the type. The client (viewer) files use `mime.contentType` of the
-    name without `.gz`. An object that an older release stored keeps `application/json`.
-    `s3-deploy` skips an object of the same size, so a new deploy does not change the type of
-    that object. A web server answer
-    that a build makes in memory also has `application/dicom+json`. Express adds
-    `; charset=utf-8` to a string body, so the parameter can differ; the media type is the same.
-    A successful pass-through query answer of the proxy with the type `application/json` or
+    name without `.gz`.
+  - An object that an older release stored keeps `application/json`. `s3-deploy` skips an
+    object of the same size, so a new deploy does not change the type of that object.
+  - A web server answer that a build makes in memory also has `application/dicom+json`.
+    Express adds `; charset=utf-8` to a string body, so the parameter can differ. The media
+    type is the same.
+  - A successful pass-through query answer of the proxy with the type `application/json` or
     `application/dicom+json`, or with no type, gets `application/dicom+json`. Another type, for
-    example `multipart/related` with its boundary, stays as it is. An upstream error answer
-    becomes an `errorResponse` with the upstream status, because `DicomWebFetch.request` throws
-    on a non-ok answer.
+    example `multipart/related` with its boundary, stays as it is. `DicomWebFetch.request`
+    throws on a non-ok answer, so an upstream error answer becomes an `errorResponse` with the
+    upstream status. A status outside 400 to 599 becomes 502.
   - `dicomwebjs` of dcmjs-commands 1.2.0 and later reads `application/dicom+json` (`httprequest`
     of `src/webRetrieve.js` parses every `+json` type). Version 1.1.0 and earlier parse only
     `application/json`, and do not parse these answers.
@@ -627,6 +629,7 @@ exit 0. `src/webRetrieve.js` sends no `Accept` header, and parses JSON only when
 `Content-Type` contains `application/json`. The proxy returns `application/dicom+json`, so
 `readDicomWeb` returns a Buffer, and the command dumps nothing. dcmjs-commands 1.2.0 fixes
 the `Content-Type` part of this defect: it parses every `+json` type (`PRX-IMP-39`).
+
 ### Facts from the existing code
 
 Paths are under `packages/`. Nobody tested these facts against a live deployment.
