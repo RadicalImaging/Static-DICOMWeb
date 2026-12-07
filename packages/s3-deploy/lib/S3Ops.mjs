@@ -259,7 +259,7 @@ class S3Ops {
 
   contentItemToFileName(contentItem, isDirectory = false) {
     const s = this.getPath(contentItem);
-    if (endsWith(s, 'thumbnail')) return s;
+    if (endsWith(s, 'thumbnail') || endsWith(s, '/rendered')) return s;
     if (endsWith(s, '/')) return `${s}index.json.gz`;
     if (
       isDirectory ||
@@ -277,7 +277,8 @@ class S3Ops {
    * has children in the listing (e.g. "studies/<uid>" alongside
    * "studies/<uid>/series/...") is a directory index object created by
    * fileToKey stripping "/index.json.gz" on upload, so it maps back to
-   * <key>/index.json.gz rather than <key>.gz.
+   * <key>/index.json.gz rather than <key>.gz. A rendered child alone (`frames/<n>/rendered`)
+   * does not make its parent a directory.
    */
   assignFileNames(results) {
     const keys = results.map(it => it.Key).sort();
@@ -290,6 +291,7 @@ class S3Ops {
         if (keys[mid] < childPrefix) lo = mid + 1;
         else hi = mid;
       }
+      if (keys[lo] === `${key}/rendered`) lo++;
       return lo < keys.length && keys[lo].startsWith(childPrefix);
     };
     for (const item of results) {

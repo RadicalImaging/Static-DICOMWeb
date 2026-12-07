@@ -74,6 +74,17 @@ describe('fileToContentType', () => {
   });
 });
 
+describe('assignFileNames', () => {
+  it('keeps a rendered key as it is, and a frame with a rendered child is not a directory', () => {
+    const frame = 'studies/1/series/2/instances/3/frames/1';
+    const keys = [frame, `${frame}/rendered`, 'studies/1/series/2/instances/3/rendered'];
+    const names = createOps()
+      .assignFileNames(keys.map(Key => ({ Key })))
+      .map(item => item.fileName);
+    expect(names).toEqual([`${frame}.gz`, ...keys.slice(1)]);
+  });
+});
+
 describe('retrieveFileName and localCandidates agree', () => {
   const ops = createOps();
 
