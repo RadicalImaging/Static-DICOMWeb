@@ -151,7 +151,7 @@ describe('rendered resources of the web server', () => {
   it('leaves an instance rendered request for a PDF or a video to the next route', async () => {
     const key = `${seriesPath}/instances/${SOP.ct}/rendered`;
     const params = { instanceUID: SOP.ct };
-    const pdf = await request(key, params, {}, { accept: 'application/pdf' });
+    const pdf = await request(key, params, {}, { accept: 'Application/PDF' });
     const video = await request(key, params, { accept: 'video/mp4' });
     // Only the first media type counts: a JPEG first is rendered here
     const jpeg = await request(
@@ -177,6 +177,27 @@ describe('rendered resources of the web server', () => {
       expect(res.status).toHaveBeenCalledWith(404);
     } finally {
       fs.renameSync(`${file}.away`, file);
+    }
+  });
+
+  // User behaviour: PRX-USR-21, a stored JPEG XL file goes only to a request that accepts
+  // image/jxl; another request gets a JPEG
+  it('sends a stored rendered.jxl only when the request accepts image/jxl', async () => {
+    const key = `${seriesPath}/instances/${SOP.ct}/rendered`;
+    const jxl = path.join(root, `${key}.jxl`);
+    fs.writeFileSync(jxl, Buffer.from([0xff, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    try {
+      const accepted = await request(key, { instanceUID: SOP.ct }, {}, { accept: 'image/jxl' });
+      const other = await request(key, { instanceUID: SOP.ct }, {}, { accept: 'image/jpeg' });
+      expect([
+        accepted.headers['content-type'],
+        path.basename(accepted.sendFile.mock.calls[0][0]),
+        other.headers['content-type'],
+        other.sendFile.mock.calls.length,
+      ]).toEqual(['image/jxl', 'rendered.jxl', 'image/jpeg', 0]);
+    } finally {
+      fs.rmSync(jxl, { force: true });
+      fs.rmSync(path.join(root, `${key}.jpg`), { force: true });
     }
   });
 

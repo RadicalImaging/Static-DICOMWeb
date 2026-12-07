@@ -24,6 +24,7 @@ import {
 } from './indexOnDemandController.mjs';
 
 const JPEG = 'image/jpeg';
+const JXL = 'image/jxl';
 /** The cs3d JPEG quality (0 to 1) with no `quality` parameter, as `create-dicomweb thumbnail` */
 const CS3D_QUALITY = 0.6;
 
@@ -206,16 +207,17 @@ export default function createMissingThumbnail(options) {
     // An instance with a PDF or a video as the first media type is for renderedMap
     // (rendered/index.pdf, index.mp4); the accept parameter wins over the header
     const instanceRendered = isRendered && !req.params.frame;
-    const document =
-      instanceRendered &&
-      /^\s*(application\/pdf|video\/mp4)/.test(query.get('accept') ?? req.header('accept'));
+    const accept = (isRendered && (query.get('accept') ?? req.header('accept'))) || '';
+    const document = instanceRendered && /^\s*(application\/pdf|video\/mp4)/i.test(accept);
     if (stat?.isDirectory() || document) {
       next('route');
       return;
     }
-    // A rendered file has the extension of its type, or is an older file with no extension
+    // A rendered file has the extension of its type, or is an older file with no extension.
+    // A JPEG XL file goes only to a request that accepts image/jxl; else it is rendered.
     const renderedFile = isRendered && findRenderedFile(fullPath);
-    if (renderedFile && !withParameters) {
+    const sendable = renderedFile?.contentType !== JXL || /image\/jxl/i.test(accept);
+    if (renderedFile && sendable && !withParameters) {
       res.setHeader('content-type', renderedFile.contentType);
       res.sendFile(path.resolve(renderedFile.file));
       return;
