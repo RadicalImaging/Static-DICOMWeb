@@ -30,4 +30,5 @@ export const gzipHeaders =
   };
 
 /** The type of a client (viewer) file from its name without the compression extension */
-export const clientContentType = file => mime.lookup(file.replace(/\.(gz|br)$/, ''));
+export const clientContentType = file =>
+  mime.contentType(path.basename(file.replace(/\.(gz|br)$/, '')));

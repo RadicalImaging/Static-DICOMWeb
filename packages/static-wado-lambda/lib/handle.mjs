@@ -7,15 +7,14 @@ import { isUnknownInstance } from './handlers/metadata.mjs';
  * The error response for a status (PRX-IMP-25). CloudFront keeps a 404 for 5 minutes, and
  * every other error for 10 seconds, so that an upstream auth fault (401, 403) clears quickly.
  * A 429 is logged with the request key. The proxy always sets a type and a body, so that the
- * client never depends on the default of the platform (PRX-IMP-39). A status that cannot have
- * a body (101, 204, 205, 304) becomes 502, because `new Response` throws for it.
+ * client never depends on the default of the platform (PRX-IMP-39). A status that is not an
+ * error status (400 to 599) becomes 502, because it is not valid with this body or this answer.
  * @param {{status?: number, retryAfter?: string}} error - Default status 500
  * @param {string} [key] - The request path, for the log
  * @returns {Response} A response with the body `{"status": <status>}`
  */
 export function errorResponse({ status: given = 500, retryAfter } = {}, key) {
-  // A status that cannot have a body (101, 204, 205, 304) is not a valid error: 502
-  const status = [101, 204, 205, 304].includes(given) ? 502 : given;
+  const status = given >= 400 && given <= 599 ? given : 502;
   if (status === 429) {
     console.warn('Upstream 429', key);
   }
