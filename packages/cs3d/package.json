@@ -1,6 +1,6 @@
 {
   "name": "@radicalimaging/cs3d",
-  "version": "1.10.2",
+  "version": "1.11.0",
   "description": "Cornerstone3D CLI Utilities",
   "publishConfig": {
     "access": "public"
