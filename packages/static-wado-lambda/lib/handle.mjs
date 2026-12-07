@@ -1,6 +1,7 @@
 import { DicomWebFetchError } from '@dcmjs-org/commands/dicomweb-fetch';
 import { route } from './router.mjs';
 import handlers from './handlers/index.mjs';
+import { isUnknownInstance } from './handlers/metadata.mjs';
 
 /**
  * The error response for a status (PRX-IMP-25). CloudFront keeps a 404 for 5 minutes, and
@@ -34,12 +35,13 @@ export function errorResponse({ status = 500, retryAfter } = {}, key) {
  */
 export async function handle(request, context) {
   const { pathname, searchParams } = new URL(request.url);
+  let found;
   try {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return errorResponse({ status: 405 });
     }
     const prefix = `${context.config.root}/`;
-    const found = pathname.startsWith(prefix) && route(pathname.slice(prefix.length), searchParams);
+    found = pathname.startsWith(prefix) && route(pathname.slice(prefix.length), searchParams);
     const handler = found && handlers[found.kind];
     if (!handler) {
       return errorResponse({ status: 404 });
@@ -50,7 +52,13 @@ export async function handle(request, context) {
     return await handler(found, request, context);
   } catch (error) {
     if (error instanceof DicomWebFetchError) {
-      return errorResponse(error, pathname);
+      // An upstream can give 500 or 502 for an unknown instance (PRX-IMP-25).
+      const unknown =
+        [500, 502].includes(error.status) &&
+        !error.retryAfter &&
+        found?.sopUID &&
+        (await isUnknownInstance(found, context));
+      return errorResponse(unknown ? { status: 404 } : error, pathname);
     }
     console.error('Proxy failure', pathname, error);
     return errorResponse({ status: 500 });

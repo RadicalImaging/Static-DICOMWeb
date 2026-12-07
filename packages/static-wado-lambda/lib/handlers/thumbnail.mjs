@@ -1,27 +1,14 @@
 import { DicomWebFetchError } from '@dcmjs-org/commands/dicomweb-fetch';
 import { Tags } from '@radicalimaging/static-wado-util/dictionary/Tags.mjs';
 import { errorResponse } from '../handle.mjs';
-import { storedJson } from '../stores/decodedBody.mjs';
 import { isVideo, loadInstanceMetadata } from './frames.mjs';
-import { seriesMetadata } from './metadata.mjs';
+import { loadSeriesMetadata } from './metadata.mjs';
 
 /** The size of the `viewport` that the upstream renders into, as `create-dicomweb thumbnail` */
 const SIZE = 256;
 
 /** Modalities with no image to render: the OHIF `NON_IMAGE_MODALITIES`, with DOC and KO */
 export const NON_IMAGE_MODALITIES = ['SEG', 'SR', 'DOC', 'PR', 'RTSTRUCT', 'RTPLAN', 'KO'];
-
-/** The stored series metadata, from the metadata handler on a miss; undefined when unknown. */
-async function loadSeriesMetadata(route, context) {
-  const stored = await context.store.get(
-    `studies/${route.studyUID}/series/${route.seriesUID}/metadata`
-  );
-  if (stored) {
-    return storedJson(stored);
-  }
-  const response = await seriesMetadata(route, undefined, context);
-  return response.ok ? storedJson(response) : undefined;
-}
 
 /**
  * The JPEG of a series or instance thumbnail: the upstream rendered frame. A series uses its
