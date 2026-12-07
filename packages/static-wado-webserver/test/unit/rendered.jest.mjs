@@ -167,6 +167,19 @@ describe('rendered resources of the web server', () => {
     ]);
   });
 
+  // API contract: PRX-IMP-35, a frame file that is not local (a partial deployment) gives 404
+  it('gives 404 for a known instance whose frame file is not local', async () => {
+    const file = path.join(root, seriesPath, 'instances', SOP.ct, 'frames', '1.mht');
+    fs.renameSync(file, `${file}.away`);
+    try {
+      const key = `${seriesPath}/instances/${SOP.ct}/rendered`;
+      const res = await request(key, { instanceUID: SOP.ct }, { viewport: '32,32' });
+      expect(res.status).toHaveBeenCalledWith(404);
+    } finally {
+      fs.renameSync(`${file}.away`, file);
+    }
+  });
+
   // User behaviour: PRX-USR-21, a 6-value viewport renders the source region `sx,sy,sw,sh`
   it('renders the source region of a viewport', async () => {
     const res = await request(

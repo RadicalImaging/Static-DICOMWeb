@@ -109,7 +109,16 @@ async function renderRequest(baseDir, params, options) {
  */
 async function renderChosen(baseDir, { studyUID, seriesUID }, chosen, options) {
   const { metadata } = chosen;
-  const pixelData = await readPixelData(baseDir, studyUID, seriesUID, metadata, chosen.frames[0]);
+  // A frame file that is not local (a partial deployment) gives 404, as in the proxy
+  const pixelData = await readPixelData(
+    baseDir,
+    studyUID,
+    seriesUID,
+    metadata,
+    chosen.frames[0]
+  ).catch(error => {
+    throw new RenderError(error);
+  });
   const frames = [
     {
       body: new Uint8Array(pixelData.binaryData),
