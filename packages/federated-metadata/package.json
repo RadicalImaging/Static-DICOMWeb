@@ -1,0 +1,41 @@
+{
+  "name": "@radicalimaging/federated-metadata",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Preliminary federated display-set metadata for Static-DICOMWeb (format 0.1)",
+  "keywords": [
+    "StaticWado",
+    "DICOM",
+    "DICOMweb"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RadicalImaging/Static-DICOMWeb.git",
+    "directory": "packages/federated-metadata"
+  },
+  "license": "ISC",
+  "type": "module",
+  "main": "lib/index.mjs",
+  "module": "lib/index.mjs",
+  "exports": {
+    ".": {
+      "default": "./lib/index.mjs"
+    }
+  },
+  "files": [
+    "bin",
+    "lib"
+  ],
+  "bin": {
+    "federatedmetadata": "bin/federatedmetadata.mjs"
+  },
+  "dependencies": {
+    "@cornerstonejs/metadata": "5.28.0",
+    "commander": "12.1.0",
+    "dcmjs": "1.1.0"
+  },
+  "scripts": {
+    "test": "jest --config ./jest.config.cjs",
+    "federatedmetadata": "node bin/federatedmetadata.mjs"
+  }
+}

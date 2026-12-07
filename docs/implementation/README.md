@@ -15,3 +15,4 @@ the change in the implementation document.
 | --- | --- | --- |
 | [Series index rebuild](series-index-rebuild.md) | `SQR-I` | [Updates of derived data](../specs/derived-data-updates.md) |
 | [Lambda DICOMweb proxy](lambda-proxy.md) | `PRX-IMP` | [Lambda DICOMweb proxy](../specs/lambda-proxy.md) |
+| [Federated display-set metadata](federated-metadata.md) (draft) | `FED-I` | [Federated display-set metadata](../specs/federated-metadata.md) |
