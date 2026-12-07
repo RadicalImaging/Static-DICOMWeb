@@ -520,6 +520,10 @@ can change an earlier item, and the line then says so.
     404 for the study query and the series query.
   - The path forms `studies/<uid>` and `studies/<uid>/series/<uid>` get 404. The proxy gives
     200 with an empty list for these forms, because of the shared key.
+  - A query with a list of UIDs (`1.2,1.3`, or a repeated key) gets 404. The proxy sends such
+    a query to the upstream, and gives the answer of the upstream.
+  - A study or a series that the server stores, but that has no readable data, gets 404 and
+    not an empty list, because the data exists.
 - **D16 - Local render (changes D9, `PRX-USR-4`).** The proxy renders thumbnails and the
   `rendered` resources itself, from the stored or fetched frames. It does not use the
   `rendered` resource of the upstream: the upstream test of 2026-12-02 showed that the proxy had

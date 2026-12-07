@@ -27,7 +27,7 @@ const noMatch = () =>
 const search = (context, path, query) =>
   context.upstream.search(path, query).catch(error => {
     if (error instanceof DicomWebFetchError && error.status === 404) {
-      console.warn('Upstream 404, answered as no match', path, JSON.stringify(query));
+      console.warn('Upstream 404, answered as no match', path, JSON.stringify(query ?? {}));
       return [];
     }
     throw error;

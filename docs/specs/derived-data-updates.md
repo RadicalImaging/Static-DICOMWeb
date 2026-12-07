@@ -55,15 +55,14 @@ does not change the user contract (SQR-U1).
   missing from the response to that request. That instance is in the later responses.
   Stored data that the server cannot read because it is corrupt or incomplete (SQR-D9) can be
   missing from the responses. A series in which no instance is readable can give `404` for
-  its own instances and metadata requests, and 200 with an empty list for a series query by
-  SeriesInstanceUID. The study responses leave that series out.
+  its own series, instances and metadata requests, and the study responses leave it out.
   After new data for that series is stored, the series is back in the responses with its
   readable instances. An instance whose stored metadata is corrupt can be missing until a
   client stores that instance again.
   A query for data that the server does not store, with the builds on demand (the default),
   has these results (`PRX-USR-6` of the Lambda proxy specification): a study query or a
-  series query by SeriesInstanceUID gives 200 with an empty list, and the series list of a
-  study with no data gives `404`. The exceptions below with `createIndexOnDemand: false` and
+  series query by one SeriesInstanceUID gives 200 with an empty list, and the series list of a
+  study with no data gives `404`. A query with a list of UIDs gives `404`. The exceptions below with `createIndexOnDemand: false` and
   with a `proxyAe` configuration keep `404`.
 - **SQR-U2. Acceptable performance.** A query or a retrieve returns in a time that a client can
   accept, for each study size that the server stores. The time does not increase each time

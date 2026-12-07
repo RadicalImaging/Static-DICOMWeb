@@ -1230,8 +1230,10 @@ The API must do this:
 15. Send a study query, a series query by SeriesInstanceUID, and a series list request for a
     study that does not exist. The two queries answer 200 with an empty list (`PRX-USR-6`), the
     series list answers 404, the job manager starts no job, and the server creates no directory
-    (SQR-D11, SQR-D12). With `createIndexOnDemand: false`, each response has status 404,
-    because the data can exist with no summary file.
+    (SQR-D11, SQR-D12). With `createIndexOnDemand: false` or `hashStudyUidPath`, each
+    response has status 404, because the data can exist with no summary file. With a
+    `proxyAe` configuration (`hasProxyFallback`), each response has status 404, because the
+    data can exist at the remote AE.
 16. Build a series whose instance metadata is corrupt. A second call reads no data.
     After an upload into the series, the next call builds the series (SQR-D3).
 23. A series with no instances starts no build, and a build stores no series `metadata` for
