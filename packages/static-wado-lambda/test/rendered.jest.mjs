@@ -26,6 +26,10 @@ const PALETTE_BULK = '1.2.3.9.6';
 /** A series that holds only PALETTE_BULK, for the series-relative BulkDataURI of a thumbnail */
 const PALETTE_SERIES = '1.2.3.9.7';
 const paletteSeriesDir = `studies/${STUDY}/series/${PALETTE_SERIES}`;
+/** A study whose first series has a frame that does not decode, and whose second series is good */
+const FAIL_STUDY = '1.2.3.8';
+const failSeriesDir = n => `studies/${FAIL_STUDY}/series/1.2.3.8.${n}`;
+const JPEG_LS = '1.2.840.10008.1.2.4.80';
 const bytes = async response => Buffer.from(await response.arrayBuffer());
 
 // The rendered resources and thumbnails, rendered by the proxy (PRX-USR-4, PRX-USR-21)
@@ -98,6 +102,32 @@ describe('rendered resources', () => {
     ct.frames.forEach((frame, i) => {
       frames[`/${paletteSeriesDir}/instances/${PALETTE_BULK}/frames/${i + 1}`] = frame;
     });
+    // FAIL_STUDY: series 1 holds JPEG-LS bytes that do not decode, series 2 the CT frame
+    json[`/studies/${FAIL_STUDY}/series`] = [1, 2].map(n => ({
+      '00200011': value('IS', n),
+      '00080060': value('CS', 'CT'),
+      '0020000E': value('UI', `1.2.3.8.${n}`),
+    }));
+    for (const n of [1, 2]) {
+      const sop = `1.2.3.8.${n}.1`;
+      const broken = n === 1;
+      json[`/${failSeriesDir(n)}/metadata`] = [
+        {
+          ...ct.metadata,
+          '0020000D': value('UI', FAIL_STUDY),
+          '0020000E': value('UI', `1.2.3.8.${n}`),
+          '00080018': value('UI', sop),
+          ...(broken && { '00020010': value('UI', JPEG_LS) }),
+        },
+      ];
+      frames[`/${failSeriesDir(n)}/instances/${sop}/frames/1`] = broken
+        ? {
+            body: Buffer.from('not a JPEG-LS frame'),
+            contentType: 'image/jls',
+            transferSyntaxUid: JPEG_LS,
+          }
+        : ct.frames[0];
+    }
     for (const { metadata, frames: list } of [...fixtures, palette, paletteBulk]) {
       const sop = metadata['00080018'].Value[0];
       json[`/${instanceDir(sop)}/metadata`] = [metadata];
@@ -191,6 +221,14 @@ describe('rendered resources', () => {
     expect((await bytes(response)).equals(expected)).toBe(true);
     expect((await store.get(`studies/${STUDY}/thumbnail`)).body.equals(expected)).toBe(true);
     expect(requests.some(url => url.includes('/series/9.9/'))).toBe(false);
+  });
+
+  // User behaviour: PRX-USR-4, a series that fails to render does not stop a study thumbnail
+  it('gives the study thumbnail of the second series when the first series fails to render', async () => {
+    const response = await fetch(`${proxyUrl}/studies/${FAIL_STUDY}/thumbnail`);
+    expect(response.status).toBe(200);
+    expect(jpegSize(await bytes(response))).toEqual({ rows: 64, columns: 64 });
+    expect(requests).toContain(`/${failSeriesDir(1)}/instances/1.2.3.8.1.1/frames/1`);
   });
 
   // API contract: PRX-IMP-9, a store error ends a study thumbnail; it does not skip the series
