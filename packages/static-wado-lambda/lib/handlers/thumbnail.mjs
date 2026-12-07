@@ -12,7 +12,10 @@ import {
   seriesImage,
   studySeriesOrder,
 } from '@radicalimaging/static-wado-util/render/index.mjs';
-import { unwrapMultipart } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
+import {
+  unwrapMultipart,
+  uriToKey,
+} from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import { errorResponse } from '../handle.mjs';
 import { mapLimit } from '../mapLimit.mjs';
 import { route as parseRoute } from '../router.mjs';
@@ -73,8 +76,7 @@ async function bulkdataBytes(key, context) {
 async function withInlinePalette(metadata, dir, context) {
   const copy = { ...metadata };
   for (const tag of PALETTE_DATA.filter(name => metadata[name]?.BulkDataURI)) {
-    const key = new URL(metadata[tag].BulkDataURI, `http://host/${dir}/`).pathname.slice(1);
-    const bytes = await bulkdataBytes(key, context);
+    const bytes = await bulkdataBytes(uriToKey(metadata[tag].BulkDataURI, dir), context);
     if (bytes) {
       copy[tag] = { vr: metadata[tag].vr, InlineBinary: Buffer.from(bytes).toString('base64') };
     }
