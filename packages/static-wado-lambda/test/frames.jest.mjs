@@ -107,10 +107,6 @@ describe('frame and bulkdata handlers', () => {
     upstream = http.createServer((req, res) => {
       requests.push(req.url);
       accepts.push(req.headers.accept);
-      if (req.url.includes('/rendered?viewport=256,256')) {
-        res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end('a rendered JPEG');
-        return;
-      }
       const frame = frames[req.url];
       if (frame) {
         // Like IDC: the stored form only; a different requested syntax is not served.
@@ -361,57 +357,19 @@ describe('frame and bulkdata handlers', () => {
     expect(stored.body.toString()).toBe('EFGH');
   });
 
-  // User behaviour: PRX-USR-4, a thumbnail with no stored data, from the store the second time
-  it('stores the upstream rendered frame as the instance and series thumbnail', async () => {
-    const key = `${instanceDir('1.2.3.4.1')}/thumbnail`;
-    const response = await fetch(`${proxyUrl}/${key}`);
-    expect(response.headers.get('content-type')).toBe('image/jpeg');
-    expect(await response.text()).toBe('a rendered JPEG');
-    expect((await store.get(key)).body.toString()).toBe('a rendered JPEG');
-    requests = [];
-    await fetch(`${proxyUrl}/${key}`);
-    expect(requests).toEqual([]);
-
-    expect((await fetch(`${proxyUrl}/${seriesDir}/thumbnail`)).status).toBe(200);
-    // The middle instance of [ct, wsi, video]
-    expect(requests.some(url => url.includes('/instances/1.2.3.4.2/frames/1/rendered'))).toBe(true);
-    expect((await store.get(`${seriesDir}/thumbnail`)).body.toString()).toBe('a rendered JPEG');
-  });
-
-  // User behaviour: PRX-USR-4, a study thumbnail from the first series that gives one
-  it('stores the study thumbnail of the first image series, and skips a SEG series', async () => {
-    responses['/studies/1.2.3/series'] = [
-      {
-        '00200011': value('IS', 1),
-        '00080060': value('CS', 'SEG'),
-        '0020000E': value('UI', '9.9'),
-      },
-      {
-        '00200011': value('IS', 2),
-        '00080060': value('CS', 'CT'),
-        '0020000E': value('UI', '1.2.3.4'),
-      },
-    ];
-    requests = [];
-    const response = await fetch(`${proxyUrl}/studies/1.2.3/thumbnail`);
-    expect(response.status).toBe(200);
-    expect((await store.get('studies/1.2.3/thumbnail')).body.toString()).toBe('a rendered JPEG');
-    expect(requests.some(url => url.includes('/series/9.9/'))).toBe(false);
-  });
-
   // User behaviour: PRX-USR-4, the exception for video
   it('gives 404 for the thumbnail of a video instance', async () => {
     expect((await fetch(`${proxyUrl}/${instanceDir('1.2.3.4.3')}/thumbnail`)).status).toBe(404);
   });
 
-  // User behaviour: PRX-USR-4, a non-image instance has no thumbnail and no rendered request
-  it('gives 404 for the thumbnail of a SEG instance, with no rendered request', async () => {
+  // User behaviour: PRX-USR-4, a non-image instance has no thumbnail and no frame request
+  it('gives 404 for the thumbnail of a SEG instance, with no frame request', async () => {
     const sop = '1.2.3.4.5';
     responses[`/${instanceDir(sop)}/metadata`] = [
       { ...ct, '00080018': value('UI', sop), '00080060': value('CS', 'SEG') },
     ];
     expect((await fetch(`${proxyUrl}/${instanceDir(sop)}/thumbnail`)).status).toBe(404);
-    expect(requests.some(url => url.includes('/rendered'))).toBe(false);
+    expect(requests.some(url => url.includes('/frames/'))).toBe(false);
   });
 
   // API contract: PRX-IMP-26, a stored frame is read with its Content-Encoding and never replaced

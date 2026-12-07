@@ -55,9 +55,7 @@ describe('fileToContentType', () => {
   it('labels raw codestream frames by their transfer syntax, not multipart', () => {
     // These are single-part binaries; multipart/related would send clients hunting for a
     // boundary that is not in the object.
-    expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1.jxl')).toBe(
-      'image/jxl'
-    );
+    expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1.jxl')).toBe('image/jxl');
     expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1.jll')).toBe('image/jll');
     expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1.jls.gz')).toBe(
       'image/jls'
@@ -69,7 +67,21 @@ describe('fileToContentType', () => {
     expect(ops.fileToContentType('studies/1/series/2/metadata.gz')).toBe('application/json');
     expect(ops.fileToContentType('studies/1/bulkdata/ab/cd/hash.mht.gz')).toBe('multipart/related');
     expect(ops.fileToContentType('studies/1/series/2/instances/3/thumbnail')).toBe('image/jpeg');
+    expect(ops.fileToContentType('studies/1/series/2/instances/3/frames/1/rendered')).toBe(
+      'image/jpeg'
+    );
     expect(ops.fileToContentType('studies/1/index.json.gz')).toBe('application/json');
+  });
+});
+
+describe('assignFileNames', () => {
+  it('keeps a rendered key as it is, and a frame with a rendered child is not a directory', () => {
+    const frame = 'studies/1/series/2/instances/3/frames/1';
+    const keys = [frame, `${frame}/rendered`, 'studies/1/series/2/instances/3/rendered'];
+    const names = createOps()
+      .assignFileNames(keys.map(Key => ({ Key })))
+      .map(item => item.fileName);
+    expect(names).toEqual([`${frame}.gz`, ...keys.slice(1)]);
   });
 });
 
@@ -171,6 +183,18 @@ describe('retrieve skips work that is already local', () => {
     expect(fs.existsSync(stale)).toBe(false);
   });
 
+  // API contract: PRX-IMP-37, a rendered object is stored with the extension of its type, and a
+  // later retrieve finds that file
+  it('names a rendered object from its image type, and finds it again', async () => {
+    const ops = createOps();
+    const rendered = path.join(dir, 'instances', '3', 'rendered');
+    expect(ops.retrieveFileName(rendered, 'image/png', undefined)).toBe(`${rendered}.png`);
+    expect(ops.retrieveFileName(rendered, 'text/plain', undefined)).toBe(rendered);
+    fs.mkdirSync(path.dirname(rendered), { recursive: true });
+    fs.writeFileSync(`${rendered}.jpg`, 'old');
+    expect(await ops.retrieve('deploy/instances/3/rendered', rendered)).toBe(`${rendered}.jpg`);
+  });
+
   it('leaves multipart bulkdata at the name its BulkDataURI uses', async () => {
     // static-wado-creator writes gzipped multipart bulkdata as <hash>.gz
     const ops = createOps();
@@ -195,5 +219,51 @@ describe('retrieve skips work that is already local', () => {
 
     expect(result).toBe(index);
     expect(fs.existsSync(index)).toBe(true);
+  });
+});
+
+// API contract: PRX-IMP-37, the upload of a rendered file stores the key with no extension, with
+// the type of the extension; an older file with no extension gets the name of its signature
+describe('upload of rendered files', () => {
+  it('renames an older rendered PNG, and keys and types it from the extension', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 's3ops-rendered-'));
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const older = 'studies/1/series/2/instances/3/rendered';
+    const named = 'studies/1/series/2/instances/4/rendered';
+    for (const file of [older, named, `${named}.jpg`]) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), png);
+    }
+    const ops = createOps();
+    const renamed = await ops.renameRendered(dir, older);
+    expect([renamed, fs.existsSync(path.join(dir, `${older}.png`))]).toEqual([
+      { file: `${older}.png`, contentType: 'image/png' },
+      true,
+    ]);
+    expect([ops.fileToKey(renamed.file), ops.fileToContentType(renamed.file)]).toEqual([
+      older,
+      'image/png',
+    ]);
+    expect(ops.fileToKey(`${named}.jpg`)).toBe(named);
+    // The file with the extension wins: the older file is not uploaded
+    expect(await ops.renameRendered(dir, named)).toBe(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('uploads an older rendered PNG under its old name when the rename fails', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 's3ops-rendered-'));
+    const older = 'studies/1/series/2/instances/3/rendered';
+    fs.mkdirSync(path.dirname(path.join(dir, older)), { recursive: true });
+    fs.writeFileSync(path.join(dir, older), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]));
+    const rename = jest
+      .spyOn(fs.promises, 'rename')
+      .mockRejectedValue(Object.assign(new Error('read-only'), { code: 'EROFS' }));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const renamed = await createOps().renameRendered(dir, older);
+    rename.mockRestore();
+    warn.mockRestore();
+    expect(renamed).toEqual({ file: older, contentType: 'image/png' });
+    expect(createOps().fileToKey(renamed.file)).toBe(older);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

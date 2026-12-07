@@ -314,7 +314,9 @@ program
       process.exit(1);
     }
     
-    await thumbnailMain(studyUID, thumbnailOptions);
+    if (await thumbnailMain(studyUID, thumbnailOptions)) {
+      process.exitCode = 1;
+    }
   });
 
 program
