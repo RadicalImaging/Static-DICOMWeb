@@ -76,8 +76,10 @@ Miss handling:
   request: an upstream 429 or 5xx, a store error, a network error, or a code error. The web
   server also skips each failed series, but when no series gives a thumbnail and one series
   failed with an error that is not a `RenderError`, it answers 500, not 404. In the web server,
-  a failure of `readPixelData` (a frame file that is not local, in a partial deployment) is a
+  a frame file that is not local (a partial deployment) makes `readPixelData` fail with
+  `ENOENT` or "Failed to read bulk data". The web server changes that failure to a
   `RenderError`, so it gives 404 and skips the series, as a missing frame does in the proxy.
+  Another failure of `readPixelData` gives 500.
   A series or instance request whose metadata has a non-image modality returns 404
   before the frame request. The proxy stores the JPEG at the `create-dicomweb thumbnail` key.
   No thumbnail for video. The web server makes a missing thumbnail with the same rules
@@ -283,7 +285,9 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     web server writes `rendered.jpg`, through a temporary file and a rename. When the write
     fails, it deletes the temporary file, logs, and sends the image.
   - The web server sends `.../rendered` from the file with the extension, with the type of the
-    extension (`findRenderedFile` of `static-wado-util`). Older data can have a `rendered` file
+    extension (`findRenderedFile` of `static-wado-util`). The web server sends a JPEG XL file
+    only when the request accepts `image/jxl`. Else it renders the image, as for a missing file.
+    Older data can have a `rendered` file
     with no extension. When no file with an extension exists, the web server reads the
     signature of that file (JPEG `FF D8 FF`, PNG `89 50 4E 47`, JPEG XL `FF 0A` or the ISO BMFF
     box `JXL `) to get the type. The file with the extension wins.
@@ -291,12 +295,16 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     (`fileToKey` gives `.../rendered`), and `fileToContentType` gives the type of the extension.
     The upload renames an older `rendered` file with no extension to the name of its
     signature before the upload. When a file with an extension exists, the upload skips the
-    older file. `fileToContentType` keeps `image/jpeg` for a `rendered` file with no extension
+    older file. When the rename fails (for example a read-only source), the upload logs a
+    warning, and stores the file under the key with no extension, with the type of its
+    signature. `fileToContentType` keeps `image/jpeg` for a `rendered` file with no extension
     that is not renamed (a dry run, or an unknown signature). The S3 key never has an
     extension.
   - Known limit: an older `rendered` object in S3 can keep the type `image/jpeg` for PNG data.
     After the rename, the upload skips the file when S3 holds the key with an equal size. The
-    upload has no option to send it again: delete the S3 object, and upload again.
+    upload has no option to send it again: delete the S3 object, and upload again. A retrieve
+    of such an object writes `rendered.jpg` with the PNG data, so the web server then also
+    sends the PNG data as `image/jpeg`.
   - A retrieve from S3 writes the key `.../rendered` to the local file with the extension of
     its content type (`rendered.jpg`, `rendered.png`, `rendered.jxl`), else to `rendered`. A
     retrieve skips the key when one of these local files exists. A key `frames/<n>` with only a
@@ -307,7 +315,8 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     `index.pdf`), the older handler serves it, and the upload does not delete it.
   - The web server also gives these requests of an instance `rendered` resource to the older
     handler (`renderedMap`): a first media type of `application/pdf` or `video/mp4` (the
-    `accept` parameter wins over the `Accept` header), and an instance that is not an image.
+    `accept` parameter wins over the `Accept` header, and the type matches in any case), and an
+    instance that is not an image.
     A PDF or a video type later in the list (for example with a low `q`) does not count.
   - Known limit: in the web server, an upload of a new THUMBNAIL instance deletes the files of
     that instance only. The stored `thumbnail` and `rendered` files of the other instances of
