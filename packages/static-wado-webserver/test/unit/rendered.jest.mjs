@@ -153,7 +153,18 @@ describe('rendered resources of the web server', () => {
     const params = { instanceUID: SOP.ct };
     const pdf = await request(key, params, {}, { accept: 'application/pdf' });
     const video = await request(key, params, { accept: 'video/mp4' });
-    expect([pdf.next.mock.calls, video.next.mock.calls]).toEqual([[['route']], [['route']]]);
+    // Only the first media type counts: a JPEG first is rendered here
+    const jpeg = await request(
+      key,
+      params,
+      { viewport: '32,32' },
+      { accept: 'image/jpeg, application/pdf;q=0.1' }
+    );
+    expect([pdf.next.mock.calls, video.next.mock.calls, jpeg.next.mock.calls]).toEqual([
+      [['route']],
+      [['route']],
+      [],
+    ]);
   });
 
   // User behaviour: PRX-USR-21, a 6-value viewport renders the source region `sx,sy,sw,sh`

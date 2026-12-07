@@ -190,11 +190,12 @@ export default function createMissingThumbnail(options) {
     const query = new URL(req.originalUrl ?? '', 'http://localhost').searchParams;
     const withParameters = hasRenderParameters(query);
     const stat = fs.statSync(fullPath, { throwIfNoEntry: false });
-    // A PDF or a video of an instance is for renderedMap (rendered/index.pdf, index.mp4)
+    // An instance with a PDF or a video as the first media type is for renderedMap
+    // (rendered/index.pdf, index.mp4); the accept parameter wins over the header
     const instanceRendered = isRendered && !req.params.frame;
     const document =
       instanceRendered &&
-      /application\/pdf|video\/mp4/.test(`${req.header('accept')},${query.get('accept')}`);
+      /^\s*(application\/pdf|video\/mp4)/.test(query.get('accept') ?? req.header('accept'));
     if (stat?.isDirectory() || document) {
       next('route');
       return;
