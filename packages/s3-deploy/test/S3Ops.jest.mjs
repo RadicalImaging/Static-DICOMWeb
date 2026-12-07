@@ -237,13 +237,33 @@ describe('upload of rendered files', () => {
     const ops = createOps();
     const renamed = await ops.renameRendered(dir, older);
     expect([renamed, fs.existsSync(path.join(dir, `${older}.png`))]).toEqual([
-      `${older}.png`,
+      { file: `${older}.png`, contentType: 'image/png' },
       true,
     ]);
-    expect([ops.fileToKey(renamed), ops.fileToContentType(renamed)]).toEqual([older, 'image/png']);
+    expect([ops.fileToKey(renamed.file), ops.fileToContentType(renamed.file)]).toEqual([
+      older,
+      'image/png',
+    ]);
     expect(ops.fileToKey(`${named}.jpg`)).toBe(named);
     // The file with the extension wins: the older file is not uploaded
     expect(await ops.renameRendered(dir, named)).toBe(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('uploads an older rendered PNG under its old name when the rename fails', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 's3ops-rendered-'));
+    const older = 'studies/1/series/2/instances/3/rendered';
+    fs.mkdirSync(path.dirname(path.join(dir, older)), { recursive: true });
+    fs.writeFileSync(path.join(dir, older), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]));
+    const rename = jest
+      .spyOn(fs.promises, 'rename')
+      .mockRejectedValue(Object.assign(new Error('read-only'), { code: 'EROFS' }));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const renamed = await createOps().renameRendered(dir, older);
+    rename.mockRestore();
+    warn.mockRestore();
+    expect(renamed).toEqual({ file: older, contentType: 'image/png' });
+    expect(createOps().fileToKey(renamed.file)).toBe(older);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });

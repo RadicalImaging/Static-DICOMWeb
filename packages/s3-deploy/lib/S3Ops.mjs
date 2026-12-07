@@ -363,8 +363,11 @@ class S3Ops {
    * The name to upload for an older `rendered` file with no extension (PRX-IMP-37): renamed to
    * the extension of its signature, so that the upload sets the content type of an image
    * (`rendered.png` gets `image/png`). A `rendered` file with an extension next to it wins.
-   * @returns {string|null|undefined} The new relative name, null to skip the file, or
-   *   undefined to upload it unchanged (not an older rendered file, or a dry run)
+   * When the rename fails (for example a read-only source), the file keeps its name, and the
+   * upload uses the type of its signature.
+   * @returns {{file: string, contentType: string}|null|undefined} The relative name and the
+   *   type to upload, null to skip the file, or undefined to upload it unchanged (not an older
+   *   rendered file, or a dry run)
    */
   async renameRendered(dir, file) {
     const fileName = this.toFile(dir, file);
@@ -378,9 +381,14 @@ class S3Ops {
     if (this.options.dryRun) return undefined;
     // A writer can add a rendered file with an extension meanwhile: that file wins
     if (findRenderedFile(fileName)?.file !== fileName) return null;
-    await fs.promises.rename(fileName, `${fileName}${found.extension}`);
+    try {
+      await fs.promises.rename(fileName, `${fileName}${found.extension}`);
+    } catch (e) {
+      console.warn('Cannot rename', fileName, e.code || e.message, '- upload as', found.contentType);
+      return { file, contentType: found.contentType };
+    }
     console.noQuiet?.('Renamed', fileName, 'to', `${fileName}${found.extension}`);
-    return `${file}${found.extension}`;
+    return { file: `${file}${found.extension}`, contentType: found.contentType };
   }
 
   async upload(dir, file, hash, excludeExisting = {}) {
@@ -395,7 +403,7 @@ class S3Ops {
     }
     const renamed = await this.renameRendered(dir, file);
     if (renamed === null) return 'exists';
-    file = renamed ?? file;
+    file = renamed?.file ?? file;
 
     const Key = this.fileToKey(file);
     const fileName = this.toFile(dir, file);
@@ -413,7 +421,7 @@ class S3Ops {
       return 'dryrun';
     }
 
-    const ContentType = this.fileToContentType(file);
+    const ContentType = renamed?.contentType ?? this.fileToContentType(file);
     const Metadata = this.fileToMetadata(file, hash);
     const ContentEncoding = this.fileToContentEncoding(file);
     const isNoCacheKey = Key.match(noCachePattern);
