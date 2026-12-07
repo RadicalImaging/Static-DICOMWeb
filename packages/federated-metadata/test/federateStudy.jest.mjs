@@ -304,6 +304,41 @@ describe('federateStudy', () => {
     expect(() => federateStudy(study(), { root: ROOT, study: 7, layout: 'single' })).toThrow();
   });
 
+  it('FED-U-7: with no patient documents, the study document holds the patient attributes', () => {
+    const patientOf = frame => [frame.PatientName?.[0]?.Alphabetic, frame.PatientID];
+    const expected = ['Doe^Jane', 'MRN-12345'];
+    const id = `identity/original/studies/${STUDY}`;
+    const split = federateStudy(study(), { uids: 'original' }).files;
+    expect([...split.keys()].some(p => p.includes('/patients/'))).toBe(false);
+    for (const { DisplaySetUID, series } of split.get(
+      `content/${STUDY}/views/default/index.json`
+    )) {
+      const seriesIndex = split.get(`${id}/series/index.json`);
+      const reader = frameReader(
+        split.get(`content/${STUDY}/displaysets/${DisplaySetUID}/metadata.json`),
+        split.get(`${id}/instances/${DisplaySetUID}.json`),
+        split.get(`${id}/series/${seriesIndex.find(s => s.series === series).identity}`),
+        split.get(`${id}/index.json`),
+        split.get(`${id}/patient-study.json`)
+      );
+      expect(patientOf(reader.frame(0))).toEqual(expected);
+    }
+    const root = `studies/${STUDY}/federated`;
+    const single = federateStudy(study(), { uids: 'original', layout: 'single' }).files;
+    const query = single.get(`${root}/series.json`);
+    expect(query._links.patient).toBeUndefined();
+    for (const s of query.series) {
+      for (const d of s.displaySets) {
+        const reader = frameReader(
+          single.get(`${root}/${d.href}`),
+          s.document,
+          single.get(`${root}/study.json`)
+        );
+        expect(patientOf(reader.frame(0))).toEqual(expected);
+      }
+    }
+  });
+
   it('FED-U-8: a new instance keeps the numbers of the earlier instances', () => {
     const first = federateStudy(study(), { root: ROOT, study: 7 });
     const more = [...study(), ctInstance(0, 'AXIAL', 2.5)];

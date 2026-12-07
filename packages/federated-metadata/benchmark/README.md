@@ -23,7 +23,7 @@ This report gives the current results only.
 - **Files.** The single layout needs 2 files more than DICOMweb for each study (the study file and
   the patient file), and 1 more for each extra display set when a series splits (enhanced: +31
   files for 9 studies). It needs two request rounds, the same as DICOMweb. The split layout
-  needs 2–3 times the files of DICOMweb, and three request rounds. Neither layout is slower than
+  needs 2–4 times the files of DICOMweb, and three request rounds. Neither layout is slower than
   DICOMweb by 25 ms or more.
 - **No gain yet.** SEG and RTSTRUCT (rtsegs, ctrt) stay about the same size, because the contour
   data and the segment sequences are inline. The bulk-data form of a large sequence (proposal Q10)

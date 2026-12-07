@@ -1288,9 +1288,11 @@ the open parts here, and the decided parts in §12.
 <a id="q3"></a>**Q3. References and the display-set UID.** The decided parts are in
 [§12](#q3-closed). Still open:
 
-- The display-set UID: this proposal now makes it from a hash of the frame paths of the display
-  set, with no secret (see [§3](#the-display-set-uid)). Is that the right choice, now that the
-  frame paths and the content UIDs carry the references?
+- The display-set UID: this proposal now makes it from a hash of the study UID, the rule id and
+  the frame paths of the display set, with no secret (see [§3](#the-display-set-uid)). The study
+  UID is the content study UID, or the original `StudyInstanceUID` when the documents keep the
+  original UIDs. Is that the right choice, now that the frame paths and the content UIDs carry the
+  references?
 - The UID index and the instance maps of the `original` profile both map to the original UIDs.
   Can the instance maps of the `original` profile come from the UID index, so that the writer
   keeps one source?
@@ -1350,8 +1352,9 @@ in the content:
 - the times (`TM`) `SeriesTime`, `AcquisitionTime` and `ContentTime`;
 - the free-text patient attributes `AdditionalPatientHistory` and `MedicalAlerts`.
 
-<a id="q20"></a>**Q20. The display-set UID and new data.** The display-set UID is a hash of the rule
-id and of all the frame paths of the display set. A display set that gets a new instance gets a new
+<a id="q20"></a>**Q20. The display-set UID and new data.** The display-set UID is a hash of the study
+UID (the content study UID, or the original `StudyInstanceUID` when the documents keep the original
+UIDs), the rule id and all the frame paths of the display set. A display set that gets a new instance gets a new
 UID, and the file of the old UID stays. The content UIDs and the frame paths do not change. Must
 the display-set UID stay the same when a display set gets new frames, for example a hash of the
 rule id and of the first frame path only? How does the writer remove a display-set file that no
@@ -1369,7 +1372,7 @@ proposal comes here.
   study data is stored in some place, but the default archive component does not have to
   include it.
 - `create` and `update` write the patient documents of the `original` profile by default.
-  `--no-patient` skips them.
+  `--no-patient` skips them. The patient attributes then go into the study document.
 - Each patient document is written as a naturalized document and as a FHIR `Patient` resource
   (see [§6.5](#65-patient-documents)). One R5 file is sufficient.
 - When studies have different patient attributes, the newest study wins locally. Later, an

@@ -82,13 +82,16 @@ export function createMain(studyUIDs, options) {
       continue;
     }
     const study = (studies.studies[studyUID] ??= studies.next++);
-    const uidIndex = readJson(
-      path.join(output, 'local', 'studies', String(study), 'uid-index.json')
-    );
     const result = federateStudy(instances, {
       ...(layout === 'single'
         ? { uids: 'original', layout }
-        : { root: config.root, study, uidIndex }),
+        : {
+            root: config.root,
+            study,
+            uidIndex: readJson(
+              path.join(output, 'local', 'studies', String(study), 'uid-index.json')
+            ),
+          }),
       splitRules,
       patientSalt: patient ? config.patientSalt : undefined,
     });

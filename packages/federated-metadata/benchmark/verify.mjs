@@ -46,10 +46,15 @@ for (const studyUID of fs
       : frameReader(ds, im, sid, study, patientStudy, patient);
     const indexes = new Set([n - 1]);
     for (let i = 0; i < n; i += stride) indexes.add(i);
+    const singleDs =
+      single && one.get(`studies/${studyUID}/federated/displaysets/${d.DisplaySetUID}.json`);
     for (const i of indexes) {
       const got = reader.frame(i);
       const source = bySop.get(got.SOPInstanceUID);
-      const view = data.frameDataset(source, frameAtNumber(ds, im, i));
+      const frameNumber = single
+        ? frameAtNumber(singleDs._indexes, singleDs._frames.frame, i)
+        : frameAtNumber(ds._indexes, im._frame, i);
+      const view = data.frameDataset(source, frameNumber);
       const extra = [];
       for (const k in got) if (!k.startsWith('_') && !(k in view)) extra.push(k);
       for (const k of extra) {
@@ -77,6 +82,6 @@ console.log(
   JSON.stringify(byKey)
 );
 
-function frameAtNumber(ds, im, i) {
-  return frameAt(i, { _indexes: ds._indexes, F: { frame: im._frame } }).frame;
+function frameAtNumber(_indexes, frame, i) {
+  return frameAt(i, { _indexes, F: { frame } }).frame;
 }

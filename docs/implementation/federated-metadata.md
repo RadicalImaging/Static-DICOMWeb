@@ -47,7 +47,8 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   (`content/<StudyInstanceUID>/`), and the result has no `local/` file. The document structure,
   the groups, the tiers and the frame paths (`_frames`) are the same as with content UIDs. The
   display-set UID is different from the display-set UID with content UIDs, because the study UID
-  in its hash is different (FED-I-11). The command uses content UIDs, except with `--layout single` (FED-I-19).
+  in its hash is different (FED-I-11). The command uses content UIDs, except with
+  `--layout single` (FED-I-19).
 - **FED-I-19** (FED-U-18) With `layout: 'single'` (only with `uids: 'original'`), `federateStudy`
   writes these files, and no `content/`, `identity/` or `local/` file:
   - `studies/<StudyInstanceUID>/federated/series.json`: the series query. `_links.study` and
@@ -55,7 +56,7 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
     index, the series identity groups in `document`, and a `displaySets` list with the fields of
     the view and an `href`.
   - `studies/<StudyInstanceUID>/federated/study.json`: the study groups and the Patient Study
-    groups.
+    groups. When there is no patient salt, the file also holds the `Patient` groups (FED-I-8).
   - `studies/<StudyInstanceUID>/federated/displaysets/<DisplaySetUID>.json`: the groups of the
     display set and of its instance map, with `_indexes`, `_frames` and `_vrMap` of the display
     set, and `_meta.format` `federated-displayset-single`. The two documents have no attribute in
@@ -137,8 +138,9 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   object, the patient document. A frame that has no element of a private block gets no block.
 
   (FED-U-10) The reader throws an error when a document has a `_meta.version` that is not a known
-  version (`0.1`). Each federated document that is an object has `_meta` with `format` and
-  `version`. The view index and the series index are arrays, and have no `_meta` yet.
+  version (`0.1`). Each federated document that is an object, except the FHIR `Patient` resource,
+  has `_meta` with `format` and `version`. The view index and the series index are arrays, and
+  have no `_meta` yet.
 
 - **FED-I-18** (FED-U-2, FED-U-3) `frameReader(...documents)` (class `DisplaySetReader`) is the
   reader for a client. It takes the documents in the order of FED-I-3, and resolves them one time
@@ -169,9 +171,8 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   data and the functional group sequences). An attribute that the table does not list follows its
   VR: a UID that is not a class UID, and a date (`DA`, `DT`), go to the instance map. So
   `FrameOfReferenceUID` is in the instance map, and a client with no profile does not get it
-  (proposal Q18). A person
-  name goes to the series identity. The rest is content. The table is a hand-made start. It must
-  grow to PS3.15 Annex E before version 1.
+  (proposal Q18). A person name goes to the series identity. The rest is content. The table is a
+  hand-made start. It must grow to PS3.15 Annex E before version 1.
 - **FED-I-12** (FED-U-4, FED-U-6) In a content sequence, the writer changes each identifying UID
   (a `UI` attribute that is not a class UID) of the study, of a series or of an instance to its
   content UID. When a sequence holds any other identifying UID (for example a reference to an
@@ -200,6 +201,11 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   of each study into the existing document. The study with the latest `StudyDate` and `StudyTime`
   gives the patient attributes. The study list holds each study one time. The merge throws an
   error when the existing document has a `_meta.version` that is not the current format version.
+
+  When there is no patient salt (no `patientSalt`, or `--no-patient` in the command), the writer
+  makes no patient document. The study document of the profile then holds the `Patient` groups of
+  the first instance, so the reader finds the patient attributes in the study document (FED-I-3).
+  FED-I-17 still compares each frame with the first instance.
 
   The study document of the profile has these relative links in `_links`: `content`, `series`,
   `instances`, `patientStudy`, and `patient` when there is a patient document
@@ -275,7 +281,8 @@ local/config.json                                                   root, salt (
 - `federateStudy` on a CT study with a scout, an axial stack and an enhanced multi-frame series:
   the display sets (FED-U-1), no identity and no original UID in the content (FED-U-4), the frames
   of the content and the instance map give back the original attributes (FED-U-3), references
-  (FED-U-6), the patient and FHIR documents (FED-U-7), stable numbers after a new instance
+  (FED-U-6), the patient and FHIR documents, and the patient attributes in the study document when
+  there is no patient document (FED-U-7), stable numbers after a new instance
   (FED-U-8), the original-UID mode (FED-U-16), the single layout (FED-U-18), the rejection of an
   unknown format version (FED-U-10), and a study or patient value that differs in one instance
   (FED-U-3, FED-I-17).

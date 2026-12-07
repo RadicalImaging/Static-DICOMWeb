@@ -277,7 +277,8 @@ export function mergePatientDocument(existing, incoming) {
  * @param {string} [options.root] - the UID root of the local system; required for content UIDs
  * @param {number} [options.study] - the study number; required for content UIDs
  * @param {Object} [options.uidIndex] - the UID index of an earlier run, to keep the numbers
- * @param {string} [options.patientSalt] - the salt of the patientKey; no patient documents when absent
+ * @param {string} [options.patientSalt] - the salt of the patientKey; when absent, no patient
+ * documents, and the study document holds the patient attributes
  * @param {Object} [options.splitRules] - a `@cornerstonejs/metadata` split rule set
  * @param {string} [options.profile='original'] - the profile id
  * @param {'split'|'single'} [options.layout='split'] - `single` (FED-I-19) needs `uids: 'original'`
@@ -385,7 +386,11 @@ export function federateStudy(instances, options) {
     : undefined;
   files.set(`${profileRoot}/index.json`, {
     _meta: meta('federated-study'),
-    ...toGroups(entriesOfTier(first, TIER.STUDY)),
+    // FED-I-8: with no patient document, the study document holds the patient attributes.
+    ...toGroups([
+      ...entriesOfTier(first, TIER.STUDY),
+      ...(patientKey ? [] : entriesOfTier(first, TIER.PATIENT)),
+    ]),
     _summary: {
       ModalitiesInStudy: modalities,
       NumberOfStudyRelatedSeries: bySeries.size,
