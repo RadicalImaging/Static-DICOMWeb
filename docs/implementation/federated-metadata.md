@@ -37,9 +37,10 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   the default, or `original`, see FED-I-16), `root` (the UID root of the local system), `study`
   (the study number), `uidIndex` (the UID index of an earlier run), `patientSalt`, `splitRules`,
   `profile` (default `original`) and `layout` (`split`, the default, or `single`, see FED-I-19).
-  `root` and `study` are required for `uids: 'content'`. The result is
-  `{ files, uidIndex, patientKey }`, with no `uidIndex` for the single layout. `files` is a `Map` from a relative path to a JSON document. A
-  path has no `.gz`. The API does no I/O.
+  `root` and `study` are required for `uids: 'content'`. An unknown `uids` or `layout` value
+  throws an error. The result is `{ files, uidIndex, patientKey }`, with no `uidIndex` for the
+  single layout. `files` is a `Map` from a relative path to a JSON document. A path has no `.gz`.
+  The API does no I/O.
 - **FED-I-16** (FED-U-16) With `uids: 'original'`, `federateStudy` keeps the original UIDs. Each
   UID in a content sequence stays as it is, also a UID outside the study, so no attribute moves to
   the instance map for a reference. The content paths use the `StudyInstanceUID`
@@ -56,17 +57,23 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
     groups.
   - `studies/<StudyInstanceUID>/federated/displaysets/<DisplaySetUID>.json`: the groups of the
     display set and of its instance map, with `_indexes`, `_frames` and `_vrMap` of the display
-    set. The two documents have no attribute in common (FED-I-6), so the join changes no value.
+    set, and `_meta.format` `federated-displayset-single`. The two documents have no attribute in
+    common (FED-I-6), so the join changes no value.
   - `patients/<patientKey>/index.json` and `patient.fhir.json`, when there is a patient salt.
 
-  The reader order is the display-set file, the series `document`, the study file, the patient
-  file. The paths sit under `studies/` like the DICOMweb tree, so a deployment can write them into
-  the DICOMweb tree itself. `federatedmetadata create --layout single` writes this layout.
+  A client reads the series query first. The series query links the study file, the patient file
+  and one file for each display set, and the client reads these files in parallel. So the client
+  gets each frame in two request rounds. The reader order is the display-set file, the series
+  `document`, the study file, the patient file. The paths sit under `studies/` like the DICOMweb
+  tree, so a deployment can write them into the DICOMweb tree itself.
+  `federatedmetadata create --layout single` writes this layout. The command also writes
+  `<output>/local/` with the patient salt (FED-I-14). A deployment must not publish `local/`, also
+  when the output root is the DICOMweb tree.
 - **FED-I-13** (FED-U-10, FED-U-11) `federatedmetadata create [studyUIDs...] --dicomdir <tree>
-  --output <root> [--split-rules <file>] [--no-patient] [--layout split|single]` reads the series metadata of a DICOMweb
-  tree (`studies/<uid>/series/<uid>/metadata.gz`), and writes the files of `federateStudy` into the
-  separate output root, gzipped, as `<path>.gz`. It writes each file to a temporary name first,
-  then renames the file. Only one writer runs on an output root at one time.
+  --output <root> [--split-rules <file>] [--no-patient] [--layout split|single]` reads the series
+  metadata of a DICOMweb tree (`studies/<uid>/series/<uid>/metadata.gz`), and writes the files of
+  `federateStudy` into the separate output root, gzipped, as `<path>.gz`. It writes each file to a
+  temporary name first, then renames the file. Only one writer runs on an output root at one time.
 - **FED-I-14** The command keeps the private state in `<output>/local/`:
   - `config.json.gz`: the UID root (`2.25.` and a UUID, made at the first run) and the patient
     salt (32 random bytes). Later runs use the same values.
@@ -126,6 +133,10 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   display set, the instance map, the series identity, the study document, the Patient Study
   object, the patient document. A frame that has no element of a private block gets no block.
 
+  (FED-U-10) The reader throws an error when a document has a `_meta.version` that is not a known
+  version (`0.1`). Each federated document that is an object has `_meta` with `format` and
+  `version`. The view index and the series index are arrays, and have no `_meta` yet.
+
 - **FED-I-18** (FED-U-2, FED-U-3) `frameReader(...documents)` (class `DisplaySetReader`) is the
   reader for a client. It takes the documents in the order of FED-I-3, and resolves them one time
   into a map from each attribute to its encoded value. `frame(i)` gives a frame on demand: a thin
@@ -135,9 +146,10 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   the attributes that the caller reads; `for...in`, `Object.keys` and `JSON.stringify` decode
   each attribute. The view keeps no copy of a read value, because a cache for each frame costs more
   memory than the decode costs time (sm, 861 923 frames, 7 attributes read from each frame:
-  170 MB with a `Map` cache, 246 MB with a plain-object cache, 43 MB with no cache). It keeps only the values that the caller sets, on that frame only. A value that is the
-  same on each frame comes back as the same shared object, and a value that changes from frame to
-  frame is a new object on each read, so a client changes a value by assignment, not in place.
+  170 MB with a `Map` cache, 246 MB with a plain-object cache, 43 MB with no cache). It keeps only
+  the values that the caller sets, on that frame only. A value that is the same on each frame
+  comes back as the same shared object, and a value that changes from frame to frame is a new
+  object on each read, so a client changes a value by assignment, not in place.
   `frameAt` gives the same attributes as a plain object, for one frame.
 
 ### Groups and tiers
@@ -152,7 +164,9 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
 - **FED-I-6** (FED-U-4, FED-U-5) `tierOf(keyword)` selects the document of a top-level attribute:
   patient, Patient Study, study, series identity, instance map, content, or dropped (the pixel
   data and the functional group sequences). An attribute that the table does not list follows its
-  VR: a UID that is not a class UID, and a date (`DA`, `DT`), go to the instance map. A person
+  VR: a UID that is not a class UID, and a date (`DA`, `DT`), go to the instance map. So
+  `FrameOfReferenceUID` is in the instance map, and a client with no profile does not get it
+  (proposal Q18). A person
   name goes to the series identity. The rest is content. The table is a hand-made start. It must
   grow to PS3.15 Annex E before version 1.
 - **FED-I-12** (FED-U-4, FED-U-6) In a content sequence, the writer changes each identifying UID
@@ -196,7 +210,9 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   with the value encoding.
 - **FED-I-11** (FED-U-1) The display-set UID is `2.25.` and a UUID (version 8) made from SHA-256
   of the rule id and the frame paths of the display set. The same frames and the same rule give
-  the same UID. The hash needs no secret, because the frame paths are local numbers.
+  the same UID. The hash needs no secret, because the frame paths are local numbers. A display set
+  that gets a new instance has other frame paths, so it gets a new UID. The writer does not remove
+  the file of the old display-set UID (proposal Q20).
 - **FED-I-15** (FED-U-1) The split uses `groupInstancesBySplitRules` and
   `defaultDisplaySetSplitRules` of `@cornerstonejs/metadata`, for each series. The instances that
   match no rule make one display set with the rule id `unmatched`. A multi-frame instance gives one
@@ -223,6 +239,17 @@ identity/original/patients/<patientKey>/patient.fhir.json       FHIR Patient res
 local/studies/<study>/uid-index.json                            UID index (private)
 ```
 
+The paths of the single layout (FED-I-19):
+
+```text
+studies/<StudyInstanceUID>/federated/series.json                    series query
+studies/<StudyInstanceUID>/federated/study.json                     study, Patient Study
+studies/<StudyInstanceUID>/federated/displaysets/<displaySetUID>.json   display set
+patients/<patientKey>/index.json                                    patient document
+patients/<patientKey>/patient.fhir.json                             FHIR Patient resource
+local/config.json                                                   root, salt (private)
+```
+
 ## Tests
 
 `packages/federated-metadata/test/` (run `pnpm --filter @radicalimaging/federated-metadata test`):
@@ -235,8 +262,11 @@ local/studies/<study>/uid-index.json                            UID index (priva
   the display sets (FED-U-1), no identity and no original UID in the content (FED-U-4), the frames
   of the content and the instance map give back the original attributes (FED-U-3), references
   (FED-U-6), the patient and FHIR documents (FED-U-7), stable numbers after a new instance
-  (FED-U-8), the original-UID mode (FED-U-16), the single layout (FED-U-18), and a study or patient value that differs in one
-  instance (FED-U-3, FED-I-17).
+  (FED-U-8), the original-UID mode (FED-U-16), the single layout (FED-U-18), the rejection of an
+  unknown format version (FED-U-10), and a study or patient value that differs in one instance
+  (FED-U-3, FED-I-17).
+- `createMain` with the single layout merges two studies of one patient into one patient document
+  (FED-U-7).
 
 A manual check: `federatedmetadata create --dicomdir testdata/dicomweb --output <tmp>` writes the
 four test studies, and no content file holds an original UID or a patient ID.

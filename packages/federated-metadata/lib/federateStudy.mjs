@@ -2,12 +2,12 @@ import crypto from 'node:crypto';
 import { data } from 'dcmjs';
 import { groupInstancesBySplitRules, defaultDisplaySetSplitRules } from '@cornerstonejs/metadata';
 import { encodeValues } from './format/encodeValues.mjs';
-import { ABSENT, valueAt } from './format/valueAt.mjs';
+import { ABSENT, valueAt, FORMAT_VERSION } from './format/valueAt.mjs';
 import { toGroups, isPrivateBlockKey, GROUP_TABLE_VERSION } from './format/groups.mjs';
 import { tierOf, TIER, isIdentifyingUid } from './tiers.mjs';
 import { toFhirPatient } from './fhirPatient.mjs';
 
-export const FORMAT_VERSION = '0.1';
+export { FORMAT_VERSION };
 
 /** `2.25.` and a UUID (version 8) made from a SHA-256 hash of `text` (FED-I-11). */
 export function uidFromHash(text) {
@@ -260,11 +260,11 @@ export function mergePatientDocument(existing, incoming) {
 /**
  * Makes the federated documents of one study, in memory (FED-I-1).
  *
- * @param {Object[]} instances - the naturalized instances of one study (dcmjs 1.x)
  * With `uids: 'original'` (FED-I-16), the documents keep the original UIDs: no root, no study
  * number and no UID index file are needed, and the content paths use the StudyInstanceUID. Use it
  * in memory only, never for content that is published (FED-U-16).
  *
+ * @param {Object[]} instances - the naturalized instances of one study (dcmjs 1.x)
  * @param {Object} options
  * @param {'content'|'original'} [options.uids='content'] - the UIDs in the documents
  * @param {string} [options.root] - the UID root of the local system; required for content UIDs
@@ -287,6 +287,8 @@ export function federateStudy(instances, options) {
     profile = 'original',
     layout = 'split',
   } = options;
+  if (!['content', 'original'].includes(uids)) throw new Error(`Unknown uids: ${uids}`);
+  if (!['split', 'single'].includes(layout)) throw new Error(`Unknown layout: ${layout}`);
   const original = uids === 'original';
   if (layout === 'single' && !original)
     throw new Error("layout: 'single' needs uids: 'original' (FED-U-18)");
@@ -325,13 +327,13 @@ export function federateStudy(instances, options) {
       instanceMap._meta.profile = profile;
       files.set(`${contentRoot}/displaysets/${displaySetUID}/metadata.json`, displaySet);
       files.set(`${profileRoot}/instances/${displaySetUID}.json`, instanceMap);
-      const first = frames[0].dataset;
+      const head = frames[0].dataset;
       viewIndex.push({
         DisplaySetUID: displaySetUID,
-        SeriesNumber: first.SeriesNumber,
-        Modality: first.Modality,
-        SeriesDescription: first.SeriesDescription,
-        SOPClassUID: first.SOPClassUID,
+        SeriesNumber: head.SeriesNumber,
+        Modality: head.Modality,
+        SeriesDescription: head.SeriesDescription,
+        SOPClassUID: head.SOPClassUID,
         NumberOfFrames: frames.length,
         rule: ruleId,
         series: series.get(seriesUID).series,
@@ -341,21 +343,23 @@ export function federateStudy(instances, options) {
   }
   files.set(`${contentRoot}/views/default/index.json`, viewIndex);
 
+  const meta = format => ({ format, version: FORMAT_VERSION, profile });
   // Series index and the shared series identity objects (FED-I-7)
   const identities = [];
   const seriesIndex = [];
   for (const [seriesUID, list] of bySeries) {
-    const first = list[0];
-    const identity = toGroups(
-      entriesOfTier(first, TIER.SERIES).filter(([k]) => k !== 'SeriesInstanceUID')
-    );
+    const head = list[0];
+    const identity = {
+      _meta: meta('federated-series-identity'),
+      ...toGroups(entriesOfTier(head, TIER.SERIES).filter(([k]) => k !== 'SeriesInstanceUID')),
+    };
     const text = JSON.stringify(identity);
     let n = identities.indexOf(text) + 1;
     if (!n) n = identities.push(text);
     seriesIndex.push({
       SeriesInstanceUID: seriesUID,
-      SeriesNumber: first.SeriesNumber,
-      Modality: first.Modality,
+      SeriesNumber: head.SeriesNumber,
+      Modality: head.Modality,
       NumberOfSeriesRelatedInstances: list.length,
       series: series.get(seriesUID).series,
       identity: `identity/${n}.json`,
@@ -367,7 +371,6 @@ export function federateStudy(instances, options) {
   files.set(`${profileRoot}/series/index.json`, seriesIndex);
 
   const modalities = [...new Set(instances.map(i => i.Modality).filter(Boolean))];
-  const meta = format => ({ format, version: FORMAT_VERSION, profile });
   files.set(`${profileRoot}/index.json`, {
     _meta: meta('federated-study'),
     ...toGroups(entriesOfTier(first, TIER.STUDY)),
@@ -383,10 +386,10 @@ export function federateStudy(instances, options) {
       patientStudy: 'patient-study.json',
     },
   });
-  files.set(
-    `${profileRoot}/patient-study.json`,
-    toGroups(entriesOfTier(first, TIER.PATIENT_STUDY))
-  );
+  files.set(`${profileRoot}/patient-study.json`, {
+    _meta: meta('federated-patient-study'),
+    ...toGroups(entriesOfTier(first, TIER.PATIENT_STUDY)),
+  });
 
   let patientKey;
   if (patientSalt) {
@@ -464,7 +467,7 @@ function singleLayout(split, studyUID, profile) {
     const im = split.get(`${id}/instances/${DisplaySetUID}.json`);
     const { _meta, _indexes, _frames, _vrMap } = ds;
     files.set(`${root}/displaysets/${DisplaySetUID}.json`, {
-      _meta: { ..._meta, uids: 'original', profile },
+      _meta: { ..._meta, format: 'federated-displayset-single', uids: 'original', profile },
       ...joinGroups(ds, im),
       _indexes,
       _frames,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { createMain } from '../lib/createMain.mjs';
 
 const program = new Command();
@@ -16,10 +16,13 @@ program
   .requiredOption('--output <path>', 'the root of the federated files')
   .option('--split-rules <file>', 'a JSON split rule set of @cornerstonejs/metadata')
   .option('--no-patient', 'do not write the patient documents')
-  .option(
-    '--layout <layout>',
-    'split (content and identity tiers) or single (original UIDs; serve with the DICOMweb access)',
-    'split'
+  .addOption(
+    new Option(
+      '--layout <layout>',
+      'split (content and identity tiers) or single (original UIDs; serve with the DICOMweb access)'
+    )
+      .choices(['split', 'single'])
+      .default('split')
   )
   .action((studyUIDs, opts) => {
     const splitRules = opts.splitRules
@@ -27,7 +30,8 @@ program
       : undefined;
     const written = createMain(studyUIDs, { ...opts, splitRules });
     for (const { studyUID, study, files } of written) {
-      console.log(`study ${study}: ${files} documents for ${studyUID}`);
+      const label = opts.layout === 'single' ? 'study' : `study ${study}`;
+      console.log(`${label}: ${files} documents for ${studyUID}`);
     }
   });
 

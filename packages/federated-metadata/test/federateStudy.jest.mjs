@@ -198,7 +198,7 @@ describe('federateStudy', () => {
       gender: 'female',
       birthDate: '1970-04-12',
     });
-    expect(files.get(`identity/original/studies/${STUDY}/patient-study.json`)).toEqual({
+    expect(files.get(`identity/original/studies/${STUDY}/patient-study.json`)).toMatchObject({
       PatientStudy: { PatientAge: '056Y' },
     });
   });
@@ -226,6 +226,13 @@ describe('federateStudy', () => {
       '19700412',
       null,
     ]);
+  });
+
+  it('FED-U-10: the reader rejects a format version that it does not know', () => {
+    const doc = files.get(`identity/original/studies/${STUDY}/index.json`);
+    expect(() => frameAt(0, { ...doc, _meta: { ...doc._meta, version: '9.0' } })).toThrow(
+      /version 9\.0/
+    );
   });
 
   it('FED-U-16: in memory, the documents can keep the original UIDs', () => {

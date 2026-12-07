@@ -94,7 +94,7 @@ export function createMain(studyUIDs, options) {
     });
     for (const [file, value] of result.files) {
       let doc = value;
-      if (file.endsWith('/index.json') && file.includes('/patients/')) {
+      if (/(^|\/)patients\/[^/]+\/index\.json$/.test(file)) {
         doc = mergePatientDocument(readJson(path.join(output, file)), value);
         const fhirFile = file.replace(/index\.json$/, 'patient.fhir.json');
         result.files.set(

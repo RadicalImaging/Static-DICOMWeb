@@ -3,6 +3,10 @@
  * This module moves to `@dcmjs-org/federated` when that library exists.
  */
 
+/** The format version that the writer gives, and the versions that the reader accepts (FED-U-10). */
+export const FORMAT_VERSION = '0.1';
+const KNOWN_VERSIONS = [FORMAT_VERSION];
+
 const FORM_KEYS = [
   '_value',
   '_values',
@@ -156,6 +160,9 @@ function resolve(documents) {
   let vrMap;
   for (const doc of documents) {
     if (!doc) continue;
+    const version = doc._meta?.version;
+    if (version !== undefined && !KNOWN_VERSIONS.includes(version))
+      throw new Error(`Unknown federated format version ${version} (FED-U-10)`);
     for (const [name, index] of Object.entries(doc._indexes ?? {})) {
       if (!(name in indexes)) indexes[name] = index;
     }

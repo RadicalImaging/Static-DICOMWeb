@@ -1280,6 +1280,7 @@ the open parts here, and the decided parts in §12.
 | Q1, Q2, Q4, Q5, Q6, Q8, Q10, Q11, Q12, Q13, Q14, Q16 | closed |
 | Q3, Q9, Q15, Q17 | partly closed |
 | Q7 | open, deferred |
+| Q18, Q19, Q20 | open |
 
 <a id="q3"></a>**Q3. References and the display-set UID.** The decided parts are in
 [§12](#q3-closed). Still open:
@@ -1322,6 +1323,30 @@ images can select the value.
   single layout also use a separate root, or can it go into the DICOMweb tree?
 - The patient file is at `patients/<patientKey>/` at the root. Is that the correct location when
   the single layout goes into the DICOMweb tree?
+
+<a id="q18"></a>**Q18. Content UIDs for the other UIDs of a study.** The writer gives a content UID
+only to the study, the series and the instances. Each other UID of the study, for example
+`FrameOfReferenceUID`, goes to the instance map. So a client that reads no profile does not get
+the frame of reference of a series, and that client cannot register one series to another series.
+How does the writer give these UIDs a content UID? The options:
+
+- A hash of the original UID with a local secret. The writer needs no state, but the hash needs a
+  secret, like the patientKey.
+- A numbered slot in the UID index, for example `<root>.<study>.0.<n>`. The UID stays short, and
+  the UID index gives the original UID back.
+
+<a id="q19"></a>**Q19. Private blocks and identity inside sequences.** The content keeps the private
+blocks, and the sequences that hold a name or a date (`PN`, `DA`, `DT`) in an item, for example the
+`ContentSequence` of a structured report. The specification puts these values outside the scope of
+the first version. Must the writer move the private blocks, and each sequence with a nested `PN`,
+`DA` or `DT` value, to the instance map by default?
+
+<a id="q20"></a>**Q20. The display-set UID and new data.** The display-set UID is a hash of the rule
+id and of all the frame paths of the display set. A display set that gets a new instance gets a new
+UID, and the file of the old UID stays. The content UIDs and the frame paths do not change. Must
+the display-set UID stay the same when a display set gets new frames, for example a hash of the
+rule id and of the first frame path only? How does the writer remove a display-set file that no
+view lists any more?
 
 ## 12. Closed questions
 
