@@ -20,10 +20,14 @@ const noMatch = () =>
     headers: { 'Content-Type': 'application/dicom+json', 'Cache-Control': SHORT_CACHE },
   });
 
-/** An upstream search; an upstream 404 is a search with no match, as 204 is (D15) */
+/**
+ * An upstream search; an upstream 404 is a search with no match, as 204 is (D15). The log line
+ * lets an operator see a wrong upstream URL, which also gives 404 for each search.
+ */
 const search = (context, path, query) =>
   context.upstream.search(path, query).catch(error => {
     if (error instanceof DicomWebFetchError && error.status === 404) {
+      console.warn('Upstream 404, answered as no match', path, JSON.stringify(query));
       return [];
     }
     throw error;

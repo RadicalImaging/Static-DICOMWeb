@@ -32,7 +32,8 @@ export const handler = awslambda.streamifyResponse(async (event, responseStream)
   });
   // Lambda sends the status and headers only on the first write; with no body bytes it sends 200.
   stream.write('');
-  if (response.body) {
+  // A HEAD answer has no body (RFC 9110 9.3.2), as in the local server
+  if (response.body && event.requestContext.http.method !== 'HEAD') {
     await pipeline(Readable.fromWeb(response.body), stream);
   } else {
     stream.end();

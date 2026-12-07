@@ -178,8 +178,13 @@ describe('metadata and query handlers', () => {
     if (upstreamUrl) {
       responses[upstreamUrl] = null;
     }
+    requests.length = 0;
     const response = await fetch(`${proxyUrl}/${query}`);
     expect(response.status).toBe(status);
+    // The stub answers 204 only for this URL; any other URL gets 404
+    if (upstreamUrl) {
+      expect(requests).toEqual([upstreamUrl]);
+    }
     expect(response.headers.get('cache-control')).toBe('max-age=60');
     // The 404 has the error body of every proxy error (PRX-IMP-25)
     expect(response.headers.get('content-type')).toBe(

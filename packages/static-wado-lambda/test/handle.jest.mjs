@@ -24,7 +24,7 @@ describe('errorResponse', () => {
     expect(response.status).toBe(status);
     expect(response.headers.get('Cache-Control')).toBe(cacheControl);
     expect(response.headers.get('Retry-After')).toBe(retryAfter ?? null);
-    // A client that parses a JSON error body must not fail (PRX-IMP-39)
+    // A client that parses a JSON error body must not fail (PRX-IMP-25)
     expect(response.headers.get('Content-Type')).toBe('application/json');
     expect(await response.json()).toEqual({ status });
   });
