@@ -91,7 +91,7 @@ async function renderRequest(baseDir, params, options) {
         return await renderChosen(baseDir, { ...params, seriesUID }, chosen, options);
       }
     } catch (error) {
-      if (failure instanceof RenderError) {
+      if (failure.name === 'RenderError') {
         failure = error;
       }
     }
@@ -125,7 +125,10 @@ async function renderChosen(baseDir, { studyUID, seriesUID }, chosen, options) {
       transferSyntaxUid: pixelData.transferSyntaxUid,
     },
   ];
-  const stored = await storedImage({ frames, metadata, ...options });
+  // A transcode failure is a render failure, as in renderFrame of the proxy
+  const stored = await storedImage({ frames, metadata, ...options }).catch(error => {
+    throw new RenderError(error);
+  });
   if (stored) {
     return stored;
   }
@@ -252,7 +255,7 @@ export default function createMissingThumbnail(options) {
     } catch (e) {
       console.warn('Thumbnail generation failed:', e?.message || e);
       if (!res.headersSent) {
-        const status = e instanceof RenderError ? 404 : 500;
+        const status = e?.name === 'RenderError' ? 404 : 500;
         res.status(status).json({ error: e?.message || 'Thumbnail not available' });
       }
       return;

@@ -1,7 +1,6 @@
 import { DicomWebFetchError } from '@dcmjs-org/commands/dicomweb-fetch';
 import { Tags } from '@radicalimaging/static-wado-util/dictionary/Tags.mjs';
 import {
-  RenderError,
   THUMBNAIL_OPTIONS,
   hasRenderParameters,
   instanceImage,
@@ -113,7 +112,7 @@ async function renderImage(route, options, context) {
 
 /** True for an error that skips a series: a render error, or an upstream 4xx other than 429 */
 const skipsSeries = error =>
-  error instanceof RenderError ||
+  error?.name === 'RenderError' ||
   (error instanceof DicomWebFetchError &&
     error.status >= 400 &&
     error.status < 500 &&
