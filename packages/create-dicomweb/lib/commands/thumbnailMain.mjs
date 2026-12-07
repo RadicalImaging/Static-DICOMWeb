@@ -4,6 +4,7 @@ import { FileDicomWebReader } from '../instance/FileDicomWebReader.mjs';
 import { FileDicomWebWriter } from '../instance/FileDicomWebWriter.mjs';
 import { Tags } from '@radicalimaging/static-wado-util';
 import { readBulkData } from '@radicalimaging/static-wado-util';
+import { RenderError } from '@radicalimaging/static-wado-util/render/RenderError.mjs';
 import StaticWado from '@radicalimaging/static-wado-creator';
 
 const { getValue } = Tags;
@@ -18,6 +19,7 @@ const { getValue } = Tags;
  */
 async function generateSeriesThumbnails(studyUID, options = {}) {
   const { dicomdir, seriesUid, reader } = options;
+  let failures = 0;
 
   // Step 1: Get list of series to process
   const seriesIndex = await reader.readJsonFile(
@@ -123,7 +125,7 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
       }
 
       // Step 9: Generate thumbnail and write at instance level
-      const writeThumbnailCallback = async (buffer, canvasDest) => {
+      const writeThumbnailCallback = async buffer => {
         if (!buffer) {
           console.warn(
             `No thumbnail buffer generated for series ${targetSeriesUID}, instance ${targetInstanceUID}`
@@ -141,13 +143,13 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
         console.log(`Series thumbnail written successfully for instance ${targetInstanceUID}`);
       };
 
-      // Generate thumbnail using StaticWado's internal method
-      await StaticWado.internalGenerateImage(
-        imageFrame,
-        null, // dataset - not needed when using metadata
-        targetInstanceMetadata,
-        frameTransferSyntaxUid,
-        writeThumbnailCallback
+      await writeThumbnailCallback(
+        await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(e => {
+          console.warn('The cs3d render failed:', e.message);
+          // The command goes on with the other frames, and exits with 1
+          failures++;
+          return undefined;
+        })
       );
 
       console.log(`Series thumbnail generation completed for series ${targetSeriesUID}`);
@@ -163,6 +165,7 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
   try {
     await Promise.all(seriesPromises);
     console.log(`Series thumbnail generation completed for study ${studyUID}`);
+    return failures;
   } catch (error) {
     console.error(`Error generating series thumbnails: ${error.message}`);
     throw error;
@@ -178,7 +181,13 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
  * @param {number} frameNumber - Frame number (1-based, default: 1)
  * @returns {Promise<Object>} - Object with binaryData, transferSyntaxUid, and contentType
  */
-async function readPixelData(baseDir, studyUID, seriesUID, instanceMetadata, frameNumber = 1) {
+export async function readPixelData(
+  baseDir,
+  studyUID,
+  seriesUID,
+  instanceMetadata,
+  frameNumber = 1
+) {
   const pixelDataTag = Tags.PixelData;
   const pixelData = instanceMetadata[pixelDataTag];
 
@@ -230,6 +239,38 @@ async function readPixelData(baseDir, studyUID, seriesUID, instanceMetadata, fra
 }
 
 /**
+ * Renders one frame to a JPEG with cs3d (the render of this command and of the web server).
+ * @param {Uint8Array} imageFrame - The frame bytes
+ * @param {Object} metadata - The instance metadata
+ * @param {string} transferSyntaxUid
+ * @param {{width: number, height: number, quality: number}} [options] - The JPEG size, and the
+ *   quality from 0 to 1; default 256 x 256 at 0.6
+ * @returns {Promise<Buffer>}
+ * @throws {RenderError} when the render fails or gives no image
+ */
+export async function cs3dRender(imageFrame, metadata, transferSyntaxUid, options) {
+  let rendered;
+  try {
+    await StaticWado.internalGenerateImage(
+      imageFrame,
+      null,
+      metadata,
+      transferSyntaxUid,
+      buffer => {
+        rendered = buffer;
+      },
+      options
+    );
+  } catch (error) {
+    throw new RenderError(error);
+  }
+  if (!rendered) {
+    throw new RenderError('The cs3d render gave no image');
+  }
+  return Buffer.from(rendered);
+}
+
+/**
  * Main function for creating thumbnails
  * @param {string} studyUID - Study Instance UID
  * @param {Object} options - Options object
@@ -239,6 +280,7 @@ async function readPixelData(baseDir, studyUID, seriesUID, instanceMetadata, fra
  * @param {number|number[]} [options.frameNumber] - Frame number to use for thumbnail (default: 1) - deprecated, use frameNumbers instead
  * @param {number[]} [options.frameNumbers] - Array of frame numbers to generate thumbnails for (default: [1])
  * @param {boolean} [options.seriesThumbnail] - Generate thumbnails for series (middle SOP instance, middle frame for multiframe)
+ * @returns {Promise<number>} The number of frames whose render failed; the other frames are written
  */
 export async function thumbnailMain(studyUID, options = {}) {
   const { dicomdir, seriesUid, instanceUid, frameNumber, frameNumbers, seriesThumbnail } = options;
@@ -336,6 +378,7 @@ export async function thumbnailMain(studyUID, options = {}) {
 
   let writer = null;
   let lastTransferSyntaxUid = null;
+  let failures = 0;
 
   for (const frameNum of framesToProcess) {
     try {
@@ -377,8 +420,8 @@ export async function thumbnailMain(studyUID, options = {}) {
 
       const thumbnailFilename = framesToProcess.length > 1 ? `thumbnail-${frameNum}` : 'thumbnail';
 
-      // Callback to write thumbnail (receives buffer and canvasDest)
-      const writeThumbnailCallback = async (buffer, canvasDest) => {
+      // Writes the thumbnail; an undefined buffer (the render failed) only logs
+      const writeThumbnailCallback = async buffer => {
         if (!buffer) {
           console.warn(`No thumbnail buffer generated for frame ${frameNum}`);
           return;
@@ -395,12 +438,13 @@ export async function thumbnailMain(studyUID, options = {}) {
         console.log(`Thumbnail written successfully for frame ${frameNum} as ${thumbnailFilename}`);
       };
 
-      await StaticWado.internalGenerateImage(
-        imageFrame,
-        null,
-        targetInstanceMetadata,
-        frameTransferSyntaxUid,
-        writeThumbnailCallback
+      await writeThumbnailCallback(
+        await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(e => {
+          console.warn('The cs3d render failed:', e.message);
+          // The command goes on with the other frames, and exits with 1
+          failures++;
+          return undefined;
+        })
       );
 
       console.log(`Thumbnail generation completed for frame ${frameNum}`);
@@ -413,4 +457,5 @@ export async function thumbnailMain(studyUID, options = {}) {
   console.log(
     `Thumbnail generation completed for study ${studyUID}, series ${targetSeriesUID}, instance ${targetInstanceUID}`
   );
+  return failures;
 }

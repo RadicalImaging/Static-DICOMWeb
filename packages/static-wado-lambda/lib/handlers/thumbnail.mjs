@@ -1,113 +1,217 @@
 import { DicomWebFetchError } from '@dcmjs-org/commands/dicomweb-fetch';
 import { Tags } from '@radicalimaging/static-wado-util/dictionary/Tags.mjs';
+import {
+  THUMBNAIL_OPTIONS,
+  hasRenderParameters,
+  instanceImage,
+  isImage,
+  isWsiVolume,
+  renderFrame,
+  renderOptions,
+  seriesImage,
+  studySeriesOrder,
+} from '@radicalimaging/static-wado-util/render/index.mjs';
+import {
+  unwrapMultipart,
+  uriToKey,
+} from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import { errorResponse } from '../handle.mjs';
-import { storedJson } from '../stores/decodedBody.mjs';
-import { isVideo, loadInstanceMetadata } from './frames.mjs';
-import { seriesMetadata } from './metadata.mjs';
+import { mapLimit } from '../mapLimit.mjs';
+import { route as parseRoute } from '../router.mjs';
+import { decodedBody } from '../stores/decodedBody.mjs';
+import { loadInstanceMetadata, storedFrame } from './frames.mjs';
+import { bulkdata, instanceDir } from './instance.mjs';
+import { loadSeriesMetadata } from './metadata.mjs';
 
-/** The size of the `viewport` that the upstream renders into, as `create-dicomweb thumbnail` */
-const SIZE = 256;
+const JPEG = 'image/jpeg';
+/** The palette data of PALETTE COLOR: red, green, blue */
+const PALETTE_DATA = ['00281201', '00281202', '00281203'];
+/** The frame requests of one render in parallel: the tiles of a pyramid level (PRX-IMP-34) */
+const FRAME_LIMIT = 8;
 
-/** Modalities with no image to render: the OHIF `NON_IMAGE_MODALITIES`, with DOC and KO */
-export const NON_IMAGE_MODALITIES = ['SEG', 'SR', 'DOC', 'PR', 'RTSTRUCT', 'RTPLAN', 'KO'];
-
-/** The stored series metadata, from the metadata handler on a miss; undefined when unknown. */
-async function loadSeriesMetadata(route, context) {
-  const stored = await context.store.get(
-    `studies/${route.studyUID}/series/${route.seriesUID}/metadata`
-  );
-  if (stored) {
-    return storedJson(stored);
+/**
+ * The instance and frames to render (PRX-IMP-34, PRX-IMP-36): the requested frame; frame 1 of
+ * an instance; the middle frame of the middle instance of a series. A whole slide image uses the
+ * image of its pyramid.
+ * @returns {Promise<{metadata: Object, frames: number[], dir: string}|undefined>} undefined
+ *   when unknown; `dir` is the directory of the metadata document, the base of its BulkDataURI
+ */
+async function chooseImage(route, context) {
+  const seriesDir = `studies/${route.studyUID}/series/${route.seriesUID}`;
+  if (!route.sopUID) {
+    const series = await loadSeriesMetadata(route, context);
+    const image = series?.length && seriesImage(series);
+    return image ? { ...image, dir: seriesDir } : undefined;
   }
-  const response = await seriesMetadata(route, undefined, context);
-  return response.ok ? storedJson(response) : undefined;
+  const instance = await loadInstanceMetadata(route, context);
+  if (!instance || route.frames) {
+    return instance && { metadata: instance, frames: route.frames, dir: instanceDir(route) };
+  }
+  const image = instanceImage(
+    instance,
+    isWsiVolume(instance) ? await loadSeriesMetadata(route, context) : undefined
+  );
+  return { ...image, dir: image.metadata === instance ? instanceDir(route) : seriesDir };
+}
+
+/** The bytes of a stored bulkdata key, from the bulkdata handler on a miss (D7) */
+async function bulkdataBytes(key, context) {
+  const hit = await context.store.get(key);
+  let body = hit && decodedBody(hit);
+  if (!hit) {
+    const found = parseRoute(key);
+    const response = found?.kind === 'bulkdata' && (await bulkdata(found, undefined, context));
+    body = response?.ok && Buffer.from(await response.arrayBuffer());
+  }
+  return body && (unwrapMultipart(body)?.[0]?.body ?? body);
 }
 
 /**
- * The JPEG of a series or instance thumbnail: the upstream rendered frame. A series uses its
- * middle instance and middle frame, an instance its first frame.
- * @returns {Promise<Buffer|undefined>} undefined for an unknown instance, a non-image modality,
- *   or a video
+ * A copy of the metadata with each palette data BulkDataURI replaced by InlineBinary, because
+ * `createImage` of cs3d reads the palette only from InlineBinary (PRX-IMP-35). The proxy keeps
+ * the BulkDataURI of an upstream that sends the palette as bulkdata. A palette that the proxy
+ * cannot get stays a BulkDataURI, and the render fails.
  */
-async function renderThumbnail(route, context) {
-  const { studyUID, seriesUID, sopUID } = route;
-  let metadata;
-  if (sopUID) {
-    metadata = await loadInstanceMetadata(route, context);
-  } else {
-    const series = await loadSeriesMetadata(route, context);
-    metadata = series?.[Math.floor(series.length / 2)];
+async function withInlinePalette(metadata, dir, context) {
+  const copy = { ...metadata };
+  for (const tag of PALETTE_DATA.filter(name => metadata[name]?.BulkDataURI)) {
+    const bytes = await bulkdataBytes(uriToKey(metadata[tag].BulkDataURI, dir), context);
+    if (bytes) {
+      copy[tag] = { vr: metadata[tag].vr, InlineBinary: Buffer.from(bytes).toString('base64') };
+    }
   }
-  if (
-    !metadata ||
-    NON_IMAGE_MODALITIES.includes(Tags.getValue(metadata, Tags.Modality)) ||
-    isVideo(metadata)
-  ) {
+  return copy;
+}
+
+/**
+ * The rendered image of a route (PRX-IMP-33 to PRX-IMP-36), from the stored frames (the frames
+ * handler fills a miss, FRAME_LIMIT in parallel).
+ * @returns {Promise<{body: Uint8Array, contentType: string}|undefined>}
+ *   undefined for an unknown instance or frame, a non-image modality, or a video
+ */
+async function renderImage(route, options, context) {
+  const image = await chooseImage(route, context);
+  if (!image || !isImage(image.metadata)) {
     return undefined;
   }
-  const frame = sopUID
-    ? 1
-    : Math.ceil((Number(Tags.getValue(metadata, Tags.NumberOfFrames)) || 1) / 2);
-  const sop = sopUID || Tags.getValue(metadata, Tags.SOPInstanceUID);
-  const response = await context.upstream.request(
-    `studies/${studyUID}/series/${seriesUID}/instances/${sop}/frames/${frame}/rendered?viewport=${SIZE},${SIZE}`,
-    'image/jpeg'
+  const count = Number(Tags.getValue(image.metadata, Tags.NumberOfFrames)) || 1;
+  if (image.frames.some(n => n < 1 || n > count)) {
+    return undefined;
+  }
+  const sopUID = Tags.getValue(image.metadata, Tags.SOPInstanceUID);
+  const found = await mapLimit(image.frames, FRAME_LIMIT, frame =>
+    storedFrame({ ...route, sopUID }, frame, context)
   );
-  return Buffer.from(await response.arrayBuffer());
+  if (found.some(item => !item)) {
+    return undefined;
+  }
+  const frames = found.map(item => item.part);
+  const metadata = await withInlinePalette(image.metadata, image.dir, context);
+  return renderFrame({ frames, metadata, ...options });
 }
+
+/** True for an error that skips a series: a render error, or an upstream 4xx other than 429 */
+const skipsSeries = error =>
+  error?.name === 'RenderError' ||
+  (error instanceof DicomWebFetchError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429);
 
 /**
  * The thumbnail of the first series, by SeriesNumber, that gives one. Non-image modalities are
- * not tried. A series that gives no thumbnail (video, or an upstream 4xx other than 429) is
- * skipped; other upstream errors end the request.
+ * not tried. A series that gives no thumbnail (video, an upstream 4xx other than 429, or a
+ * render error) is skipped; each other error (an upstream 429 or 5xx, a store or network
+ * error) ends the request (PRX-IMP-9).
  */
-async function studyThumbnail(route, context) {
-  const number = series => {
-    const value = Number(Tags.getValue(series, Tags.SeriesNumber) ?? NaN);
-    return Number.isNaN(value) ? Infinity : value;
-  };
-  const candidates = (await context.upstream.search(`studies/${route.studyUID}/series`))
-    .filter(series => !NON_IMAGE_MODALITIES.includes(Tags.getValue(series, Tags.Modality)))
-    .sort((a, b) => number(a) - number(b));
+async function studyThumbnail(route, options, context) {
+  const candidates = studySeriesOrder(
+    await context.upstream.search(`studies/${route.studyUID}/series`)
+  );
   for (const series of candidates) {
     const seriesUID = Tags.getValue(series, Tags.SeriesInstanceUID);
     try {
-      const body = await renderThumbnail({ studyUID: route.studyUID, seriesUID }, context);
-      if (body) {
-        return body;
+      const image = await renderImage({ studyUID: route.studyUID, seriesUID }, options, context);
+      if (image) {
+        return image;
       }
     } catch (error) {
-      const skip =
-        error instanceof DicomWebFetchError && error.status < 500 && error.status !== 429;
-      if (!skip) {
+      if (!skipsSeries(error)) {
         throw error;
       }
+      console.warn('Study thumbnail: series skipped', seriesUID, error.message);
     }
   }
   return undefined;
 }
 
 /**
- * Thumbnail miss (PRX-USR-4, PRX-IMP-9): the upstream rendered frame (`frames/<n>/rendered`
- * with `viewport`), stored as JPEG at the `create-dicomweb thumbnail` key. A study uses the
+ * Stores a JPEG result at `key` (PRX-IMP-37), and answers it. The cache key of CloudFront has
+ * no Accept header, so a JPEG XL answer (for an Accept with `image/jxl`) has `no-store`.
+ */
+async function answer(image, key, context) {
+  if (!image) {
+    return errorResponse({ status: 404 });
+  }
+  const { body, contentType } = image;
+  if (contentType !== JPEG) {
+    return new Response(body, {
+      headers: { 'Content-Type': contentType, 'Cache-Control': 'no-store' },
+    });
+  }
+  if (key) {
+    await context.store.put(key, body, { contentType });
+  }
+  return new Response(body, { headers: { 'Content-Type': contentType } });
+}
+
+/**
+ * Thumbnail miss (PRX-USR-4, PRX-IMP-9): a JPEG for a viewport of 256 x 256, rendered locally
+ * from the stored frames, and stored at the `create-dicomweb thumbnail` key. A study uses the
  * first series that gives a thumbnail. A video instance, and a series or instance of a
- * non-image modality, give 404 with no `rendered` request.
- * shortcut: the upstream renders the frame (the IDC proxy does); a cs3d render is needed only for
- * an upstream with no `rendered`.
+ * non-image modality, give 404 with no frame request. A request with render parameters (the
+ * edge maps it to `thumbnail/parameters`) uses them, and is not stored.
  */
 export async function thumbnail(route, request, context) {
   const { studyUID, seriesUID, sopUID } = route;
-  const body = seriesUID
-    ? await renderThumbnail(route, context)
-    : await studyThumbnail(route, context);
-  if (!body) {
-    return errorResponse({ status: 404 });
+  const parameters = renderOptions(route.query);
+  if (!parameters) {
+    return errorResponse({ status: 400 });
   }
+  const options = {
+    ...parameters,
+    viewport: parameters.viewport ?? THUMBNAIL_OPTIONS.viewport,
+    accept: JPEG,
+  };
+  const image = seriesUID
+    ? await renderImage(route, options, context)
+    : await studyThumbnail(route, options, context);
   const dir = `studies/${studyUID}${seriesUID ? `/series/${seriesUID}` : ''}${
     sopUID ? `/instances/${sopUID}` : ''
   }`;
-  await context.store.put(`${dir}/thumbnail`, body, { contentType: 'image/jpeg' });
-  return new Response(body, { headers: { 'Content-Type': 'image/jpeg' } });
+  return answer(image, !hasRenderParameters(route.query) && `${dir}/thumbnail`, context);
+}
+
+/**
+ * Rendered miss (PRX-USR-21): `instances/<sop>/rendered` and `.../frames/<n>/rendered`, with
+ * the PS3.18 parameters `viewport`, `window` and `quality`. Only a JPEG answer to a request with
+ * no render parameter is stored, at the path of the request (PRX-IMP-37). The edge maps a
+ * request with render parameters to `rendered/parameters`, a key that S3 never holds.
+ */
+export async function rendered(route, request, context) {
+  const parameters = renderOptions(route.query);
+  if (!parameters) {
+    return errorResponse({ status: 400 });
+  }
+  const image = await renderImage(
+    route,
+    { ...parameters, accept: request?.headers.get('accept') ?? '' },
+    context
+  );
+  const key =
+    !hasRenderParameters(route.query) &&
+    `${instanceDir(route)}${route.frames ? `/frames/${route.frames[0]}` : ''}/rendered`;
+  return answer(image, key, context);
 }
 
 export default thumbnail;

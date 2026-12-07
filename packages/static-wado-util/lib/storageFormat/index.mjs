@@ -9,5 +9,6 @@ export {
   rewriteBulkDataUris,
   splitSeriesMetadata,
   hashedBulkDataPath,
+  uriToKey,
 } from './bulkDataUris.mjs';
 export { wrapMultipart, unwrapMultipart, MultipartStreamWriter } from './multipart.mjs';

@@ -63,12 +63,72 @@ Retrieval:
 - **PRX-USR-4** A client can get a thumbnail for a study, series, or instance, also when S3
   holds no data for that study yet. The thumbnail is the resource `thumbnail` below the study,
   series, or instance path, and is a JPEG image for a viewport of 256 x 256 pixels. A study
-  thumbnail is the thumbnail of the first series that can give one (D12). Exceptions: the
-  deployment creates no thumbnail for video, and none for a study that has only video series
-  and series of a non-image modality (SEG, SR, DOC, PR, RTSTRUCT, RTPLAN, KO). A thumbnail
+  thumbnail is the thumbnail of the first series that can give one (D12). The study thumbnail
+  skips a series with no image to show, and a series that the deployment cannot render. A
+  server-side error (a storage error, or an upstream error other than a client error, or a
+  "too many requests" error) ends the request with a server error, and the deployment tries
+  no later series. Known exception, until a later change removes it: the Static-DICOMweb web
+  server tries the later series, and gives the server error only when no series gives a
+  thumbnail. Other exceptions: the deployment creates no thumbnail for video, and none for a
+  study that has only video series and series of a non-image modality (SEG, SR, DOC, PR,
+  RTSTRUCT, RTPLAN, KO). A thumbnail
   request for a series or an instance of a non-image modality returns 404. For that request the
   proxy sends no upstream request, other than for metadata that S3 does not hold yet. The
-  thumbnail needs an upstream that has the `rendered` resource (D9).
+  deployment renders the thumbnail itself, so the upstream needs no `rendered` resource (D16).
+  The thumbnail shows the representative image of `PRX-USR-21`.
+- **PRX-USR-21** A client gets a rendered image of any image frame, and a representative image
+  of any image instance, series, or study. The proxy and the Static-DICOMweb web server choose
+  the same frame, give the same stored image, and apply the same parameters, so a static archive
+  and the proxy behave the same way (D16, which changes D14). When a frame needs a render, the
+  two servers can give a different image. Both servers use the render of Cornerstone3D, but
+  the size reduction and the whole slide image can differ (see the known exceptions).
+  - The resource of a frame is `frames/<n>/rendered` below the instance path. The resource of
+    an instance is `rendered` below the instance path, and shows the representative image of
+    the instance. The thumbnail of `PRX-USR-4` shows the representative image of an instance or
+    a series.
+  - The answer is a JPEG image, with two exceptions. When the Accept header of the request
+    names `image/jxl`, the answer can be the stored JPEG XL image. When the deployment holds a
+    PNG image that `mkdicomweb --rendered` made, the answer is that PNG image. The media type
+    of the answer is always the type of the image.
+  - For the resource of an instance, the Static-DICOMweb web server keeps its earlier answer
+    when the first media type of the Accept header, or of the `accept` parameter, is
+    `application/pdf` or `video/mp4`: the stored PDF or video of the instance, not a rendered
+    image. A PDF or a video type that is not first in the list does not change the answer.
+  - The request can have the PS3.18 parameters `viewport` (width and height, and an optional
+    source region `sx,sy,sw,sh`), `window` (center and width), and `quality`. The answer applies
+    the parameters, also when the deployment holds the image of the request with no parameters
+    (a change to D14). A malformed parameter gives 400.
+  - With a source region, the answer shows only that region of the image, fitted into the
+    viewport. A part of the region outside the image is black. For a whole slide image, the
+    region is in the pixels of the image that the answer shows (the overview image or the
+    level), not in the pixels of the requested instance.
+  - The image fits into the viewport. A thumbnail fits into 256 x 256 pixels.
+  - The representative image of a multi-frame instance is its first frame. The deployment does
+    not refuse a multi-frame instance.
+  - The representative image of a series or a study never shows a video, an image of a
+    non-image modality, or a LABEL or OVERVIEW image.
+  - The representative image of a whole slide image shows the whole slide, not one tile of it.
+  - The exceptions of `PRX-USR-4` apply: video and the non-image modalities give 404. A frame
+    number of 0, or over the number of frames, gives 404. A frame that the deployment holds the
+    metadata of, but not the pixel data of (a partial copy of a static archive), gives 404.
+  - Known exceptions, until a later change removes them:
+    - A viewport smaller than 32 x 32 pixels gives 400, from the proxy and from the web server.
+      The image keeps each side at 32 pixels or more, so it can be larger than a small viewport
+      in one direction. An image with a side under 32 pixels can give an error.
+    - A source region with a side under 32 pixels, with more than 16 M pixels, with a negative
+      offset, with a negative side (a flip), or with a fraction gives 400.
+    - A whole slide image with no small overview image, and with a large smallest level, shows
+      one tile of that level. The web server shows one tile also for a small smallest level.
+    - A PALETTE COLOR image shows in colour only when the deployment can get the palette data:
+      from the metadata, or in the proxy also from the bulkdata of the upstream. Else the render
+      fails.
+    - The proxy and the web server do not apply a window of one frame of an enhanced
+      multi-frame image, or the SIGMOID VOI LUT function. A `window` has no effect on a colour
+      image.
+    - The proxy and the web server do not apply pixel padding. An image with padding and with no
+      window can show low contrast.
+    - In the web server, a new overview image of a whole slide image does not replace the stored
+      rendered images of the other images of the same slide.
 - **PRX-USR-5** A client can ask for a frame as single-part or multipart data, and in a
   compressed transfer syntax. The deployment gives only the variants that its configuration
   permits. The default configuration gives the stored multipart form only. A request with an
@@ -140,6 +200,11 @@ Retrieval:
   cannot compress a native colour frame with PlanarConfiguration 1, the stored frame keeps
   PlanarConfiguration 1. (The related assumption about the client is in the section
   "Assumptions".)
+- **PRX-USR-20** A request for a resource of an instance that does not exist in an existing
+  series returns 404. The resource can be the instance, its metadata, a frame, bulk data, or a
+  thumbnail. The proxy can detect an unknown instance only when the upstream reports the
+  instance as missing, or answers with a server error and no retry time. Otherwise the client
+  gets the status of the upstream.
 
 Storage:
 
@@ -199,7 +264,7 @@ assumption fails, so an assumption is not a user requirement.
 ## Decisions
 
 Each line gives the result of one settled design question (Q1-Q35), or of one decision after
-the design questions (D1-D15). The requirement sections hold the current text. A later item
+the design questions (D1-D16). The requirement sections hold the current text. A later item
 can change an earlier item, and the line then says so.
 
 - **Q1 - Upstream scope.** The deployment has one upstream, which the configuration sets.
@@ -329,10 +394,10 @@ can change an earlier item, and the line then says so.
   requests use `multipart/related; type="application/dicom"; transfer-syntax=*`. The
   assumptions of Q30 apply only when no response gives a transfer syntax (`PRX-IMP-24`).
 - **Q33 - Upstream errors and the quota.** The proxy passes the upstream status to the client,
-  and stores nothing on an error. CloudFront keeps a 404 for 5 minutes, and a 429 or 5xx for
-  10 seconds. The proxy passes the `Retry-After` header through, and logs each 429 with the
-  request key. S3 holds no negative marker, and the proxy has no global stop flag
-  (`PRX-IMP-25`).
+  and stores nothing on an error. An unknown instance returns 404 (`PRX-USR-20`). CloudFront
+  keeps a 404 for 5 minutes, and a 429 or 5xx for 10 seconds. The proxy passes the
+  `Retry-After` header through, and logs each 429 with the request key. S3 holds no negative
+  marker, and the proxy has no global stop flag (`PRX-IMP-25`).
 - **Q34 - Change of upstream data.** Stored data is final, and the deployment does no
   invalidation. The IDC collections do not change per study now, so the deployment needs no
   `refresh` command now. An operator can delete a study prefix in S3 by hand (`PRX-IMP-26`).
@@ -455,3 +520,15 @@ can change an earlier item, and the line then says so.
     404 for the study query and the series query.
   - The path forms `studies/<uid>` and `studies/<uid>/series/<uid>` get 404. The proxy gives
     200 with an empty list for these forms, because of the shared key.
+- **D16 - Local render (changes D9, `PRX-USR-4`).** The proxy renders thumbnails and the
+  `rendered` resources itself, from the stored or fetched frames. It does not use the
+  `rendered` resource of the upstream: the upstream test of 2026-12-02 showed that the proxy had
+  no `rendered` route (404 for every modality), and that the upstream answers 400 for the
+  `rendered` resource of a multi-frame instance. The Static-DICOMweb web server uses the same
+  frame choice, the stored-image rule, and the parameters, so that a static archive and the
+  proxy answer the same way (`PRX-USR-21`). When a frame needs a render, the web server keeps
+  the `cs3d` canvas render (decision of 2026-12-03). Neither render applies pixel padding. The proxy uses the canvas-free CPU render of Cornerstone3D, with
+  the same image creation as the web server, so that its image stays close to the image of the
+  viewer. The zip function keeps D9: no `canvas`, no container image (`PRX-IMP-38`). D16 changes D14 for the `rendered`
+  and `thumbnail` resources: a request with a render parameter never gets the held file,
+  because the CloudFront Function sends it to the proxy (`PRX-IMP-37`).

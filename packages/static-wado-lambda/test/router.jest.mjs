@@ -21,6 +21,8 @@ describe('route', () => {
     ],
     ['studies/1.2.3/thumbnail', { kind: 'thumbnail', studyUID: '1.2.3' }],
     [`${instance}/thumbnail`, { kind: 'thumbnail', seriesUID: '4.5', sopUID: '6.7' }],
+    [`${instance}/rendered`, { kind: 'rendered', sopUID: '6.7', frames: undefined }],
+    [`${instance}/frames/2/rendered`, { kind: 'rendered', sopUID: '6.7', frames: [2] }],
     [instance, { kind: 'part10', studyUID: '1.2.3', seriesUID: '4.5', sopUID: '6.7' }],
     ['collections/tcga_luad/studies', { kind: 'collection', collection: 'tcga_luad' }],
     ['collections/tcga_luad/studies/1000', { kind: 'collection', offset: 1000 }],

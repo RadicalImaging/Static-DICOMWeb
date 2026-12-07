@@ -196,6 +196,7 @@ overrides:
   serialize-javascript: 7.0.5
   smol-toml: 1.9.0
   tar: 7.5.22
+  ws@>=8.0.0 <8.23.0: 8.23.1
   yallist: 4.0.0
 
 importers:
@@ -300,13 +301,13 @@ importers:
   packages/create-dicomweb:
     dependencies:
       '@radicalimaging/cs3d':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../cs3d
       '@radicalimaging/static-wado-creator':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-creator
       '@radicalimaging/static-wado-util':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-util
       adm-zip:
         specifier: 0.6.1
@@ -343,14 +344,14 @@ importers:
   packages/cs3d:
     dependencies:
       '@cornerstonejs/core':
-        specifier: 5.11.5
-        version: 5.11.5(@cornerstonejs/metadata@5.11.5)(@cornerstonejs/utils@5.11.5)(autoprefixer@10.6.1(postcss@8.5.29))(wslink@2.5.0)
+        specifier: 5.28.0
+        version: 5.28.0(@cornerstonejs/metadata@5.28.0(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.28.0(loglevel@1.9.2))(autoprefixer@10.6.1(postcss@8.5.29))(wslink@2.5.0)
       '@cornerstonejs/metadata':
-        specifier: 5.11.5
-        version: 5.11.5
+        specifier: 5.28.0
+        version: 5.28.0(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/utils':
-        specifier: 5.11.5
-        version: 5.11.5
+        specifier: 5.28.0
+        version: 5.28.0(loglevel@1.9.2)
       canvas:
         specifier: 3.1.0
         version: 3.1.0
@@ -374,16 +375,16 @@ importers:
   packages/healthlake:
     dependencies:
       '@radicalimaging/s3-deploy':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../s3-deploy
       '@radicalimaging/static-wado-deploy':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-deploy
       '@radicalimaging/static-wado-plugins':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-plugins
       '@radicalimaging/static-wado-util':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-util
       config-point:
         specifier: 0.8.0
@@ -417,10 +418,10 @@ importers:
         specifier: 3.975.0
         version: 3.975.0(@aws-sdk/client-s3@3.975.0)
       '@radicalimaging/static-wado-plugins':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-plugins
       '@radicalimaging/static-wado-util':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-util
       aws-cdk-lib:
         specifier: 2.272.0
@@ -442,10 +443,10 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
       '@radicalimaging/cs3d':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../cs3d
       '@radicalimaging/static-wado-util':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-util
       canvas:
         specifier: 3.1.0
@@ -476,13 +477,13 @@ importers:
   packages/static-wado-deploy:
     dependencies:
       '@radicalimaging/s3-deploy':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../s3-deploy
       '@radicalimaging/static-wado-plugins':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-plugins
       '@radicalimaging/static-wado-util':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-util
       config-point:
         specifier: 0.8.0
@@ -510,15 +511,18 @@ importers:
         specifier: 1.1.0
         version: 1.1.0(supports-color@8.1.1)
       '@radicalimaging/static-wado-util':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-util
       dcmjs:
         specifier: 1.1.0
         version: 1.1.0
     devDependencies:
       '@radicalimaging/create-dicomweb':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../create-dicomweb
+      '@radicalimaging/cs3d':
+        specifier: '>=1.11.0'
+        version: link:../cs3d
       esbuild:
         specifier: 0.27.7
         version: 0.27.7
@@ -526,7 +530,7 @@ importers:
   packages/static-wado-plugins:
     dependencies:
       '@radicalimaging/static-wado-util':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-util
       config-point:
         specifier: 0.8.0
@@ -535,8 +539,8 @@ importers:
         specifier: 0.1.31
         version: 0.1.31
       http-proxy-middleware:
-        specifier: 2.0.9
-        version: 2.0.9(debug@4.4.3(supports-color@8.1.1))
+        specifier: 2.0.12
+        version: 2.0.12(debug@4.4.3(supports-color@8.1.1))
     devDependencies:
       must:
         specifier: 0.13.4
@@ -545,16 +549,16 @@ importers:
   packages/static-wado-scp:
     dependencies:
       '@radicalimaging/create-dicomweb':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../create-dicomweb
       '@radicalimaging/static-wado-creator':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-creator
       '@radicalimaging/static-wado-plugins':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-plugins
       '@radicalimaging/static-wado-util':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-util
       config-point:
         specifier: 0.8.0
@@ -578,9 +582,15 @@ importers:
       '@cornerstonejs/codec-openjph':
         specifier: 2.4.11
         version: 2.4.11
+      '@cornerstonejs/core':
+        specifier: 5.28.0
+        version: 5.28.0(@cornerstonejs/metadata@5.28.0(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.28.0(loglevel@1.9.2))(autoprefixer@10.6.1(postcss@8.5.29))(wslink@2.5.0)
       '@cornerstonejs/dicom-codec':
         specifier: 1.1.6
         version: 1.1.6
+      '@dcmjs-org/commands':
+        specifier: 1.1.0
+        version: 1.1.0(supports-color@8.1.1)
       commander:
         specifier: 10.0.1
         version: 10.0.1
@@ -611,6 +621,10 @@ importers:
       node-object-hash:
         specifier: 3.1.1
         version: 3.1.1
+    devDependencies:
+      '@radicalimaging/cs3d':
+        specifier: '>=1.11.0'
+        version: link:../cs3d
 
   packages/static-wado-webserver:
     dependencies:
@@ -618,13 +632,16 @@ importers:
         specifier: 1.1.6
         version: 1.1.6
       '@radicalimaging/create-dicomweb':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../create-dicomweb
+      '@radicalimaging/cs3d':
+        specifier: '>=1.11.0'
+        version: link:../cs3d
       '@radicalimaging/static-wado-plugins':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-plugins
       '@radicalimaging/static-wado-util':
-        specifier: '>=1.10.0'
+        specifier: '>=1.11.0'
         version: link:../static-wado-util
       '@saga-bus/core':
         specifier: 0.2.2
@@ -663,8 +680,8 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
       ws:
-        specifier: 8.22.0
-        version: 8.22.0
+        specifier: 8.23.1
+        version: 8.23.1
     devDependencies:
       '@babel/plugin-transform-runtime':
         specifier: 7.28.5
@@ -1540,11 +1557,11 @@ packages:
     resolution: {integrity: sha512-NzwCYevGSj2JOuP7BztxrOd5WnJ86gOGLv3sq36jZxxHUXoDo1YhzizHiYz+T7GQqkzbfaQcwSyxsRogzGFIPQ==}
     engines: {node: '>=0.14'}
 
-  '@cornerstonejs/core@5.11.5':
-    resolution: {integrity: sha512-sYWjD+WLyjmK6F5Ne6167tbjfhCNYLWmkiHb5H5SgfMk40xdkBedLHeGlkZ53oerly6DSwJmhqHUCiMYDUi5tg==}
+  '@cornerstonejs/core@5.28.0':
+    resolution: {integrity: sha512-xI+uVY0PijQuK8MT9eOL07OlZPLcxaJHaicRHvZ5lDQeCORbn3MguDvp4ATmdU5yVLtYXkWF9flxx9fGtgalRQ==}
     peerDependencies:
-      '@cornerstonejs/metadata': 5.11.5
-      '@cornerstonejs/utils': 5.11.5
+      '@cornerstonejs/metadata': 5.28.0
+      '@cornerstonejs/utils': 5.28.0
 
   '@cornerstonejs/dicom-codec@1.1.6':
     resolution: {integrity: sha512-LHbPAHxa7Y1PFKIm/OHcK4P7zFTyPEV6+2yCxvE3+u9qniEMSmmJ0gQcQNbyQiq37kAcbmWqkSCGK/riVWwQcg==}
@@ -1557,11 +1574,16 @@ packages:
   '@cornerstonejs/jpeg-lossless-decoder-js@2.2.1':
     resolution: {integrity: sha512-cDCv7dm3qw9kbxCydvj0UGbNQcsPmTwcyd9SQXkBt34CDgSBeb8Xvj0Gz9HlJ+7DIKOFMTazF1oDJSu0pcCKmg==}
 
-  '@cornerstonejs/metadata@5.11.5':
-    resolution: {integrity: sha512-3bNt5k4oTht+2XlRBO+vuYx61r5S+EgBWaV4CjXUtO7AE4iOHfj6prvLVeKELgTNUyLjeFaNc6HvFtsSQET2/g==}
+  '@cornerstonejs/metadata@5.28.0':
+    resolution: {integrity: sha512-IXIrLVFc2jeIyaxzacpBGKR4Yhs8D4vjLyYE+u9Bihz2QDICblaujgitkXZdKhdV6dohRYO5KeLJp/I0P8pH8Q==}
+    peerDependencies:
+      '@dcmjs-org/core': ^1.1.0
+      '@dcmjs-org/legacy': ^1.1.0
 
-  '@cornerstonejs/utils@5.11.5':
-    resolution: {integrity: sha512-kEzQ6u9DxAXC81FRN231vWk+Lqt6wWBmYMWCeRKp9qTzQLXfG80+JvkOqdaivqRmw7AS8Zpv0H2DfxokTqI5Hw==}
+  '@cornerstonejs/utils@5.28.0':
+    resolution: {integrity: sha512-G8Q/H/Y+cMY9ZFV6R+4UhWVDM18ckWx1bNYjDpNgFOErfRDO9ie28ErvMp0Dt6+JuxiVnPL5agNQB4Xz8ikgRw==}
+    peerDependencies:
+      loglevel: 1.9.2
 
   '@csstools/color-helpers@5.1.0':
     resolution: {integrity: sha512-S11EXWJyy0Mz5SYvRmY8nJYTFFd1LCNV+7cXyAgQtOOuzb4EsgfqDufL+9esx72/eLhsRdGZwaldu/h+E4t4BA==}
@@ -1620,6 +1642,9 @@ packages:
 
   '@dcmjs-org/imaging@1.1.0':
     resolution: {integrity: sha512-m9qQs/5B7bEwIjIqEMLMRhmYPm+9tPW1jGEl46j3/JIyibiMqBfk7AGFGc30T/3gA3o3cERGKo3rZMoqiQGGaw==}
+
+  '@dcmjs-org/legacy@1.1.0':
+    resolution: {integrity: sha512-1pgNUcYZ83CgyW09fmI82Gk+n3RDpPlr0F86GJHlXNJmTndhK/NbVRWzCzJfQ6tboBrF9rBVcqFQd/fm6MLs0A==}
 
   '@dcmjs-org/media@1.1.0':
     resolution: {integrity: sha512-91N4qb2SdBCDD1EuJgku1ubiWyBVbUV4YNac/CI4wcc86BKPJn9donxfGysb0YMaFVPHMecMkVdpDmxN8OJx/Q==}
@@ -3369,8 +3394,8 @@ packages:
     resolution: {integrity: sha512-T1gkAiYYDWYx3V5Bmyu7HcfcvL7mUrTWiM6yOfa3PIphViJ/gFPbvidQ+veqSOHci/PxBcDabeUNCzpOODJZig==}
     engines: {node: '>= 14'}
 
-  http-proxy-middleware@2.0.9:
-    resolution: {integrity: sha512-c1IyJYLYppU574+YI7R4QyX2ystMtVXZwIdzazUIPIJsHuWNd+mho2j+bKoHftndicGj9yh+xjd+l0yj7VeT1Q==}
+  http-proxy-middleware@2.0.12:
+    resolution: {integrity: sha512-XlshaD1JTph+1Itj2B+m+zrVaMKmdYkE+452U+scHCsQgL2eXpjGliTmHLZi8Ly5/w86IC9ZGrOYTuzTyUMxAg==}
     engines: {node: '>=12.0.0'}
     peerDependencies:
       '@types/express': ^4.17.13
@@ -4794,8 +4819,8 @@ packages:
     resolution: {integrity: sha512-7KxauUdBmSdWnmpaGFg+ppNjKF8uNLry8LyzjauQDOVONfFLNKrKvQOxZ/VuTIcS/gge/YNahf5RIIQWTSarlg==}
     engines: {node: ^12.13.0 || ^14.15.0 || >=16.0.0}
 
-  ws@8.22.0:
-    resolution: {integrity: sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -6111,10 +6136,10 @@ snapshots:
 
   '@cornerstonejs/codec-openjph@2.4.11': {}
 
-  '@cornerstonejs/core@5.11.5(@cornerstonejs/metadata@5.11.5)(@cornerstonejs/utils@5.11.5)(autoprefixer@10.6.1(postcss@8.5.29))(wslink@2.5.0)':
+  '@cornerstonejs/core@5.28.0(@cornerstonejs/metadata@5.28.0(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.28.0(loglevel@1.9.2))(autoprefixer@10.6.1(postcss@8.5.29))(wslink@2.5.0)':
     dependencies:
-      '@cornerstonejs/metadata': 5.11.5
-      '@cornerstonejs/utils': 5.11.5
+      '@cornerstonejs/metadata': 5.28.0(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+      '@cornerstonejs/utils': 5.28.0(loglevel@1.9.2)
       '@kitware/vtk.js': 36.4.1(autoprefixer@10.6.1(postcss@8.5.29))(wslink@2.5.0)
       comlink: 4.4.2
       gl-matrix: 3.4.3
@@ -6151,16 +6176,18 @@ snapshots:
 
   '@cornerstonejs/jpeg-lossless-decoder-js@2.2.1': {}
 
-  '@cornerstonejs/metadata@5.11.5':
+  '@cornerstonejs/metadata@5.28.0(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)':
     dependencies:
       '@cornerstonejs/calculate-suv': 1.0.3
-      '@cornerstonejs/utils': 5.11.5
-      dcmjs: 1.1.0
+      '@cornerstonejs/utils': 5.28.0(loglevel@1.9.2)
+      '@dcmjs-org/core': 1.1.0
+      '@dcmjs-org/legacy': 1.1.0
       gl-matrix: 3.4.3
+      loglevel: 1.9.2
 
-  '@cornerstonejs/utils@5.11.5':
+  '@cornerstonejs/utils@5.28.0(loglevel@1.9.2)':
     dependencies:
-      dcmjs: 1.1.0
+      loglevel: 1.9.2
 
   '@csstools/color-helpers@5.1.0': {}
 
@@ -6239,6 +6266,11 @@ snapshots:
   '@dcmjs-org/imaging@1.1.0':
     dependencies:
       '@dcmjs-org/core': 1.1.0
+
+  '@dcmjs-org/legacy@1.1.0':
+    dependencies:
+      '@dcmjs-org/core': 1.1.0
+      pako: 2.1.0
 
   '@dcmjs-org/media@1.1.0':
     dependencies:
@@ -8184,7 +8216,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  http-proxy-middleware@2.0.9(debug@4.4.3(supports-color@8.1.1)):
+  http-proxy-middleware@2.0.12(debug@4.4.3(supports-color@8.1.1)):
     dependencies:
       '@types/http-proxy': 1.17.17
       http-proxy: 1.18.1(debug@4.4.3(supports-color@8.1.1))
@@ -8716,7 +8748,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.22.0
+      ws: 8.23.1
       xml-name-validator: 5.0.0
     optionalDependencies:
       canvas: 3.1.0
@@ -9714,7 +9746,7 @@ snapshots:
       imurmurhash: 0.1.4
       signal-exit: 3.0.7
 
-  ws@8.22.0: {}
+  ws@8.23.1: {}
 
   wslink@2.5.0:
     dependencies:

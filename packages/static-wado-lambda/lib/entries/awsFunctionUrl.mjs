@@ -30,6 +30,8 @@ export const handler = awslambda.streamifyResponse(async (event, responseStream)
     statusCode: response.status,
     headers: Object.fromEntries(response.headers),
   });
+  // Lambda sends the status and headers only on the first write; with no body bytes it sends 200.
+  stream.write('');
   if (response.body) {
     await pipeline(Readable.fromWeb(response.body), stream);
   } else {

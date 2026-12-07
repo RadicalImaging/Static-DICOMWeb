@@ -3,6 +3,7 @@ import {
   fileToContentType,
   fileToContentEncoding,
 } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
+import { mapLimit } from '../mapLimit.mjs';
 import { putFile } from '../stores/putFile.mjs';
 
 /** The number of parallel writes of one request (PRX-IMP-27) */
@@ -18,14 +19,7 @@ const WRITE_LIMIT = 8;
  */
 export async function storeJson(store, files) {
   const bodies = files.map(([file, json]) => [file, gzipSync(JSON.stringify(json))]);
-  let next = 0;
-  const writer = async () => {
-    while (next < bodies.length) {
-      const [file, body] = bodies[next++];
-      await putFile(store, file, body);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(WRITE_LIMIT, bodies.length) }, writer));
+  await mapLimit(bodies, WRITE_LIMIT, ([file, body]) => putFile(store, file, body));
   const [file, body] = bodies[0];
   return new Response(body, {
     headers: {

@@ -97,7 +97,8 @@ class ThumbnailService {
       return null;
     }
     const { id } = this.favoriteThumbnailObj;
-    const rendered = id.imageFrameRootPath.replace(/frames/, 'rendered');
+    // The extension gives the type to the web server and to the upload (PRX-IMP-37)
+    const rendered = `${id.imageFrameRootPath.replace(/frames/, 'rendered')}.png`;
     return this.dcm2jpg(id.filename, rendered, { format: 'png' });
   }
 
