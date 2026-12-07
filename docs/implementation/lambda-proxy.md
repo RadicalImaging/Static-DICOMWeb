@@ -390,10 +390,10 @@ Storage format:
     answer of the web server decompresses for a client that does not accept gzip.
   - An error answer of the proxy (`errorResponse`) has the body `{"status":<status>}` with
     `Content-Type: application/json`. The proxy always sets a type and a body on an error
-    answer, so that the client never depends on the default of the platform. A status that is
-    not an error status (400 to 599) becomes 502. A successful answer with no body has no type. The 404 answer of the fallback handler, a failed range
-    request, an error of the Part 10 handler, and a 503 of a build of the web server have a
-    `text/plain` body. An error of a thumbnail or a `rendered` resource of the web server
+    answer, so that the client never depends on the default of the platform. A successful
+    answer with no body has no type.
+  - The 404 answer of the fallback handler, a failed range request, an error of the Part 10
+    handler, and a 503 of a build of the web server have a `text/plain` body. An error of a thumbnail or a `rendered` resource of the web server
     (`createMissingThumbnail`) has a JSON body `{"error":<message>}` with `application/json`.
     The render paths of the proxy use `errorResponse`.
 - **PRX-IMP-11** The metadata rewrite emits BulkDataURI values in the S3 key form (without
