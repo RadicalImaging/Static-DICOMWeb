@@ -9,6 +9,7 @@ import {
   handleBuildError,
   serveStored,
   noMatch,
+  UID,
 } from './indexOnDemandController.mjs';
 
 /**
@@ -57,13 +58,14 @@ export function seriesQueryController(dir, params = {}) {
         return handleBuildError(err, res, next, label);
       }
     }
-    // 200 [] only for SeriesInstanceUID after a build, and no remote AE can hold it (D15)
+    // 200 [] only for one SeriesInstanceUID after a build, and no remote AE can hold it (D15)
     const done =
-      seriesUIDFromQuery &&
+      typeof seriesUIDFromQuery === 'string' &&
+      UID.test(seriesUIDFromQuery) &&
       createOnDemand &&
       params.hashStudyUidPath !== true &&
       !params.hasProxyFallback
-        ? noMatch(res, next)
+        ? noMatch(res, next, `${root}${req.staticWadoPath}/${seriesUIDFromQuery}`)
         : next;
     serveStored(root, seriesSingleMap, req, res, done, createOnDemand && build, label);
   };

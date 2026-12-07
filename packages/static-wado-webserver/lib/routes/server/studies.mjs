@@ -98,7 +98,7 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
   );
   routerExpress.get(
     '/studies/:studyUID/series',
-    seriesQueryController(dir, { ...params, hasProxyFallback })
+    seriesQueryController(dir, { ...params, hashStudyUidPath, hasProxyFallback })
   );
 
   routerExpress.get(

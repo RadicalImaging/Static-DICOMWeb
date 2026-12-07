@@ -422,11 +422,15 @@ Storage format:
   for the larger of `max-age` and the error caching minimum TTL (10 s by default). Confirm with
   the `X-Cache` header after a deployment. The time is short, so a study that the upstream gets
   later shows within a minute. A shorter time (10 s) would send more repeats of a wrong UID to
-  the upstream, with no gain for a viewer. The web server returns 200 with `[]` for
-  `studies?StudyInstanceUID=<x>` and `studies/<s>/series?SeriesInstanceUID=<x>` when a build on
-  demand found no data (`noMatch` of `indexOnDemandController.mjs`). It keeps `next` (404) for
-  the series list, with `createIndexOnDemand: false`, with `hashStudyUidPath`, and with a
-  `proxyAe` configuration (`hasProxyFallback`), because the data can exist at the remote AE.
+  the upstream, with no gain for a viewer. The proxy logs each upstream 404 that it answers as
+  no match, with the path and the query, so that an operator can see a wrong upstream URL. The
+  web server returns 200 with `[]` for `studies?StudyInstanceUID=<x>` and
+  `studies/<s>/series?SeriesInstanceUID=<x>` when a build on demand found no data and the
+  directory of the study or the series does not exist (`noMatch` of
+  `indexOnDemandController.mjs`). It keeps `next` (404) for the series list, for a value that is
+  not one UID (a list or a repeated key), for a directory with no readable data, with
+  `createIndexOnDemand: false`, with `hashStudyUidPath`, and with a `proxyAe` configuration
+  (`hasProxyFallback`), because the data can exist at the remote AE.
   Known limits (D15): the path forms `studies/<x>` and `studies/<s>/series/<x>` share the
   CloudFront and S3 key of the query forms (`PRX-IMP-2`), so they also return 200 with `[]`,
   and not 404. The series query does not check that the study exists, so a series query on a

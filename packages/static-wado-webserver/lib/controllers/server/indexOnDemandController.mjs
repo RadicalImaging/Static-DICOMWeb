@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { handleHomeRelative, getStudyUIDPathAndSubPath } from '@radicalimaging/static-wado-util';
 import {
   indexSummary,
@@ -271,14 +272,23 @@ export function sendBuildPayload(res, data) {
   res.send(typeof data === 'string' ? data : JSON.stringify(data));
 }
 
+/** One UID, as the router of the Lambda proxy accepts it: not a list, not a repeated key */
+export const UID = /^(?:\d+\.)*\d+$/;
+
 /**
  * The `next` of a query-key search for which a build looked for the data: a search with no
  * match answers 200 with an empty list (PS3.18 Table 10.6.3-1), the answer of the Lambda proxy
- * (PRX-USR-6, D15), and an error goes to `next`. A caller keeps `next` (404) when the data can
- * exist with no summary file (no build on demand, hashStudyUidPath) or at a proxyAe, and for a
- * path that names the study.
+ * (PRX-USR-6, D15), and an error goes to `next`. When `dir` (the directory of the study or the
+ * series) exists, the data exists but the build gave none, so the answer stays 404. A caller
+ * keeps `next` (404) when the data can exist with no summary file (no build on demand,
+ * hashStudyUidPath) or at a proxyAe, for a value that is not one UID, and for a path that names
+ * the study.
+ * @param {string} dir - The directory of the study or the series that the search names
  */
-export const noMatch = (res, next) => err => (err ? next(err) : sendBuildPayload(res, []));
+export const noMatch = (res, next, dir) => err => {
+  if (err) return next(err);
+  return fs.existsSync(dir) ? next() : sendBuildPayload(res, []);
+};
 
 /** Root directory -> static handler of the stored derived files */
 const staticHandlers = new Map();
@@ -419,7 +429,10 @@ export function studyQueryController(dir, params = {}) {
       return studySingleMap(req, res, next);
     }
     const build = studyUID && createOnDemand && !hashStudyUidPath && buildStudy;
-    const done = build && !params.hasProxyFallback ? noMatch(res, next) : next;
+    const done =
+      build && typeof studyUID === 'string' && UID.test(studyUID) && !params.hasProxyFallback
+        ? noMatch(res, next, `${root}/studies/${studyUID}`)
+        : next;
     serveStored(root, studySingleMap, req, res, done, build, label);
   };
 }

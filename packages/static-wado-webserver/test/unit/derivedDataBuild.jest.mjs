@@ -236,10 +236,13 @@ describe('builds of missing derived files', () => {
   // Test 15. The API must do this (SQR-D11, SQR-D12, PRX-USR-6): an unknown study starts no job,
   // and writes nothing. A query-key search answers 200 with an empty list; with no builds on
   // demand the server cannot know that the search has no match, and answers 404. The path
-  // `studies/<x>/series` names the study, and answers 404.
+  // `studies/<x>/series` names the study, and answers 404. With hashStudyUidPath, or with a
+  // proxyAe (the data can exist at the remote AE), the search also answers 404.
   it.each([
     [{}, 200],
     [{ createIndexOnDemand: false }, 404],
+    [{ hashStudyUidPath: true }, 404],
+    [{ hasProxyFallback: true }, 404],
   ])(
     'answers an unknown study with %j: %i, with no job and no directory',
     async (options, status) => {
@@ -263,6 +266,23 @@ describe('builds of missing derived files', () => {
       expect(fs.existsSync(path.join(root, 'studies', '9.9.9'))).toBe(false);
     }
   );
+
+  // The API must do this (PRX-USR-6): a search answers 200 with an empty list only when it names
+  // one UID with no data. A list of UIDs, and a series directory with no readable data, give 404.
+  it('answers 404 for a list of UIDs, and for a series directory with no readable data', async () => {
+    await startServer(createJobManager());
+    const broken = '1.2.3.18';
+    const instanceDir = path.join(studyDir(), 'series', broken, 'instances', `${broken}.1`);
+    fs.mkdirSync(instanceDir, { recursive: true });
+    fs.writeFileSync(path.join(instanceDir, 'metadata.gz'), 'not gzip');
+    for (const query of [
+      'studies?StudyInstanceUID=9.9.9,9.9.7',
+      'studies?StudyInstanceUID=9.9.9&StudyInstanceUID=9.9.7',
+      `studies/${STUDY}/series?SeriesInstanceUID=${broken}`,
+    ]) {
+      expect((await fetch(`${baseUrl}/${query}`)).status).toBe(404);
+    }
+  });
 
   // Test 4. The API must do this (SQR-D4): the study query repairs a missing series index
   it('builds a missing series index on a study query when the study index.json exists', async () => {
