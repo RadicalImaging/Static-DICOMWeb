@@ -35,7 +35,7 @@ async function passThrough(route, request, context) {
   const headers = { 'Cache-Control': SHORT_CACHE };
   if (body?.byteLength) {
     // A JSON search answer is DICOM JSON (PRX-USR-22); an upstream error throws before this
-    const json = !type || type.includes('json');
+    const json = !type || /^application\/([\w.-]+\+)?json\b/i.test(type);
     headers['Content-Type'] = json ? 'application/dicom+json' : type || 'application/octet-stream';
   }
   return new Response(body, { status: response.status, headers });
