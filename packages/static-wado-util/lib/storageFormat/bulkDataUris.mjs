@@ -62,8 +62,11 @@ export const hashedBulkDataPath = uri =>
  * prefix) maps to `proxiedBulkDataPath` of the instance that the URI names. A relative URI is
  * relative to the instance directory, as `create-dicomweb` writes it. Every other URI maps to
  * `hashedBulkDataPath` of the instance that holds it, so no URI leads to the upstream.
+ * @param {string} uri - The BulkDataURI
+ * @param {string} instanceDir - The directory that a relative URI resolves against, from `studies/`
+ * @returns {string}
  */
-function uriToKey(uri, instanceDir) {
+export function uriToKey(uri, instanceDir) {
   const hashed = `${instanceDir}/${hashedBulkDataPath(uri)}`;
   let url;
   try {

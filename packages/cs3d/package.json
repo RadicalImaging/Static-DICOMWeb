@@ -73,9 +73,9 @@
     "lint:fix": "npx eslint --fix --color \"**/*.{js,mjs,cjs}\""
   },
   "dependencies": {
-    "@cornerstonejs/core": "5.11.5",
-    "@cornerstonejs/metadata": "5.11.5",
-    "@cornerstonejs/utils": "5.11.5",
+    "@cornerstonejs/core": "5.28.0",
+    "@cornerstonejs/metadata": "5.28.0",
+    "@cornerstonejs/utils": "5.28.0",
     "canvas": "3.1.0",
     "dcmjs": "1.1.0",
     "jsdom": "26.1.0",

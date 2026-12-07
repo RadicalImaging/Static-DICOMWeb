@@ -1,10 +1,40 @@
+import fs from 'fs';
 import path from 'path';
+import { RENDERED_TYPES } from '@radicalimaging/static-wado-util/renderedFile.mjs';
 import {
   FileDicomWebReader,
   FileDicomWebWriter,
   generationTracker,
   seriesGenerationKey,
 } from '@radicalimaging/create-dicomweb';
+
+/** The names of a rendered file: with no extension (older data), or with the type extension */
+const RENDERED_NAMES = ['rendered', ...Object.keys(RENDERED_TYPES).map(ext => `rendered${ext}`)];
+
+/** Deletes the rendered files of an instance directory; a directory named rendered stays */
+function deleteRendered(instanceDir) {
+  const framesDir = path.join(instanceDir, 'frames');
+  let frames = [];
+  try {
+    frames = fs
+      .readdirSync(framesDir, { withFileTypes: true })
+      .filter(entry => entry.isDirectory());
+  } catch (err) {
+    if (err?.code !== 'ENOENT') {
+      console.warn(`Could not list ${framesDir}:`, err?.message || err);
+    }
+  }
+  const files = [instanceDir, ...frames.map(entry => path.join(framesDir, entry.name))];
+  for (const file of files.flatMap(dir => RENDERED_NAMES.map(name => path.join(dir, name)))) {
+    try {
+      if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+        fs.unlinkSync(file);
+      }
+    } catch (err) {
+      console.warn(`Could not delete ${file}:`, err?.message || err);
+    }
+  }
+}
 
 /**
  * Deletes the derived files that new data makes stale, so that the next build
@@ -26,10 +56,14 @@ import {
  * Per instance (for each info with a sopInstanceUid):
  * - Instance thumbnail: .../instances/{sopInstanceUID}/thumbnail. The server makes a missing
  *   thumbnail on request. The thumbnail-<n> files of the CLI are not deleted.
+ * - Rendered files (PRX-IMP-37): .../instances/{sopInstanceUID}/rendered and
+ *   .../frames/<n>/rendered, with no extension or as rendered.jpg, .png, or .jxl. The older
+ *   rendered/ directory stays.
  *
  * Per study (once per studyUID):
  * - Study-level series index: studies/{studyUID}/series/index.json[.gz]
  * - Study-level information: studies/{studyUID}/index.json[.gz]
+ * - Study thumbnail: studies/{studyUID}/thumbnail (the server makes it again on request)
  *
  * The studies list (studies/index.json) stays: it is a best-effort list, and the study
  * update adds a missing study to it.
@@ -93,6 +127,7 @@ export function deleteStaleSummaries(dicomdir, seriesMap, options = {}) {
   }
   for (const instanceRelativePath of instanceThumbnails) {
     writer.delete(instanceRelativePath, 'thumbnail');
+    deleteRendered(path.join(baseDir, instanceRelativePath));
   }
 
   // Delete study-level files for each studyUID (series index + study singleton)
@@ -101,5 +136,6 @@ export function deleteStaleSummaries(dicomdir, seriesMap, options = {}) {
     writer.delete(seriesIndexRelativePath, 'index.json');
     const studyRelativePath = reader.getStudyPath(studyUID);
     writer.delete(studyRelativePath, 'index.json');
+    writer.delete(studyRelativePath, 'thumbnail');
   }
 }

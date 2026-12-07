@@ -51,6 +51,7 @@
   },
   "devDependencies": {
     "@radicalimaging/create-dicomweb": ">=1.10.2",
+    "@radicalimaging/cs3d": ">=1.10.2",
     "esbuild": "0.27.7"
   }
 }

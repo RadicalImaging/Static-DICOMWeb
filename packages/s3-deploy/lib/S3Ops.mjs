@@ -9,6 +9,10 @@ import fs from 'fs';
 import path from 'path';
 import { configGroup, endsWith } from '@radicalimaging/static-wado-util';
 import { renameLegacyMultipart } from '@radicalimaging/static-wado-util/multipartFile.mjs';
+import {
+  findRenderedFile,
+  RENDERED_TYPES,
+} from '@radicalimaging/static-wado-util/renderedFile.mjs';
 import * as storageFormat from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import ConfigPoint from 'config-point';
 import { createHash } from 'crypto';
@@ -20,6 +24,8 @@ import copyTo from './copyTo.mjs';
 const bulkdataRe = /(^|[\\/])bulkdata[\\/]/;
 
 const multipartRelated = 'multipart/related';
+
+const isRenderedName = fileName => path.win32.basename(fileName) === 'rendered';
 
 /** Key patterns to not cache */
 const noCachePattern =
@@ -165,9 +171,15 @@ class S3Ops {
    * can only guess "<key>.gz" for extension-less keys; the object's
    * content type and encoding (known once it is fetched) determine the
    * real name: <key>.mht for plain multipart, <key>.mht.gz when the
-   * object is gzip encoded.
+   * object is gzip encoded. A `rendered` object gets the extension of its image type
+   * (PRX-IMP-37), as the writers name the file.
    */
   retrieveFileName(destFile, contentType, contentEncoding) {
+    if (isRenderedName(destFile)) {
+      const [extension] =
+        Object.entries(RENDERED_TYPES).find(([, type]) => type === contentType) ?? [];
+      return extension ? `${destFile}${extension}` : destFile;
+    }
     if (!contentType || !contentType.startsWith(multipartRelated)) return destFile;
     const base = multipartBase(destFile);
     if (!base) return destFile;
@@ -177,10 +189,14 @@ class S3Ops {
   /**
    * The local file names a listed object may be stored under. An
    * extension-less key guessed as "<key>.gz" may really be a multipart
-   * file stored locally as <key>.mht or <key>.mht.gz.
+   * file stored locally as <key>.mht or <key>.mht.gz. A `rendered` object may be stored with
+   * the extension of its type.
    */
   localCandidates(fileName) {
     const candidates = [fileName];
+    if (isRenderedName(fileName)) {
+      candidates.push(...Object.keys(RENDERED_TYPES).map(extension => fileName + extension));
+    }
     const base = multipartBase(fileName);
     if (base) {
       candidates.push(`${base}.mht`, `${base}.mht.gz`);
@@ -204,7 +220,7 @@ class S3Ops {
     const existing = candidates.find(name => fs.existsSync(name));
     const mayRename =
       existing === destFile &&
-      candidates.length > 1 &&
+      multipartBase(destFile) &&
       !this.options.dryRun &&
       !bulkdataRe.test(destFile);
     if (!mayRename) return existing;
@@ -258,7 +274,7 @@ class S3Ops {
 
   contentItemToFileName(contentItem, isDirectory = false) {
     const s = this.getPath(contentItem);
-    if (endsWith(s, 'thumbnail')) return s;
+    if (endsWith(s, 'thumbnail') || endsWith(s, '/rendered')) return s;
     if (endsWith(s, '/')) return `${s}index.json.gz`;
     if (
       isDirectory ||
@@ -276,7 +292,8 @@ class S3Ops {
    * has children in the listing (e.g. "studies/<uid>" alongside
    * "studies/<uid>/series/...") is a directory index object created by
    * fileToKey stripping "/index.json.gz" on upload, so it maps back to
-   * <key>/index.json.gz rather than <key>.gz.
+   * <key>/index.json.gz rather than <key>.gz. A rendered child alone (`frames/<n>/rendered`)
+   * does not make its parent a directory.
    */
   assignFileNames(results) {
     const keys = results.map(it => it.Key).sort();
@@ -289,6 +306,7 @@ class S3Ops {
         if (keys[mid] < childPrefix) lo = mid + 1;
         else hi = mid;
       }
+      if (/\/frames\/\d+$/.test(key) && keys[lo] === `${key}/rendered`) lo++;
       return lo < keys.length && keys[lo].startsWith(childPrefix);
     };
     for (const item of results) {
@@ -341,6 +359,38 @@ class S3Ops {
     return this.assignFileNames(results);
   }
 
+  /**
+   * The name to upload for an older `rendered` file with no extension (PRX-IMP-37): renamed to
+   * the extension of its signature, so that the upload sets the content type of an image
+   * (`rendered.png` gets `image/png`). A `rendered` file with an extension next to it wins.
+   * When the rename fails (for example a read-only source), the file keeps its name, and the
+   * upload uses the type of its signature.
+   * @returns {{file: string, contentType: string}|null|undefined} The relative name and the
+   *   type to upload, null to skip the file, or undefined to upload it unchanged (not an older
+   *   rendered file, or a dry run)
+   */
+  async renameRendered(dir, file) {
+    const fileName = this.toFile(dir, file);
+    if (!isRenderedName(file) || !fs.statSync(fileName, { throwIfNoEntry: false })?.isFile()) {
+      return undefined;
+    }
+    const found = findRenderedFile(fileName);
+    if (found?.file !== fileName) {
+      return found ? null : undefined;
+    }
+    if (this.options.dryRun) return undefined;
+    // A writer can add a rendered file with an extension meanwhile: that file wins
+    if (findRenderedFile(fileName)?.file !== fileName) return null;
+    try {
+      await fs.promises.rename(fileName, `${fileName}${found.extension}`);
+    } catch (e) {
+      console.warn('Cannot rename', fileName, e.code || e.message, '- upload as', found.contentType);
+      return { file, contentType: found.contentType };
+    }
+    console.noQuiet?.('Renamed', fileName, 'to', `${fileName}${found.extension}`);
+    return { file: `${file}${found.extension}`, contentType: found.contentType };
+  }
+
   async upload(dir, file, hash, excludeExisting = {}) {
     if (!file || !dir) {
       throw new Error('File and directory are required');
@@ -348,12 +398,15 @@ class S3Ops {
 
     if (file.indexOf('.DS_STORE') !== -1) return false;
 
+    if (!fs.existsSync(this.toFile(dir, file))) {
+      throw new Error(`File not found: ${this.toFile(dir, file)}`);
+    }
+    const renamed = await this.renameRendered(dir, file);
+    if (renamed === null) return 'exists';
+    file = renamed?.file ?? file;
+
     const Key = this.fileToKey(file);
     const fileName = this.toFile(dir, file);
-
-    if (!fs.existsSync(fileName)) {
-      throw new Error(`File not found: ${fileName}`);
-    }
 
     const stats = await fs.promises.stat(fileName);
     const ContentSize = stats.size;
@@ -368,7 +421,7 @@ class S3Ops {
       return 'dryrun';
     }
 
-    const ContentType = this.fileToContentType(file);
+    const ContentType = renamed?.contentType ?? this.fileToContentType(file);
     const Metadata = this.fileToMetadata(file, hash);
     const ContentEncoding = this.fileToContentEncoding(file);
     const isNoCacheKey = Key.match(noCachePattern);
