@@ -61,7 +61,6 @@
     "@cornerstonejs/core": "5.28.0",
     "@cornerstonejs/dicom-codec": "1.1.6",
     "@dcmjs-org/commands": "1.1.0",
-    "@radicalimaging/cs3d": ">=1.10.1",
     "commander": "10.0.1",
     "config-point": "0.8.0",
     "dcmjs": "1.1.0",
@@ -72,6 +71,14 @@
     "mime-types": "2.1.35",
     "must": "0.13.4",
     "node-object-hash": "3.1.1"
+  },
+  "peerDependencies": {
+    "@radicalimaging/cs3d": ">=1.10.1"
+  },
+  "peerDependenciesMeta": {
+    "@radicalimaging/cs3d": {
+      "optional": true
+    }
   },
   "scripts": {
     "test": "jest --config ./jest.config.cjs",
@@ -84,6 +91,7 @@
     "pack:js": "npm pack --"
   },
   "devDependencies": {
+    "@radicalimaging/cs3d": ">=1.10.1",
     "must": "0.13.4"
   }
 }
