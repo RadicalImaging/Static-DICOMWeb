@@ -145,6 +145,8 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
       await writeThumbnailCallback(
         await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(e => {
           console.warn('The cs3d render failed:', e.message);
+          // The command goes on with the other frames, and exits with 1 (Q13)
+          process.exitCode = 1;
           return undefined;
         })
       );
@@ -435,6 +437,8 @@ export async function thumbnailMain(studyUID, options = {}) {
       await writeThumbnailCallback(
         await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(e => {
           console.warn('The cs3d render failed:', e.message);
+          // The command goes on with the other frames, and exits with 1 (Q13)
+          process.exitCode = 1;
           return undefined;
         })
       );
