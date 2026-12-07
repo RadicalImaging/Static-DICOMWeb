@@ -11,8 +11,9 @@ const SERIES_KEYS = ['0020000e', 'seriesinstanceuid'];
 
 /**
  * A search with no match (PRX-USR-6, D15): 200 with an empty list, a short cache time, and
- * not stored. The edge maps `studies?StudyInstanceUID=<x>` and `studies/<x>` to one key, so
- * both forms get this answer.
+ * not stored. The edge maps `studies?StudyInstanceUID=<x>` and `studies/<x>` to one key, and
+ * `studies/<s>/series?SeriesInstanceUID=<x>` and `studies/<s>/series/<x>` to one key, so both
+ * forms get this answer.
  */
 const noMatch = () =>
   new Response('[]', {

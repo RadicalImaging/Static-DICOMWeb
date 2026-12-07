@@ -62,6 +62,7 @@ export function seriesQueryController(dir, params = {}) {
     const done =
       typeof seriesUIDFromQuery === 'string' &&
       UID.test(seriesUIDFromQuery) &&
+      UID.test(studyUID) &&
       createOnDemand &&
       params.hashStudyUidPath !== true &&
       !params.hasProxyFallback

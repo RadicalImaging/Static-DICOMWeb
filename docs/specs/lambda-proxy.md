@@ -165,8 +165,9 @@ Retrieval:
   `studies/<uid>/series/<uid>` give the answer of the query for that UID (D15). A query that
   goes to the upstream also returns 200 with an empty list when the upstream reports no match
   with 204 No Content. The Static-DICOMweb web server gives 200 with an empty list for
-  `studies?StudyInstanceUID=<uid>` and `studies/<uid>/series?SeriesInstanceUID=<uid>`, and 404
-  for `studies/<uid>/series`, when it builds the summary files on demand (D15).
+  `studies?StudyInstanceUID=<uid>` and `studies/<uid>/series?SeriesInstanceUID=<uid>` with one
+  UID that it does not store, and 404 for `studies/<uid>/series`, when it builds the summary
+  files on demand (D15).
 - **PRX-USR-7** A request for one frame that S3 does not hold makes at most 3 upstream
   requests, or 4 for a variant that the deployment does not store. The number does not depend
   on the size of the series. A repeat of a request after an upstream auth refusal (401) does
