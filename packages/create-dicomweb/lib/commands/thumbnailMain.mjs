@@ -19,6 +19,7 @@ const { getValue } = Tags;
  */
 async function generateSeriesThumbnails(studyUID, options = {}) {
   const { dicomdir, seriesUid, reader } = options;
+  let failures = 0;
 
   // Step 1: Get list of series to process
   const seriesIndex = await reader.readJsonFile(
@@ -145,8 +146,8 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
       await writeThumbnailCallback(
         await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(e => {
           console.warn('The cs3d render failed:', e.message);
-          // The command goes on with the other frames, and exits with 1 (Q13)
-          process.exitCode = 1;
+          // The command goes on with the other frames, and exits with 1
+          failures++;
           return undefined;
         })
       );
@@ -164,6 +165,7 @@ async function generateSeriesThumbnails(studyUID, options = {}) {
   try {
     await Promise.all(seriesPromises);
     console.log(`Series thumbnail generation completed for study ${studyUID}`);
+    return failures;
   } catch (error) {
     console.error(`Error generating series thumbnails: ${error.message}`);
     throw error;
@@ -278,6 +280,7 @@ export async function cs3dRender(imageFrame, metadata, transferSyntaxUid, option
  * @param {number|number[]} [options.frameNumber] - Frame number to use for thumbnail (default: 1) - deprecated, use frameNumbers instead
  * @param {number[]} [options.frameNumbers] - Array of frame numbers to generate thumbnails for (default: [1])
  * @param {boolean} [options.seriesThumbnail] - Generate thumbnails for series (middle SOP instance, middle frame for multiframe)
+ * @returns {Promise<number>} The number of frames whose render failed; the other frames are written
  */
 export async function thumbnailMain(studyUID, options = {}) {
   const { dicomdir, seriesUid, instanceUid, frameNumber, frameNumbers, seriesThumbnail } = options;
@@ -375,6 +378,7 @@ export async function thumbnailMain(studyUID, options = {}) {
 
   let writer = null;
   let lastTransferSyntaxUid = null;
+  let failures = 0;
 
   for (const frameNum of framesToProcess) {
     try {
@@ -437,8 +441,8 @@ export async function thumbnailMain(studyUID, options = {}) {
       await writeThumbnailCallback(
         await cs3dRender(imageFrame, targetInstanceMetadata, frameTransferSyntaxUid).catch(e => {
           console.warn('The cs3d render failed:', e.message);
-          // The command goes on with the other frames, and exits with 1 (Q13)
-          process.exitCode = 1;
+          // The command goes on with the other frames, and exits with 1
+          failures++;
           return undefined;
         })
       );
@@ -453,4 +457,5 @@ export async function thumbnailMain(studyUID, options = {}) {
   console.log(
     `Thumbnail generation completed for study ${studyUID}, series ${targetSeriesUID}, instance ${targetInstanceUID}`
   );
+  return failures;
 }
