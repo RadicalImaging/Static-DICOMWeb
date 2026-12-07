@@ -130,6 +130,13 @@ aws cloudformation deploy --region <region> --template-file dist/proxy-site.pack
   [--parameter-overrides AllowStudies=<uid>,<uid> UpstreamSecretArn=<secret ARN> ReservedConcurrency=<n>]
 ```
 
+Deploy the whole stack for each update: Lambda code, CloudFront Function, and cache policy.
+Do not update only the Lambda code. The build inlines `lib/edge/mapRequest.mjs` into the
+CloudFront Function, so the edge mapping and the proxy must come from the same build. The
+function also answers the CORS preflight. Its `access-control-allow-headers` must name
+`Authorization` for a request with a bearer token, because `*` does not cover `Authorization`
+under the Fetch standard.
+
 `ReservedConcurrency` (default 20) limits the concurrent runs of the function, so that a burst
 of pass-through queries cannot use all of the Lambda concurrency of the account, and limits the
 load on the upstream. Set 0 for no limit, for example in an account with the low default

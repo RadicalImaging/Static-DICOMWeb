@@ -13,26 +13,13 @@ import {
 } from '@radicalimaging/static-wado-util/render/index.mjs';
 import { errorResponse } from '../handle.mjs';
 import { mapLimit } from '../mapLimit.mjs';
-import { storedJson } from '../stores/decodedBody.mjs';
 import { loadInstanceMetadata, storedFrame } from './frames.mjs';
 import { instanceDir } from './instance.mjs';
-import { seriesMetadata } from './metadata.mjs';
+import { loadSeriesMetadata } from './metadata.mjs';
 
 const JPEG = 'image/jpeg';
 /** The frame requests of one render in parallel: the tiles of a pyramid level (PRX-IMP-34) */
 const FRAME_LIMIT = 8;
-
-/** The stored series metadata, from the metadata handler on a miss; undefined when unknown. */
-async function loadSeriesMetadata(route, context) {
-  const stored = await context.store.get(
-    `studies/${route.studyUID}/series/${route.seriesUID}/metadata`
-  );
-  if (stored) {
-    return storedJson(stored);
-  }
-  const response = await seriesMetadata(route, undefined, context);
-  return response.ok ? storedJson(response) : undefined;
-}
 
 /**
  * The instance and frames to render (PRX-IMP-34, PRX-IMP-36): the requested frame; frame 1 of
