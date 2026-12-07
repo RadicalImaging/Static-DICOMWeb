@@ -235,5 +235,11 @@ describe('metadata and query handlers', () => {
     jest.spyOn(context.upstream, 'request').mockResolvedValueOnce(json);
     const found = await handle(new Request(`http://host/dicomweb/${instances}?limit=2`), context);
     expect(found.headers.get('content-type')).toBe('application/dicom+json');
+    // Another type, for example multipart with its boundary, stays as it is
+    const multipart = 'multipart/related; type="application/dicom+json"; boundary=x';
+    const part = new Response('--x--', { headers: { 'Content-Type': multipart } });
+    jest.spyOn(context.upstream, 'request').mockResolvedValueOnce(part);
+    const kept = await handle(new Request(`http://host/dicomweb/${instances}?limit=3`), context);
+    expect(kept.headers.get('content-type')).toBe(multipart);
   });
 });

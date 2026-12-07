@@ -28,6 +28,12 @@ describe('errorResponse', () => {
     expect(response.headers.get('Content-Type')).toBe('application/json');
     expect(await response.json()).toEqual({ status });
   });
+
+  it('answers 502 for an upstream status that cannot have a body', async () => {
+    const response = errorResponse({ status: 304 });
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ status: 502 });
+  });
 });
 
 describe('local server', () => {
