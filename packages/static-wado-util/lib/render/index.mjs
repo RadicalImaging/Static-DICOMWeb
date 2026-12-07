@@ -15,6 +15,9 @@ import {
   JPEG_XL_JPEG_RECOMPRESSION,
 } from '@dcmjs-org/commands/pixel';
 import { Tags } from '../dictionary/Tags.mjs';
+import { RenderError } from './RenderError.mjs';
+
+export { RenderError };
 
 // The rendered resources and thumbnails of the proxy and the web server (PRX-USR-21,
 // PRX-IMP-33 to PRX-IMP-37). The caller reads the metadata and the frames from its own store.
@@ -462,8 +465,17 @@ async function renderPixels({ frames, metadata, viewport, window }) {
  *   window?: {center: number, width: number}, quality?: number}} options - `metadata`
  *   describes the stored frames; several frames are the TILED_FULL tiles of the metadata
  * @returns {Promise<{body: Uint8Array, contentType: string}>}
+ * @throws {RenderError} for each failure of the render
  */
 export async function renderFrame(options) {
+  try {
+    return await renderImage(options);
+  } catch (error) {
+    throw new RenderError(error);
+  }
+}
+
+async function renderImage(options) {
   const stored = await storedImage(options);
   if (stored) {
     return stored;

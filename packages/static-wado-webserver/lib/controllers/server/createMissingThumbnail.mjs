@@ -1,5 +1,6 @@
 import { handleHomeRelative, Tags } from '@radicalimaging/static-wado-util';
 import {
+  RenderError,
   THUMBNAIL_OPTIONS,
   fitSize,
   hasRenderParameters,
@@ -68,11 +69,13 @@ async function candidateSeries(reader, { studyUID, seriesUID }) {
 
 /**
  * The rendered image of the request: the first series that gives one, for a study thumbnail.
- * A series that fails is skipped, as in the proxy (PRX-IMP-9).
+ * A series that fails is skipped (PRX-IMP-9). When no series gives an image, the error of the
+ * first series that failed with an error other than a RenderError is thrown (500), else a
+ * RenderError (404).
  */
 async function renderRequest(baseDir, params, options) {
   const reader = new FileDicomWebReader(baseDir);
-  let failure = new Error('No such image');
+  let failure = new RenderError('No such image');
   for (const seriesUID of await candidateSeries(reader, params)) {
     try {
       const chosen = await chooseImage(reader, { ...params, seriesUID });
@@ -80,7 +83,9 @@ async function renderRequest(baseDir, params, options) {
         return await renderChosen(baseDir, { ...params, seriesUID }, chosen, options);
       }
     } catch (error) {
-      failure = error;
+      if (failure instanceof RenderError) {
+        failure = error;
+      }
     }
   }
   throw failure;
@@ -217,7 +222,8 @@ export default function createMissingThumbnail(options) {
     } catch (e) {
       console.warn('Thumbnail generation failed:', e?.message || e);
       if (!res.headersSent) {
-        res.status(404).json({ error: e?.message || 'Thumbnail not available' });
+        const status = e instanceof RenderError ? 404 : 500;
+        res.status(status).json({ error: e?.message || 'Thumbnail not available' });
       }
       return;
     }

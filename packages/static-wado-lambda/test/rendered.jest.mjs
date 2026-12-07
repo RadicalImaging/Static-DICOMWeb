@@ -164,6 +164,23 @@ describe('rendered resources', () => {
     expect(requests.some(url => url.includes('/series/9.9/'))).toBe(false);
   });
 
+  // API contract: PRX-IMP-9, a store error ends a study thumbnail; it does not skip the series
+  it('gives 500 for a study thumbnail when the store fails', async () => {
+    const { get } = store;
+    store.get = async key => {
+      if (key.includes(`/series/${SERIES}/`)) {
+        throw new Error('SlowDown');
+      }
+      return get(key);
+    };
+    try {
+      const response = await fetch(`${proxyUrl}/studies/${STUDY}/thumbnail?quality=90`);
+      expect(response.status).toBe(500);
+    } finally {
+      store.get = get;
+    }
+  });
+
   // API contract: PRX-IMP-35 (rule c), a 12-bit frame is decoded, windowed, and encoded as JPEG
   it('renders a 12-bit frame as a JPEG, and stores it at the rendered key', async () => {
     const key = `${instanceDir(SOP.ct)}/rendered`;

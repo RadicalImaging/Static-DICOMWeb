@@ -1,6 +1,7 @@
 import { DicomWebFetchError } from '@dcmjs-org/commands/dicomweb-fetch';
 import { Tags } from '@radicalimaging/static-wado-util/dictionary/Tags.mjs';
 import {
+  RenderError,
   THUMBNAIL_OPTIONS,
   hasRenderParameters,
   instanceImage,
@@ -68,10 +69,19 @@ async function renderImage(route, options, context) {
   return renderFrame({ frames, metadata: image.metadata, ...options });
 }
 
+/** True for an error that skips a series: a render error, or an upstream 4xx other than 429 */
+const skipsSeries = error =>
+  error instanceof RenderError ||
+  (error instanceof DicomWebFetchError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429);
+
 /**
  * The thumbnail of the first series, by SeriesNumber, that gives one. Non-image modalities are
  * not tried. A series that gives no thumbnail (video, an upstream 4xx other than 429, or a
- * render error) is skipped; an upstream 429 or 5xx ends the request.
+ * render error) is skipped; each other error (an upstream 429 or 5xx, a store or network
+ * error) ends the request (PRX-IMP-9).
  */
 async function studyThumbnail(route, options, context) {
   const candidates = studySeriesOrder(
@@ -85,7 +95,7 @@ async function studyThumbnail(route, options, context) {
         return image;
       }
     } catch (error) {
-      if (error instanceof DicomWebFetchError && (error.status >= 500 || error.status === 429)) {
+      if (!skipsSeries(error)) {
         throw error;
       }
       console.warn('Study thumbnail: series skipped', seriesUID, error.message);

@@ -70,9 +70,12 @@ Miss handling:
   `rendered` request to the upstream. An instance uses its first frame. A series uses its middle
   instance and the middle frame of that instance. A whole slide image uses the image of
   `PRX-IMP-34`. A study queries `studies/<s>/series`, drops the non-image modalities, sorts by
-  SeriesNumber, and uses the first series that gives a thumbnail (D12). A series that gives
-  none (video, or an upstream 4xx other than 429) is skipped; another upstream error ends the
-  request. A series or instance request whose metadata has a non-image modality returns 404
+  SeriesNumber, and uses the first series that gives a thumbnail (D12). The proxy skips a
+  series that gives none: video, an upstream 4xx other than 429, or a `RenderError` of the
+  render module (a failure of `renderFrame` or `cs3dRender`). Each other error ends the
+  request: an upstream 429 or 5xx, a store error, a network error, or a code error. The web
+  server also skips each failed series, but when no series gives a thumbnail and one series
+  failed with an error that is not a `RenderError`, it answers 500, not 404. A series or instance request whose metadata has a non-image modality returns 404
   before the frame request. The proxy stores the JPEG at the `create-dicomweb thumbnail` key.
   No thumbnail for video. The web server makes a missing thumbnail with the same rules
   (`PRX-IMP-38`).

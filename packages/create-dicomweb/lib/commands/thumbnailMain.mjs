@@ -4,6 +4,7 @@ import { FileDicomWebReader } from '../instance/FileDicomWebReader.mjs';
 import { FileDicomWebWriter } from '../instance/FileDicomWebWriter.mjs';
 import { Tags } from '@radicalimaging/static-wado-util';
 import { readBulkData } from '@radicalimaging/static-wado-util';
+import { RenderError } from '@radicalimaging/static-wado-util/render/RenderError.mjs';
 import StaticWado from '@radicalimaging/static-wado-creator';
 
 const { getValue } = Tags;
@@ -241,21 +242,26 @@ export async function readPixelData(
  * @param {{width: number, height: number, quality: number}} [options] - The JPEG size, and the
  *   quality from 0 to 1; default 256 x 256 at 0.6
  * @returns {Promise<Buffer>}
+ * @throws {RenderError} when the render fails or gives no image
  */
 export async function cs3dRender(imageFrame, metadata, transferSyntaxUid, options) {
   let rendered;
-  await StaticWado.internalGenerateImage(
-    imageFrame,
-    null,
-    metadata,
-    transferSyntaxUid,
-    buffer => {
-      rendered = buffer;
-    },
-    options
-  );
+  try {
+    await StaticWado.internalGenerateImage(
+      imageFrame,
+      null,
+      metadata,
+      transferSyntaxUid,
+      buffer => {
+        rendered = buffer;
+      },
+      options
+    );
+  } catch (error) {
+    throw new RenderError(error);
+  }
   if (!rendered) {
-    throw new Error('The cs3d render gave no image');
+    throw new RenderError('The cs3d render gave no image');
   }
   return Buffer.from(rendered);
 }
