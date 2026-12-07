@@ -9,7 +9,10 @@ import fs from 'fs';
 import path from 'path';
 import { configGroup, endsWith } from '@radicalimaging/static-wado-util';
 import { renameLegacyMultipart } from '@radicalimaging/static-wado-util/multipartFile.mjs';
-import { findRenderedFile } from '@radicalimaging/static-wado-util/renderedFile.mjs';
+import {
+  findRenderedFile,
+  RENDERED_TYPES,
+} from '@radicalimaging/static-wado-util/renderedFile.mjs';
 import * as storageFormat from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import ConfigPoint from 'config-point';
 import { createHash } from 'crypto';
@@ -21,6 +24,8 @@ import copyTo from './copyTo.mjs';
 const bulkdataRe = /(^|[\\/])bulkdata[\\/]/;
 
 const multipartRelated = 'multipart/related';
+
+const isRenderedName = fileName => path.win32.basename(fileName) === 'rendered';
 
 /** Key patterns to not cache */
 const noCachePattern =
@@ -166,9 +171,15 @@ class S3Ops {
    * can only guess "<key>.gz" for extension-less keys; the object's
    * content type and encoding (known once it is fetched) determine the
    * real name: <key>.mht for plain multipart, <key>.mht.gz when the
-   * object is gzip encoded.
+   * object is gzip encoded. A `rendered` object gets the extension of its image type
+   * (PRX-IMP-37), as the writers name the file.
    */
   retrieveFileName(destFile, contentType, contentEncoding) {
+    if (isRenderedName(destFile)) {
+      const [extension] =
+        Object.entries(RENDERED_TYPES).find(([, type]) => type === contentType) ?? [];
+      return extension ? `${destFile}${extension}` : destFile;
+    }
     if (!contentType || !contentType.startsWith(multipartRelated)) return destFile;
     const base = multipartBase(destFile);
     if (!base) return destFile;
@@ -178,10 +189,14 @@ class S3Ops {
   /**
    * The local file names a listed object may be stored under. An
    * extension-less key guessed as "<key>.gz" may really be a multipart
-   * file stored locally as <key>.mht or <key>.mht.gz.
+   * file stored locally as <key>.mht or <key>.mht.gz. A `rendered` object may be stored with
+   * the extension of its type.
    */
   localCandidates(fileName) {
     const candidates = [fileName];
+    if (isRenderedName(fileName)) {
+      candidates.push(...Object.keys(RENDERED_TYPES).map(extension => fileName + extension));
+    }
     const base = multipartBase(fileName);
     if (base) {
       candidates.push(`${base}.mht`, `${base}.mht.gz`);
@@ -205,7 +220,7 @@ class S3Ops {
     const existing = candidates.find(name => fs.existsSync(name));
     const mayRename =
       existing === destFile &&
-      candidates.length > 1 &&
+      multipartBase(destFile) &&
       !this.options.dryRun &&
       !bulkdataRe.test(destFile);
     if (!mayRename) return existing;
@@ -291,7 +306,7 @@ class S3Ops {
         if (keys[mid] < childPrefix) lo = mid + 1;
         else hi = mid;
       }
-      if (keys[lo] === `${key}/rendered`) lo++;
+      if (/\/frames\/\d+$/.test(key) && keys[lo] === `${key}/rendered`) lo++;
       return lo < keys.length && keys[lo].startsWith(childPrefix);
     };
     for (const item of results) {
@@ -353,10 +368,7 @@ class S3Ops {
    */
   async renameRendered(dir, file) {
     const fileName = this.toFile(dir, file);
-    if (
-      path.win32.basename(file) !== 'rendered' ||
-      !fs.statSync(fileName, { throwIfNoEntry: false })?.isFile()
-    ) {
+    if (!isRenderedName(file) || !fs.statSync(fileName, { throwIfNoEntry: false })?.isFile()) {
       return undefined;
     }
     const found = findRenderedFile(fileName);

@@ -183,6 +183,18 @@ describe('retrieve skips work that is already local', () => {
     expect(fs.existsSync(stale)).toBe(false);
   });
 
+  // API contract: PRX-IMP-37, a rendered object is stored with the extension of its type, and a
+  // later retrieve finds that file
+  it('names a rendered object from its image type, and finds it again', async () => {
+    const ops = createOps();
+    const rendered = path.join(dir, 'instances', '3', 'rendered');
+    expect(ops.retrieveFileName(rendered, 'image/png', undefined)).toBe(`${rendered}.png`);
+    expect(ops.retrieveFileName(rendered, 'text/plain', undefined)).toBe(rendered);
+    fs.mkdirSync(path.dirname(rendered), { recursive: true });
+    fs.writeFileSync(`${rendered}.jpg`, 'old');
+    expect(await ops.retrieve('deploy/instances/3/rendered', rendered)).toBe(`${rendered}.jpg`);
+  });
+
   it('leaves multipart bulkdata at the name its BulkDataURI uses', async () => {
     // static-wado-creator writes gzipped multipart bulkdata as <hash>.gz
     const ops = createOps();
