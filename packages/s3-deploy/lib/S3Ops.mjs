@@ -353,7 +353,10 @@ class S3Ops {
    */
   async renameRendered(dir, file) {
     const fileName = this.toFile(dir, file);
-    if (path.win32.basename(file) !== 'rendered' || !fs.statSync(fileName).isFile()) {
+    if (
+      path.win32.basename(file) !== 'rendered' ||
+      !fs.statSync(fileName, { throwIfNoEntry: false })?.isFile()
+    ) {
       return undefined;
     }
     const found = findRenderedFile(fileName);
@@ -361,6 +364,8 @@ class S3Ops {
       return found ? null : undefined;
     }
     if (this.options.dryRun) return undefined;
+    // A writer can add a rendered file with an extension meanwhile: that file wins
+    if (findRenderedFile(fileName)?.file !== fileName) return null;
     await fs.promises.rename(fileName, `${fileName}${found.extension}`);
     console.noQuiet?.('Renamed', fileName, 'to', `${fileName}${found.extension}`);
     return `${file}${found.extension}`;
