@@ -164,9 +164,9 @@ Storage format:
   - An error answer of the proxy (`errorResponse`) has the body `{"status":<status>}` with
     `Content-Type: application/json`. The proxy always sets a type and a body on an error
     answer, so that the client never depends on the default of the platform. A successful
-    answer with no body has no type. The 404
-    answer of the fallback handler, a failed range request, and a 503 of a build of the web
-    server have a `text/plain` body.
+    answer with no body has no type. The 404 answer of the fallback handler, a failed range
+    request, an error of the Part 10 handler, and a 503 of a build of the web server have a
+    `text/plain` body.
 - **PRX-IMP-11** The metadata rewrite emits BulkDataURI values in the S3 key form (without
   `.mht.gz`), relative to the metadata document (`PRX-USR-3`). Proxied non-pixel bulkdata has
   the key of D7, for the instance that the upstream URI names. Every other BulkDataURI with no
