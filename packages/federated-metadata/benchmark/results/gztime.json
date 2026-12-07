@@ -5,28 +5,28 @@
    "files": 7,
    "gz": 227606,
    "raw": 8500532,
-   "zipMs": 20.9,
-   "unzipMs": 7.8
+   "zipMs": 19.6,
+   "unzipMs": 7.3
   },
   "dicomwebAll": {
    "files": 1905,
    "gz": 2488789,
    "raw": 19066282,
-   "zipMs": 120,
-   "unzipMs": 29.6
+   "zipMs": 121,
+   "unzipMs": 28.6
   },
   "federatedPublic": {
    "files": 20,
-   "gz": 63900,
-   "raw": 143951,
-   "zipMs": 2.4,
-   "unzipMs": 0.4
+   "gz": 64108,
+   "raw": 144283,
+   "zipMs": 2.7,
+   "unzipMs": 0.5
   },
   "single": {
    "files": 9,
-   "gz": 62334,
-   "raw": 143383,
-   "zipMs": 2.5,
+   "gz": 62368,
+   "raw": 143917,
+   "zipMs": 2.4,
    "unzipMs": 0.4
   }
  },
@@ -36,29 +36,29 @@
    "files": 3,
    "gz": 607825,
    "raw": 5663470,
-   "zipMs": 41,
-   "unzipMs": 8.4
+   "zipMs": 37.3,
+   "unzipMs": 5.1
   },
   "dicomwebAll": {
    "files": 138,
    "gz": 1306790,
    "raw": 11439178,
-   "zipMs": 83.3,
-   "unzipMs": 11.1
+   "zipMs": 80.3,
+   "unzipMs": 11.3
   },
   "federatedPublic": {
    "files": 12,
-   "gz": 527631,
-   "raw": 5350110,
-   "zipMs": 37.4,
-   "unzipMs": 5.1
+   "gz": 527669,
+   "raw": 5350006,
+   "zipMs": 40.2,
+   "unzipMs": 5.6
   },
   "single": {
    "files": 5,
-   "gz": 532123,
-   "raw": 5355007,
-   "zipMs": 37.6,
-   "unzipMs": 5.1
+   "gz": 532140,
+   "raw": 5355189,
+   "zipMs": 37.1,
+   "unzipMs": 9.3
   }
  },
  {
@@ -67,29 +67,29 @@
    "files": 12,
    "gz": 565542,
    "raw": 9322131,
-   "zipMs": 25.5,
-   "unzipMs": 11.6
+   "zipMs": 26.1,
+   "unzipMs": 8.9
   },
   "dicomwebAll": {
    "files": 554,
    "gz": 2530318,
    "raw": 19206467,
-   "zipMs": 102.6,
-   "unzipMs": 24.2
+   "zipMs": 105.4,
+   "unzipMs": 28.3
   },
   "federatedPublic": {
    "files": 31,
-   "gz": 120717,
-   "raw": 410700,
+   "gz": 120884,
+   "raw": 410957,
    "zipMs": 3.8,
    "unzipMs": 0.9
   },
   "single": {
    "files": 15,
-   "gz": 118527,
-   "raw": 411158,
-   "zipMs": 3.5,
-   "unzipMs": 0.8
+   "gz": 118590,
+   "raw": 412163,
+   "zipMs": 3.7,
+   "unzipMs": 1
   }
  },
  {
@@ -98,29 +98,29 @@
    "files": 68,
    "gz": 522287,
    "raw": 11081210,
-   "zipMs": 38.9,
-   "unzipMs": 8.8
+   "zipMs": 45.3,
+   "unzipMs": 10.4
   },
   "dicomwebAll": {
    "files": 270,
    "gz": 1106905,
    "raw": 22228786,
-   "zipMs": 91.4,
-   "unzipMs": 26.4
+   "zipMs": 88.9,
+   "unzipMs": 27.4
   },
   "federatedPublic": {
    "files": 214,
-   "gz": 387229,
-   "raw": 1800149,
-   "zipMs": 19,
-   "unzipMs": 4.4
+   "gz": 389034,
+   "raw": 1803091,
+   "zipMs": 18.4,
+   "unzipMs": 3.4
   },
   "single": {
    "files": 98,
-   "gz": 357075,
-   "raw": 1805545,
-   "zipMs": 14.9,
-   "unzipMs": 3.1
+   "gz": 357551,
+   "raw": 1811262,
+   "zipMs": 15.1,
+   "unzipMs": 3.7
   }
  },
  {
@@ -129,7 +129,7 @@
    "files": 2,
    "gz": 12531,
    "raw": 47024,
-   "zipMs": 0.5,
+   "zipMs": 0.6,
    "unzipMs": 0.1
   },
   "dicomwebAll": {
@@ -141,15 +141,15 @@
   },
   "federatedPublic": {
    "files": 9,
-   "gz": 14703,
-   "raw": 45672,
-   "zipMs": 0.7,
+   "gz": 14866,
+   "raw": 45917,
+   "zipMs": 0.6,
    "unzipMs": 0.1
   },
   "single": {
    "files": 4,
-   "gz": 14149,
-   "raw": 45357,
+   "gz": 14165,
+   "raw": 45445,
    "zipMs": 0.6,
    "unzipMs": 0.1
   }
@@ -160,28 +160,28 @@
    "files": 2,
    "gz": 1761989,
    "raw": 52630504,
-   "zipMs": 161.6,
-   "unzipMs": 41.8
+   "zipMs": 137.1,
+   "unzipMs": 40.7
   },
   "dicomwebAll": {
    "files": 17,
    "gz": 3528302,
    "raw": 105273197,
-   "zipMs": 279,
-   "unzipMs": 74
+   "zipMs": 267.9,
+   "unzipMs": 82.7
   },
   "federatedPublic": {
    "files": 9,
-   "gz": 3665,
-   "raw": 7886,
+   "gz": 3831,
+   "raw": 8130,
    "zipMs": 0.3,
    "unzipMs": 0.1
   },
   "single": {
    "files": 4,
-   "gz": 3077,
-   "raw": 7139,
-   "zipMs": 0.1,
+   "gz": 3091,
+   "raw": 7230,
+   "zipMs": 0.2,
    "unzipMs": 0
   }
  },
@@ -191,29 +191,29 @@
    "files": 6,
    "gz": 74206,
    "raw": 1520953,
-   "zipMs": 5.9,
+   "zipMs": 5.4,
    "unzipMs": 1.3
   },
   "dicomwebAll": {
    "files": 23,
    "gz": 151905,
    "raw": 3047940,
-   "zipMs": 12,
-   "unzipMs": 2.7
+   "zipMs": 11.7,
+   "unzipMs": 2.8
   },
   "federatedPublic": {
    "files": 17,
-   "gz": 40717,
-   "raw": 113446,
-   "zipMs": 1.7,
+   "gz": 40859,
+   "raw": 113691,
+   "zipMs": 1.6,
    "unzipMs": 0.3
   },
   "single": {
    "files": 8,
-   "gz": 38500,
-   "raw": 113507,
+   "gz": 38535,
+   "raw": 113959,
    "zipMs": 1.5,
-   "unzipMs": 0.5
+   "unzipMs": 0.3
   }
  },
  {
@@ -222,27 +222,27 @@
    "files": 5,
    "gz": 497178,
    "raw": 11469199,
-   "zipMs": 30,
-   "unzipMs": 10.1
+   "zipMs": 30.1,
+   "unzipMs": 10.6
   },
   "dicomwebAll": {
    "files": 944,
    "gz": 2875076,
    "raw": 23879072,
-   "zipMs": 137.3,
-   "unzipMs": 27.6
+   "zipMs": 136.4,
+   "unzipMs": 29
   },
   "federatedPublic": {
    "files": 16,
-   "gz": 52252,
-   "raw": 173817,
-   "zipMs": 1.9,
-   "unzipMs": 0.4
+   "gz": 52463,
+   "raw": 174129,
+   "zipMs": 2.1,
+   "unzipMs": 0.5
   },
   "single": {
    "files": 7,
-   "gz": 52524,
-   "raw": 173033,
+   "gz": 52553,
+   "raw": 173391,
    "zipMs": 1.9,
    "unzipMs": 0.4
   }
@@ -253,29 +253,29 @@
    "files": 56,
    "gz": 420611,
    "raw": 9281769,
-   "zipMs": 25.3,
-   "unzipMs": 8.4
+   "zipMs": 25.2,
+   "unzipMs": 8.7
   },
   "dicomwebAll": {
    "files": 1091,
    "gz": 2433255,
    "raw": 19618507,
-   "zipMs": 114.5,
-   "unzipMs": 27.1
+   "zipMs": 116.8,
+   "unzipMs": 31
   },
   "federatedPublic": {
    "files": 118,
-   "gz": 237887,
-   "raw": 708834,
+   "gz": 238046,
+   "raw": 709142,
    "zipMs": 6.4,
-   "unzipMs": 1.4
+   "unzipMs": 1.6
   },
   "single": {
    "files": 58,
-   "gz": 225747,
-   "raw": 706073,
-   "zipMs": 5.8,
-   "unzipMs": 1.1
+   "gz": 226054,
+   "raw": 711092,
+   "zipMs": 5.9,
+   "unzipMs": 1.3
   }
  },
  {
@@ -284,29 +284,29 @@
    "files": 9,
    "gz": 1444851,
    "raw": 10098873,
-   "zipMs": 146,
-   "unzipMs": 11.7
+   "zipMs": 139.2,
+   "unzipMs": 12.5
   },
   "dicomwebAll": {
    "files": 467,
    "gz": 3420659,
    "raw": 20651885,
-   "zipMs": 313.6,
-   "unzipMs": 28.9
+   "zipMs": 288,
+   "unzipMs": 27.2
   },
   "federatedPublic": {
    "files": 26,
-   "gz": 1403347,
-   "raw": 7806784,
-   "zipMs": 137.6,
+   "gz": 1403675,
+   "raw": 7808143,
+   "zipMs": 128.2,
    "unzipMs": 14.9
   },
   "single": {
    "files": 11,
-   "gz": 1416918,
-   "raw": 7815379,
-   "zipMs": 136.6,
-   "unzipMs": 10.9
+   "gz": 1416983,
+   "raw": 7816095,
+   "zipMs": 132.5,
+   "unzipMs": 10.7
   }
  },
  {
@@ -315,28 +315,28 @@
    "files": 6,
    "gz": 35104,
    "raw": 1592083,
-   "zipMs": 3.7,
-   "unzipMs": 1.2
+   "zipMs": 3.5,
+   "unzipMs": 1.1
   },
   "dicomwebAll": {
    "files": 322,
    "gz": 445209,
    "raw": 3516977,
-   "zipMs": 20.8,
-   "unzipMs": 4
+   "zipMs": 19.8,
+   "unzipMs": 4.4
   },
   "federatedPublic": {
    "files": 19,
-   "gz": 16664,
-   "raw": 172358,
-   "zipMs": 1,
-   "unzipMs": 0.2
+   "gz": 16961,
+   "raw": 172777,
+   "zipMs": 1.2,
+   "unzipMs": 0.3
   },
   "single": {
    "files": 8,
-   "gz": 15397,
-   "raw": 171442,
-   "zipMs": 0.9,
+   "gz": 15432,
+   "raw": 171896,
+   "zipMs": 0.8,
    "unzipMs": 0.2
   }
  },
@@ -346,27 +346,27 @@
    "files": 4,
    "gz": 44663,
    "raw": 233004,
-   "zipMs": 2.1,
-   "unzipMs": 0.5
+   "zipMs": 2.4,
+   "unzipMs": 0.3
   },
   "dicomwebAll": {
    "files": 26,
    "gz": 110413,
    "raw": 481243,
-   "zipMs": 5.1,
-   "unzipMs": 0.7
+   "zipMs": 5.5,
+   "unzipMs": 0.8
   },
   "federatedPublic": {
    "files": 13,
-   "gz": 42597,
-   "raw": 123305,
-   "zipMs": 1.8,
+   "gz": 42757,
+   "raw": 123549,
+   "zipMs": 1.9,
    "unzipMs": 0.3
   },
   "single": {
    "files": 6,
-   "gz": 41280,
-   "raw": 122236,
+   "gz": 41302,
+   "raw": 122509,
    "zipMs": 1.7,
    "unzipMs": 0.2
   }
@@ -384,20 +384,20 @@
    "files": 19,
    "gz": 15412,
    "raw": 85423,
-   "zipMs": 1.1,
+   "zipMs": 0.9,
    "unzipMs": 0.1
   },
   "federatedPublic": {
    "files": 15,
-   "gz": 10190,
-   "raw": 33990,
+   "gz": 10354,
+   "raw": 34231,
    "zipMs": 0.5,
    "unzipMs": 0.1
   },
   "single": {
    "files": 7,
-   "gz": 8978,
-   "raw": 33073,
+   "gz": 9000,
+   "raw": 33437,
    "zipMs": 0.4,
    "unzipMs": 0.1
   }
@@ -415,22 +415,22 @@
    "files": 55,
    "gz": 61754,
    "raw": 499132,
-   "zipMs": 3.4,
-   "unzipMs": 0.7
+   "zipMs": 3.1,
+   "unzipMs": 0.6
   },
   "federatedPublic": {
    "files": 9,
-   "gz": 3903,
-   "raw": 26596,
-   "zipMs": 0.5,
+   "gz": 4061,
+   "raw": 26845,
+   "zipMs": 0.3,
    "unzipMs": 0.1
   },
   "single": {
    "files": 4,
-   "gz": 3439,
-   "raw": 26254,
+   "gz": 3454,
+   "raw": 26348,
    "zipMs": 0.2,
-   "unzipMs": 0.1
+   "unzipMs": 0
   }
  }
 ]

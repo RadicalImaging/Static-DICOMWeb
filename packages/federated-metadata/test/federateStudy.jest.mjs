@@ -111,6 +111,21 @@ describe('federateStudy', () => {
     expect(displaySets).toHaveLength(3);
   });
 
+  it('FED-U-1: two studies with the same structure get different display-set UIDs', () => {
+    const uidsOf = (instances, options) =>
+      [...federateStudy(instances, options).files]
+        .find(([path]) => path.endsWith('/views/default/index.json'))[1]
+        .map(d => d.DisplaySetUID);
+    const other = study().map(i => ({ ...i, StudyInstanceUID: '1.2.840.99.3' }));
+    const all = [
+      ...uidsOf(study(), { root: ROOT, study: 7 }),
+      ...uidsOf(study(), { root: ROOT, study: 8 }),
+      ...uidsOf(study(), { uids: 'original' }),
+      ...uidsOf(other, { uids: 'original' }),
+    ];
+    expect(new Set(all).size).toBe(12);
+  });
+
   it('FED-U-4: the content holds no identity and no original UID', () => {
     const content = documentsUnder(files, 'content/').join('\n');
     for (const secret of [
@@ -189,6 +204,11 @@ describe('federateStudy', () => {
 
   it('FED-U-7: writes a patient document and a FHIR Patient resource with no plain patient ID in the key', () => {
     expect(patientKey).not.toContain('MRN');
+    const studyDir = `identity/original/studies/${STUDY}/`;
+    const link = files.get(`${studyDir}index.json`)._links.patient;
+    expect(new URL(link, `file:///${studyDir}`).pathname.slice(1)).toBe(
+      `identity/original/patients/${patientKey}/index.json`
+    );
     const fhir = files.get(`identity/original/patients/${patientKey}/patient.fhir.json`);
     expect(fhir).toMatchObject({
       resourceType: 'Patient',

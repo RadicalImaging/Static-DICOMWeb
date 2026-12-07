@@ -187,9 +187,11 @@ local/                                                  local system only; not e
 ### The display-set UID
 
 The display-set UID is `2.25.` followed by a number made from a hash of the content of the display
-set: the ordered list of the frame paths of its frames, and the attributes that the rule adds. The
-frame paths are local numbers, so the hash needs no secret, and it does not link the content back
-to the original objects. Then:
+set: the content study UID, the ordered list of the frame paths of its frames, and the attributes
+that the rule adds. The frame paths are the same in two studies with the same structure, so the
+content study UID makes the UID different for each study. The content study UID and the frame
+paths are local numbers, so the hash does not link the content back to the original objects.
+Then:
 
 - a second run on the same data gives the same UID;
 - two views that make the same display set get the same UID, and share the document;
@@ -554,7 +556,8 @@ depend on the view.
     "content": "../../../../content/17/",
     "series": "series/index.json.gz",
     "instances": "instances/",
-    "patientStudy": "patient-study.json.gz"
+    "patientStudy": "patient-study.json.gz",
+    "patient": "../../patients/<patientKey>/index.json.gz"
   }
 }
 ```
@@ -1340,6 +1343,12 @@ blocks, and the sequences that hold a name or a date (`PN`, `DA`, `DT`) in an it
 `ContentSequence` of a structured report. The specification puts these values outside the scope of
 the first version. Must the writer move the private blocks, and each sequence with a nested `PN`,
 `DA` or `DT` value, to the instance map by default?
+
+A known gap of the identity table: the tier table does not list these attributes yet, so they stay
+in the content:
+
+- the times (`TM`) `SeriesTime`, `AcquisitionTime` and `ContentTime`;
+- the free-text patient attributes `AdditionalPatientHistory` and `MedicalAlerts`.
 
 <a id="q20"></a>**Q20. The display-set UID and new data.** The display-set UID is a hash of the rule
 id and of all the frame paths of the display set. A display set that gets a new instance gets a new

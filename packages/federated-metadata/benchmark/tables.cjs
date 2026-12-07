@@ -86,7 +86,7 @@ const out = [
   ]),
   table(
     'Number of files',
-    'The requests that a client makes. Each form needs two request rounds: DICOMweb and single read the series query first; split reads the view and the series index first.',
+    'The requests that a client makes. DICOMweb and single need two request rounds: the series query first. Split needs three: the study document, then the view and the series index, then the display sets.',
     'files',
     0,
     1,

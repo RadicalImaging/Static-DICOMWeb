@@ -45,8 +45,9 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   UID in a content sequence stays as it is, also a UID outside the study, so no attribute moves to
   the instance map for a reference. The content paths use the `StudyInstanceUID`
   (`content/<StudyInstanceUID>/`), and the result has no `local/` file. The document structure,
-  the groups, the tiers, the frame paths (`_frames`) and the display-set UID are the same as with
-  content UIDs. The command uses content UIDs, except with `--layout single` (FED-I-19).
+  the groups, the tiers and the frame paths (`_frames`) are the same as with content UIDs. The
+  display-set UID is different from the display-set UID with content UIDs, because the study UID
+  in its hash is different (FED-I-11). The command uses content UIDs, except with `--layout single` (FED-I-19).
 - **FED-I-19** (FED-U-18) With `layout: 'single'` (only with `uids: 'original'`), `federateStudy`
   writes these files, and no `content/`, `identity/` or `local/` file:
   - `studies/<StudyInstanceUID>/federated/series.json`: the series query. `_links.study` and
@@ -67,14 +68,16 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   `document`, the study file, the patient file. The paths sit under `studies/` like the DICOMweb
   tree, so a deployment can write them into the DICOMweb tree itself.
   `federatedmetadata create --layout single` writes this layout. The command also writes
-  `<output>/local/` with the patient salt (FED-I-14). A deployment must not publish `local/`, also
-  when the output root is the DICOMweb tree.
+  `<output>/local/` (FED-I-14): `config.json` with the patient salt, and a study number for each
+  study in `local/studies.json`. The single layout does not use the study number, and the command
+  writes no UID index for it. A deployment must not publish `local/`, also when the output root is
+  the DICOMweb tree.
 - **FED-I-13** (FED-U-10, FED-U-11) `federatedmetadata create [studyUIDs...] --dicomdir <tree>
   --output <root> [--split-rules <file>] [--no-patient] [--layout split|single]` reads the series
   metadata of a DICOMweb tree (`studies/<uid>/series/<uid>/metadata.gz`), and writes the files of
   `federateStudy` into the separate output root, gzipped, as `<path>.gz`. It writes each file to a
   temporary name first, then renames the file. Only one writer runs on an output root at one time.
-- **FED-I-14** The command keeps the private state in `<output>/local/`:
+- **FED-I-14** (FED-U-7, FED-U-8) The command keeps the private state in `<output>/local/`:
   - `config.json.gz`: the UID root (`2.25.` and a UUID, made at the first run) and the patient
     salt (32 random bytes). Later runs use the same values.
   - `studies.json.gz`: the study number of each original `StudyInstanceUID`, and the next number.
@@ -195,7 +198,13 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
 - **FED-I-8** (FED-U-7) The `patientKey` is the first 40 hex digits of HMAC-SHA256 of
   `<IssuerOfPatientID>|<PatientID>`, with the patient salt. The command merges the patient document
   of each study into the existing document. The study with the latest `StudyDate` and `StudyTime`
-  gives the patient attributes. The study list holds each study one time.
+  gives the patient attributes. The study list holds each study one time. The merge throws an
+  error when the existing document has a `_meta.version` that is not the current format version.
+
+  The study document of the profile has these relative links in `_links`: `content`, `series`,
+  `instances`, `patientStudy`, and `patient` when there is a patient document
+  (`../../patients/<patientKey>/index.json`). A client cannot compute the `patientKey`, because
+  the client does not have the patient salt, so the client uses `_links.patient`.
 - **FED-I-9** (FED-U-7) The FHIR form is an R5 `Patient` resource with `id` = `patientKey`:
   `identifier` (with `system` `urn:oid:` from an ISO `UniversalEntityID`, and `assigner`),
   `name` (one entry for each of the Alphabetic, Ideographic and Phonetic parts; the Ideographic and
@@ -208,9 +217,14 @@ set gives the frame path of each frame (`_frames`), but no `_pixels` section.
   `<root>.<study>.<series>.<instance>`. The UID index gives, for each series, the
   `SeriesInstanceUID`, the `count` of instances, and the `SOPInstanceUID` of each instance number,
   with the value encoding.
-- **FED-I-11** (FED-U-1) The display-set UID is `2.25.` and a UUID (version 8) made from SHA-256
-  of the rule id and the frame paths of the display set. The same frames and the same rule give
-  the same UID. The hash needs no secret, because the frame paths are local numbers. A display set
+- **FED-I-11** (FED-U-1, FED-U-4) The display-set UID is `2.25.` and a UUID (version 8) made from
+  SHA-256 of the study UID of the documents, the rule id and the frame paths of the display set.
+  With content UIDs, the study UID is the content study UID (`<root>.<study>`). With original
+  UIDs, the study UID is the original `StudyInstanceUID`. Two studies with the same structure have
+  the same frame paths, so the study UID makes their display-set UIDs different. With content UIDs,
+  the hash never takes the original `StudyInstanceUID`, so the display-set UID does not link the
+  content to the original study. The same study, the same frames and the same rule give the same
+  UID. A display set
   that gets a new instance has other frame paths, so it gets a new UID. The writer does not remove
   the file of the old display-set UID (proposal Q20).
 - **FED-I-15** (FED-U-1) The split uses `groupInstancesBySplitRules` and

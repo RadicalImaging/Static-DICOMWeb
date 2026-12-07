@@ -158,10 +158,12 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const SHARED_TIERS = new Set([TIER.PATIENT, TIER.PATIENT_STUDY, TIER.STUDY, TIER.SERIES]);
 
 /**
+ * @param {string} studyKey - the study UID of the documents (content or original), so that two
+ * studies with the same structure get different display-set UIDs (FED-I-11)
  * @param {function} sharedOf - (frame, tier) => the dataset that gave the shared document of `tier`
  * for that frame: the first instance of the study, or the first instance of the series.
  */
-function buildDisplaySet(frames, ruleId, contentUidOf, sharedOf) {
+function buildDisplaySet(frames, ruleId, studyKey, contentUidOf, sharedOf) {
   const framePaths = frames.map(fr => `${fr.series}/${fr.instance}/${fr.frame}`);
   // FED-I-2: the grouping index `instance` gives each frame the 0-based group of its instance, in
   // display-set order. It is only a grouping, and it does not hold the instance numbers.
@@ -173,7 +175,7 @@ function buildDisplaySet(frames, ruleId, contentUidOf, sharedOf) {
   });
   const indexes = { instance: instanceGroups };
   const encode = values => encodeValues(values, { indexes });
-  const displaySetUID = uidFromHash(JSON.stringify([ruleId, framePaths]));
+  const displaySetUID = uidFromHash(JSON.stringify([studyKey, ruleId, framePaths]));
   const keys = new Set(frames.flatMap(fr => Object.keys(fr.dataset)));
   // An attribute of a shared document that a frame does not have must also come back as absent.
   for (const tier of SHARED_TIERS)
@@ -246,6 +248,11 @@ function splitSeries(list, splitRules) {
  */
 export function mergePatientDocument(existing, incoming) {
   if (!existing) return incoming;
+  if (existing._meta?.version !== undefined && existing._meta.version !== FORMAT_VERSION)
+    throw new Error(
+      `The existing patient document has format version ${existing._meta.version}, ` +
+        `not ${FORMAT_VERSION}; the documents of two versions do not merge`
+    );
   const when = s => `${s.StudyDate ?? ''}${s.StudyTime ?? ''}`;
   const newest = docs => docs._studies.map(when).sort().at(-1) ?? '';
   const incomingUIDs = new Set(incoming._studies.map(s => s.StudyInstanceUID));
@@ -321,6 +328,8 @@ export function federateStudy(instances, options) {
       const { displaySetUID, displaySet, instanceMap } = buildDisplaySet(
         frames,
         ruleId,
+        // The content study UID in content mode, so the hash never holds the original UID.
+        contentUidOf(studyUID),
         contentUidOf,
         sharedOf
       );
@@ -371,6 +380,9 @@ export function federateStudy(instances, options) {
   files.set(`${profileRoot}/series/index.json`, seriesIndex);
 
   const modalities = [...new Set(instances.map(i => i.Modality).filter(Boolean))];
+  const patientKey = patientSalt
+    ? patientKeyOf(first.PatientID, first.IssuerOfPatientID, patientSalt)
+    : undefined;
   files.set(`${profileRoot}/index.json`, {
     _meta: meta('federated-study'),
     ...toGroups(entriesOfTier(first, TIER.STUDY)),
@@ -384,6 +396,7 @@ export function federateStudy(instances, options) {
       series: 'series/index.json',
       instances: 'instances/',
       patientStudy: 'patient-study.json',
+      ...(patientKey ? { patient: `../../patients/${patientKey}/index.json` } : {}),
     },
   });
   files.set(`${profileRoot}/patient-study.json`, {
@@ -391,9 +404,7 @@ export function federateStudy(instances, options) {
     ...toGroups(entriesOfTier(first, TIER.PATIENT_STUDY)),
   });
 
-  let patientKey;
-  if (patientSalt) {
-    patientKey = patientKeyOf(first.PatientID, first.IssuerOfPatientID, patientSalt);
+  if (patientKey) {
     const patientRoot = `identity/${profile}/patients/${patientKey}`;
     const patientDoc = {
       _meta: meta('federated-patient'),

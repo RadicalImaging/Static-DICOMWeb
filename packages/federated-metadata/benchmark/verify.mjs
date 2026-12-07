@@ -65,26 +65,7 @@ for (const studyUID of fs
         if (!same(sorted(got[key]), sorted(view[key]))) {
           const kind = key.includes(':') ? 'private' : key;
           byKey[kind] = (byKey[kind] || 0) + 1;
-          if (failures++ < 3 && key === 'PatientAge')
-            console.log(
-              'DIFF',
-              d.rule,
-              i,
-              key,
-              key === 'PatientAge'
-                ? JSON.stringify([got[key], view[key]])
-                : key.includes(':')
-                  ? JSON.stringify([
-                      Object.keys(got[key]).filter(k => !(k in view[key])),
-                      Object.keys(view[key]).join() === Object.keys(got[key]).join(),
-                    ]) +
-                    JSON.stringify(
-                      Object.keys({ ...got[key], ...view[key] })
-                        .filter(k => !same(got[key]?.[k], view[key]?.[k]))
-                        .map(k => [k, got[key]?.[k], view[key]?.[k]])
-                    ).slice(0, 400)
-                  : ''
-            );
+          if (failures++ < 3) console.log('DIFF', key, d.rule, i);
         }
       }
       checked++;

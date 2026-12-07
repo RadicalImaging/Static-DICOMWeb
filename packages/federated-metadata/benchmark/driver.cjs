@@ -26,20 +26,9 @@ function manifest(name) {
   const dicomweb = walk(studies)
     .filter(p => /[\\/]series[\\/][^\\/]+[\\/]metadata\.gz$/.test(p))
     .map(url);
+  // Split: a client starts from the study document of the profile, which links the rest.
   const idRoot = path.join(ROOT, name, 'fed/identity/original/studies');
-  const pRoot = path.join(ROOT, name, 'fed/identity/original/patients');
-  const patientOf = {};
-  for (const key of fs.readdirSync(pRoot)) {
-    const p = path.join(pRoot, key, 'index.json.gz');
-    for (const s of gz(p)._studies) patientOf[s.StudyInstanceUID] = url(p);
-  }
-  const federated = fs.readdirSync(idRoot).map(uid => {
-    const base = path.join(idRoot, uid);
-    const content = path.posix.normalize(
-      url(base) + '/' + gz(path.join(base, 'index.json.gz'))._links.content
-    );
-    return { identity: url(base) + '/', content, patient: patientOf[uid] };
-  });
+  const federated = fs.readdirSync(idRoot).map(uid => url(path.join(idRoot, uid)) + '/');
   // DICOMweb: the series query of each study first, then the series metadata.
   const seriesQueries = fs
     .readdirSync(studies)
@@ -113,15 +102,20 @@ const STEPS = {
     async fetch(studies) {
       const text = u => fetch(u).then(r => r.text());
       const out = await Promise.all(
-        studies.map(async ({ identity, content, patient }) => {
-          const [view, study, seriesIndex, patientStudy, patientDoc] = await Promise.all([
+        studies.map(async identity => {
+          // Round 1: the study document, for the links to the content and to the patient.
+          const study = await text(identity + 'index.json.gz');
+          const links = JSON.parse(study)._links;
+          const link = h => new URL(h, location.origin + identity).pathname;
+          const content = link(links.content);
+          // Round 2: the view, the series index, the Patient Study object and the patient.
+          const [view, seriesIndex, patientStudy, patientDoc] = await Promise.all([
             text(content + 'views/default/index.json.gz'),
-            text(identity + 'index.json.gz'),
             text(identity + 'series/index.json.gz'),
             text(identity + 'patient-study.json.gz'),
-            text(patient),
+            text(link(links.patient) + '.gz'),
           ]);
-          // A client must read the view and the series index before it knows the other files.
+          // Round 3: the view and the series index list the other files.
           const v = JSON.parse(view);
           const s = JSON.parse(seriesIndex);
           const identities = [...new Set(s.map(x => x.identity))];

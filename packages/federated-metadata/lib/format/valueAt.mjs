@@ -75,7 +75,7 @@ function groupAndRank(index, i) {
     const { starts, bases } = runTable(index._runs);
     return [index._runs[k][1], bases[k] + i - starts[k]];
   }
-  // A plain array is one group for each frame (the form that the encoder uses).
+  // A single value that is not encoded: all frames are in one group, and the rank is the frame index.
   if (!isEncoded(index) && !Array.isArray(index)) return [index, i];
   let scan = scans.get(index);
   if (!scan) scans.set(index, (scan = { groups: [], ranks: [], counts: new Map() }));
