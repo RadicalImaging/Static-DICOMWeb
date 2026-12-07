@@ -270,6 +270,8 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
   The local file of the web server has the extension of its type (see below).
   - Only a JPEG answer to a request with no render parameter (`viewport`, `window`, `quality`)
     is stored, because S3 ignores the query string. A parameter key matches in any case.
+  - The proxy and the web server use the first value of a repeated parameter key. The web
+    server reads the raw query string, because Express joins the values of a repeated key.
   - The CloudFront Function maps a `rendered` or `thumbnail` request with a render parameter to
     `<path>/parameters`, with the query string. S3 never holds that key, so the proxy renders
     the request with the parameters, and does not store it (this changes D14 for these
@@ -290,9 +292,15 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     The upload renames an older `rendered` file with no extension to the name of its
     signature before the upload. When a file with an extension exists, the upload skips the
     older file. `fileToContentType` keeps `image/jpeg` for a `rendered` file with no extension
-    that is not renamed (a dry run, or an unknown signature). A retrieve from S3 writes the key
-    `.../rendered` to the local file `rendered` with no extension, and a key `frames/<n>` with
-    only a `rendered` child stays a frame file.
+    that is not renamed (a dry run, or an unknown signature). The S3 key never has an
+    extension.
+  - Known limit: an older `rendered` object in S3 can keep the type `image/jpeg` for PNG data.
+    After the rename, the upload skips the file when S3 holds the key with an equal size. The
+    upload has no option to send it again: delete the S3 object, and upload again.
+  - A retrieve from S3 writes the key `.../rendered` to the local file with the extension of
+    its content type (`rendered.jpg`, `rendered.png`, `rendered.jxl`), else to `rendered`. A
+    retrieve skips the key when one of these local files exists. A key `frames/<n>` with only a
+    `rendered` child stays a frame file.
   - An upload deletes the `rendered` files of the instance with its thumbnail (SQR-D5), with
     and with no extension. When
     the directory has the older `rendered/` directory (`rendered/1.jpg`, `index.mp4`,

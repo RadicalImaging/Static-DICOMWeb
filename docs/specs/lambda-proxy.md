@@ -66,12 +66,12 @@ Retrieval:
   thumbnail is the thumbnail of the first series that can give one (D12). The study thumbnail
   skips a series with no image to show, and a series that the deployment cannot render. A
   server-side error (a storage error, or an upstream error other than a client error, or a
-  "too many requests" error) ends the request with a server error, and the proxy tries no
-  later series. The Static-DICOMweb web server tries the later series, and gives the server
-  error only when no series gives a thumbnail. (Earlier, the deployment also skipped a series
-  with a server-side error.) Exceptions: the
-  deployment creates no thumbnail for video, and none for a study that has only video series
-  and series of a non-image modality (SEG, SR, DOC, PR, RTSTRUCT, RTPLAN, KO). A thumbnail
+  "too many requests" error) ends the request with a server error, and the deployment tries
+  no later series. Known exception, until a later change removes it: the Static-DICOMweb web
+  server tries the later series, and gives the server error only when no series gives a
+  thumbnail. Other exceptions: the deployment creates no thumbnail for video, and none for a
+  study that has only video series and series of a non-image modality (SEG, SR, DOC, PR,
+  RTSTRUCT, RTPLAN, KO). A thumbnail
   request for a series or an instance of a non-image modality returns 404. For that request the
   proxy sends no upstream request, other than for metadata that S3 does not hold yet. The
   deployment renders the thumbnail itself, so the upstream needs no `rendered` resource (D16).
