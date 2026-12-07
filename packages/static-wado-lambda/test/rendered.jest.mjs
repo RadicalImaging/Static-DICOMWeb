@@ -23,6 +23,9 @@ const inline = bytes => ({ vr: 'OW', InlineBinary: Buffer.from(bytes).toString('
 const PALETTE = '1.2.3.9.5';
 /** A PALETTE COLOR instance whose red palette data is upstream bulkdata */
 const PALETTE_BULK = '1.2.3.9.6';
+/** A series that holds only PALETTE_BULK, for the series-relative BulkDataURI of a thumbnail */
+const PALETTE_SERIES = '1.2.3.9.7';
+const paletteSeriesDir = `studies/${STUDY}/series/${PALETTE_SERIES}`;
 const bytes = async response => Buffer.from(await response.arrayBuffer());
 
 // The rendered resources and thumbnails, rendered by the proxy (PRX-USR-4, PRX-USR-21)
@@ -84,6 +87,17 @@ describe('rendered resources', () => {
       body: Buffer.from(palette.metadata['00281201'].InlineBinary, 'base64'),
       contentType: 'application/octet-stream',
     };
+    const seriesRedPath = `/${paletteSeriesDir}/instances/${PALETTE_BULK}/bulkdata/00281201`;
+    const seriesRed = { vr: 'OW' };
+    frames[seriesRedPath] = frames[redPath];
+    json[`/${paletteSeriesDir}/metadata`] = [
+      { ...paletteBulk.metadata, '0020000E': value('UI', PALETTE_SERIES), '00281201': seriesRed },
+    ];
+    json[`/${paletteSeriesDir}/instances/${PALETTE_BULK}/metadata`] =
+      json[`/${paletteSeriesDir}/metadata`];
+    ct.frames.forEach((frame, i) => {
+      frames[`/${paletteSeriesDir}/instances/${PALETTE_BULK}/frames/${i + 1}`] = frame;
+    });
     for (const { metadata, frames: list } of [...fixtures, palette, paletteBulk]) {
       const sop = metadata['00080018'].Value[0];
       json[`/${instanceDir(sop)}/metadata`] = [metadata];
@@ -112,6 +126,7 @@ describe('rendered resources', () => {
     store = directoryStore(dir);
     const upstreamUrl = await listen(upstream);
     red.BulkDataURI = `${upstreamUrl}${redPath}`;
+    seriesRed.BulkDataURI = `${upstreamUrl}${seriesRedPath}`;
     server = createLocalServer(
       createContext({
         // No recompression: the JPEG XL encoder needs --experimental-vm-modules in jest.
@@ -225,20 +240,20 @@ describe('rendered resources', () => {
   });
 
   // User behaviour: PRX-USR-21, a PALETTE COLOR frame shows the colours of its palette, also
-  // when the upstream sends the palette data as bulkdata
-  it.each([PALETTE, PALETTE_BULK])(
-    'renders the PALETTE COLOR frame of %s with its palette',
-    async sop => {
-      const key = `${instanceDir(sop)}/rendered`;
-      const body = await bytes(await fetch(`${proxyUrl}/${key}`));
-      const info = { rows: 64, columns: 64, samplesPerPixel: 3, bitsAllocated: 8 };
-      const pixel = (await decodeFrame(body, info, JPEG_BASELINE)).subarray(0, 3);
-      expect([Math.abs(pixel[0] - 128) < 12, pixel[1] < 40, pixel[2] < 40]).toEqual([
-        true,
-        true,
-        true,
-      ]);
-      expect((await store.get(key)).body.equals(body)).toBe(true);
-    }
-  );
+  // when the upstream sends the palette data as bulkdata, also for a series thumbnail
+  it.each([
+    `${instanceDir(PALETTE)}/rendered`,
+    `${instanceDir(PALETTE_BULK)}/rendered`,
+    `${paletteSeriesDir}/thumbnail`,
+  ])('renders the PALETTE COLOR frame of %s with its palette', async key => {
+    const body = await bytes(await fetch(`${proxyUrl}/${key}`));
+    const info = { ...jpegSize(body), samplesPerPixel: 3, bitsAllocated: 8 };
+    const pixel = (await decodeFrame(body, info, JPEG_BASELINE)).subarray(0, 3);
+    expect([Math.abs(pixel[0] - 128) < 12, pixel[1] < 40, pixel[2] < 40]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect((await store.get(key)).body.equals(body)).toBe(true);
+  });
 });

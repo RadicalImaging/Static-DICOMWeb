@@ -31,21 +31,25 @@ const FRAME_LIMIT = 8;
  * The instance and frames to render (PRX-IMP-34, PRX-IMP-36): the requested frame; frame 1 of
  * an instance; the middle frame of the middle instance of a series. A whole slide image uses the
  * image of its pyramid.
- * @returns {Promise<{metadata: Object, frames: number[]}|undefined>} undefined when unknown
+ * @returns {Promise<{metadata: Object, frames: number[], dir: string}|undefined>} undefined
+ *   when unknown; `dir` is the directory of the metadata document, the base of its BulkDataURI
  */
 async function chooseImage(route, context) {
+  const seriesDir = `studies/${route.studyUID}/series/${route.seriesUID}`;
   if (!route.sopUID) {
     const series = await loadSeriesMetadata(route, context);
-    return series?.length ? seriesImage(series) : undefined;
+    const image = series?.length && seriesImage(series);
+    return image ? { ...image, dir: seriesDir } : undefined;
   }
   const instance = await loadInstanceMetadata(route, context);
   if (!instance || route.frames) {
-    return instance && { metadata: instance, frames: route.frames };
+    return instance && { metadata: instance, frames: route.frames, dir: instanceDir(route) };
   }
-  return instanceImage(
+  const image = instanceImage(
     instance,
     isWsiVolume(instance) ? await loadSeriesMetadata(route, context) : undefined
   );
+  return { ...image, dir: image.metadata === instance ? instanceDir(route) : seriesDir };
 }
 
 /** The bytes of a stored bulkdata key, from the bulkdata handler on a miss (D7) */
@@ -101,11 +105,7 @@ async function renderImage(route, options, context) {
     return undefined;
   }
   const frames = found.map(item => item.part);
-  const metadata = await withInlinePalette(
-    image.metadata,
-    instanceDir({ ...route, sopUID }),
-    context
-  );
+  const metadata = await withInlinePalette(image.metadata, image.dir, context);
   return renderFrame({ frames, metadata, ...options });
 }
 
