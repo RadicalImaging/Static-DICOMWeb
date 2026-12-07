@@ -61,7 +61,7 @@ async function bulkdataBytes(key, context) {
     const response = found?.kind === 'bulkdata' && (await bulkdata(found, undefined, context));
     body = response?.ok && Buffer.from(await response.arrayBuffer());
   }
-  return body && unwrapMultipart(body)?.[0]?.body;
+  return body && (unwrapMultipart(body)?.[0]?.body ?? body);
 }
 
 /**
