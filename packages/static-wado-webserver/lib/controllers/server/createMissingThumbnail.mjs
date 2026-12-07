@@ -176,7 +176,8 @@ export default function createMissingThumbnail(options) {
   return async (req, res, next) => {
     const fullPath = `${baseDir}${req.staticWadoPath}`;
     const isRendered = req.staticWadoPath.endsWith('/rendered');
-    const query = new URLSearchParams(req.query ?? {});
+    // The raw query: Express joins a repeated key, and the proxy reads its first value
+    const query = new URL(req.originalUrl ?? '', 'http://localhost').searchParams;
     const withParameters = hasRenderParameters(query);
     const stat = fs.statSync(fullPath, { throwIfNoEntry: false });
     if (stat?.isDirectory()) {

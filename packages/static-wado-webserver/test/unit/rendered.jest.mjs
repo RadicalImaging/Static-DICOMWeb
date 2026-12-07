@@ -65,7 +65,7 @@ describe('rendered resources of the web server', () => {
     const req = {
       staticWadoPath,
       params: { studyUID: STUDY, seriesUID: SERIES, ...params },
-      query,
+      originalUrl: `${staticWadoPath}?${new URLSearchParams(query)}`,
       header: () => undefined,
     };
     await createMissingThumbnail({ dir: root, createIndexOnDemand: false })(req, res, res.next);
@@ -81,6 +81,13 @@ describe('rendered resources of the web server', () => {
     expect(fs.existsSync(path.join(root, key))).toBe(false);
     const tiny = await request(key, { instanceUID: SOP.jpeg, frame: '1' }, { viewport: '16,16' });
     expect(tiny.status).toHaveBeenCalledWith(400);
+    // A repeated key is read as the proxy reads it: the first value, 100, is not a viewport
+    const twice = [
+      ['viewport', '100'],
+      ['viewport', '50'],
+    ];
+    const repeated = await request(key, { instanceUID: SOP.jpeg, frame: '1' }, twice);
+    expect(repeated.status).toHaveBeenCalledWith(400);
     // A source region needs sides of 32 or more
     const region = { viewport: '32,32,0,0,16,16' };
     const regionRes = await request(key, { instanceUID: SOP.jpeg, frame: '1' }, region);
