@@ -264,6 +264,7 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
 - **PRX-IMP-37** (`PRX-USR-21`, rule e, `PRX-IMP-26`) A rendered result is stored with the key
   form of the thumbnail: at the path of the request, `<instance>/rendered` or
   `<instance>/frames/<n>/rendered`, as `image/jpeg`. So the second request is a storage hit.
+  The local file of the web server has the extension of its type (see below).
   - Only a JPEG answer to a request with no render parameter (`viewport`, `window`, `quality`)
     is stored, because S3 ignores the query string. A parameter key matches in any case.
   - The CloudFront Function maps a `rendered` or `thumbnail` request with a render parameter to
@@ -272,11 +273,23 @@ Cornerstone3D, and the web server uses the `cs3d` canvas render.
     resources). The web server also renders such a request, and does not store it.
   - A JPEG XL answer of the proxy is not stored, and has `Cache-Control: no-store`. The
     CloudFront cache key has no Accept header.
-  - `fileToContentType` gives `image/jpeg` to a stored `rendered` file with no extension, also
-    below `frames/<n>`, so an upload of a web server directory keeps the type.
-  - The web server writes the same file, through a temporary file and a rename. When the write
+  - A local file of a rendered resource has the extension of its type: `rendered.jpg` (JPEG),
+    `rendered.jxl` (JPEG XL), or `rendered.png` (PNG, written by `mkdicomweb --rendered`). The
+    web server writes `rendered.jpg`, through a temporary file and a rename. When the write
     fails, it deletes the temporary file, logs, and sends the image.
-  - An upload deletes the `rendered` files of the instance with its thumbnail (SQR-D5). When
+  - The web server sends `.../rendered` from the file with the extension, with the type of the
+    extension (`findRenderedFile` of `static-wado-util`). Older data can have a `rendered` file
+    with no extension. When no file with an extension exists, the web server reads the
+    signature of that file (JPEG `FF D8 FF`, PNG `89 50 4E 47`, JPEG XL `FF 0A` or the ISO BMFF
+    box `JXL `) to get the type. The file with the extension wins.
+  - The upload (`s3-deploy`, `static-wado-deploy`) removes the extension from the object key
+    (`fileToKey` gives `.../rendered`), and `fileToContentType` gives the type of the extension.
+    The upload renames an older `rendered` file with no extension to the name of its
+    signature before the upload. When a file with an extension exists, the upload skips the
+    older file. `fileToContentType` keeps `image/jpeg` for a `rendered` file with no extension
+    that is not renamed (a dry run, or an unknown signature).
+  - An upload deletes the `rendered` files of the instance with its thumbnail (SQR-D5), with
+    and with no extension. When
     the directory has the older `rendered/` directory (`rendered/1.jpg`, `index.mp4`,
     `index.pdf`), the older handler serves it, and the upload does not delete it.
   - The web server also gives these requests of an instance `rendered` resource to the older

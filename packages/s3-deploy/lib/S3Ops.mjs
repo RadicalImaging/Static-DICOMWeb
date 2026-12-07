@@ -9,6 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { configGroup, endsWith } from '@radicalimaging/static-wado-util';
 import { renameLegacyMultipart } from '@radicalimaging/static-wado-util/multipartFile.mjs';
+import { findRenderedFile } from '@radicalimaging/static-wado-util/renderedFile.mjs';
 import * as storageFormat from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import ConfigPoint from 'config-point';
 import { createHash } from 'crypto';
@@ -341,6 +342,28 @@ class S3Ops {
     return this.assignFileNames(results);
   }
 
+  /**
+   * The name to upload for an older `rendered` file with no extension (PRX-IMP-37): renamed to
+   * the extension of its signature, so that the upload sets the content type of an image
+   * (`rendered.png` gets `image/png`). A `rendered` file with an extension next to it wins.
+   * @returns {string|null|undefined} The new relative name, null to skip the file, or
+   *   undefined to upload it unchanged (not an older rendered file, or a dry run)
+   */
+  async renameRendered(dir, file) {
+    const fileName = this.toFile(dir, file);
+    if (path.win32.basename(file) !== 'rendered' || !fs.statSync(fileName).isFile()) {
+      return undefined;
+    }
+    const found = findRenderedFile(fileName);
+    if (found?.file !== fileName) {
+      return found ? null : undefined;
+    }
+    if (this.options.dryRun) return undefined;
+    await fs.promises.rename(fileName, `${fileName}${found.extension}`);
+    console.noQuiet?.('Renamed', fileName, 'to', `${fileName}${found.extension}`);
+    return `${file}${found.extension}`;
+  }
+
   async upload(dir, file, hash, excludeExisting = {}) {
     if (!file || !dir) {
       throw new Error('File and directory are required');
@@ -348,12 +371,15 @@ class S3Ops {
 
     if (file.indexOf('.DS_STORE') !== -1) return false;
 
+    if (!fs.existsSync(this.toFile(dir, file))) {
+      throw new Error(`File not found: ${this.toFile(dir, file)}`);
+    }
+    const renamed = await this.renameRendered(dir, file);
+    if (renamed === null) return 'exists';
+    file = renamed ?? file;
+
     const Key = this.fileToKey(file);
     const fileName = this.toFile(dir, file);
-
-    if (!fs.existsSync(fileName)) {
-      throw new Error(`File not found: ${fileName}`);
-    }
 
     const stats = await fs.promises.stat(fileName);
     const ContentSize = stats.size;

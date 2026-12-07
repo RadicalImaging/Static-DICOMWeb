@@ -11,6 +11,7 @@ import {
   storedImage,
   studySeriesOrder,
 } from '@radicalimaging/static-wado-util/render/index.mjs';
+import { findRenderedFile } from '@radicalimaging/static-wado-util/renderedFile.mjs';
 import { FileDicomWebReader, cs3dRender, readPixelData } from '@radicalimaging/create-dicomweb';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
@@ -169,8 +170,10 @@ async function writeAtomic(file, body) {
  * for an instance, and the study level for a series. A build error gives 503 or 500
  * (handleBuildError), as for a query.
  * - A request with no render parameter (`viewport`, `window`, `quality`) is stored at its path
- *   (PRX-IMP-37). The next handler (thumbnailMap) serves a thumbnail; a rendered resource is
- *   sent. The directory `rendered/` of an older layout goes to the next route.
+ *   (PRX-IMP-37), a rendered resource as `rendered.jpg`. The next handler (thumbnailMap) serves
+ *   a thumbnail; a rendered resource is sent from the file of `findRenderedFile`, with the type
+ *   of its extension or signature. The directory `rendered/` of an older layout goes to the
+ *   next route.
  * - A request with render parameters is rendered and sent, also when a file is stored, and is
  *   not stored. A malformed parameter gives 400.
  * @param {Object} options - Server params (dir, createIndexOnDemand, studyIndex, and the job limits)
@@ -196,12 +199,14 @@ export default function createMissingThumbnail(options) {
       next('route');
       return;
     }
-    if (stat && !withParameters) {
-      if (isRendered) {
-        res.setHeader('content-type', JPEG);
-        res.sendFile(path.resolve(fullPath));
-        return;
-      }
+    // A rendered file has the extension of its type, or is an older file with no extension
+    const renderedFile = isRendered && findRenderedFile(fullPath);
+    if (renderedFile && !withParameters) {
+      res.setHeader('content-type', renderedFile.contentType);
+      res.sendFile(path.resolve(renderedFile.file));
+      return;
+    }
+    if (stat && !isRendered && !withParameters) {
       next();
       return;
     }
@@ -252,7 +257,9 @@ export default function createMissingThumbnail(options) {
     }
     const body = Buffer.from(image.body);
     const stored =
-      image.contentType === JPEG && !withParameters && (await writeAtomic(fullPath, body));
+      image.contentType === JPEG &&
+      !withParameters &&
+      (await writeAtomic(isRendered ? `${fullPath}.jpg` : fullPath, body));
     if (stored && !isRendered) {
       next();
       return;

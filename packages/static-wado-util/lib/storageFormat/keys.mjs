@@ -41,7 +41,8 @@ function codestreamContentType(src) {
 /**
  * Converts a file name of the local DICOMweb layout into its storage key: strips `.gz` and
  * `.br`, collapses `index.json` / `index.mht` to the directory key, and strips a trailing
- * `.mht` or `.jhc`. The key has no leading slash and no deployment path prefix; the root index
+ * `.mht` or `.jhc`, and the type extension of a `rendered.jpg`, `.png`, or `.jxl` file
+ * (PRX-IMP-37). The key has no leading slash and no deployment path prefix; the root index
  * gives ''.
  * @param {string} file - File name relative to the DICOMweb root, either separator
  * @returns {string} The key relative to the DICOMweb root
@@ -58,7 +59,7 @@ export function fileToKey(file) {
   if (fileName[0] == '/') {
     fileName = fileName.substring(1);
   }
-  return fileName.replace(/(?<=.)\.(mht|jhc)$/, '');
+  return fileName.replace(/(?<=.)\.(mht|jhc)$/, '').replace(/(?<=\/rendered)\.(jpg|png|jxl)$/, '');
 }
 
 /**

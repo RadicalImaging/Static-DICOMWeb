@@ -61,6 +61,7 @@ describe('rendered resources of the web server', () => {
       res.headers[name] = value;
     };
     res.send = jest.fn();
+    res.sendFile = jest.fn();
     res.next = jest.fn();
     const req = {
       staticWadoPath,
@@ -95,7 +96,31 @@ describe('rendered resources of the web server', () => {
     const res = await request(key, { instanceUID: SOP.jpeg, frame: '1' });
     expect(res.headers['content-type']).toBe('image/jpeg');
     expect(res.send.mock.calls[0][0].equals(frameOf(SOP.jpeg))).toBe(true);
-    expect(fs.readFileSync(path.join(root, key)).equals(frameOf(SOP.jpeg))).toBe(true);
+    expect(fs.readFileSync(path.join(root, `${key}.jpg`)).equals(frameOf(SOP.jpeg))).toBe(true);
+  });
+
+  // User behaviour: PRX-USR-21, a stored rendered file goes out with the type of its extension,
+  // or of its signature for an older file with no extension (`mkdicomweb --rendered`)
+  it('sends a stored rendered PNG as image/png, with or without the extension', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const named = `${seriesPath}/instances/1.2.3.7/rendered`;
+    const older = `${seriesPath}/instances/1.2.3.8/rendered`;
+    for (const file of [`${named}.png`, older]) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), png);
+    }
+    const sent = [];
+    for (const [key, instanceUID] of [
+      [named, '1.2.3.7'],
+      [older, '1.2.3.8'],
+    ]) {
+      const res = await request(key, { instanceUID });
+      sent.push([res.headers['content-type'], path.basename(res.sendFile.mock.calls[0][0])]);
+    }
+    expect(sent).toEqual([
+      ['image/png', 'rendered.png'],
+      ['image/png', 'rendered'],
+    ]);
   });
 
   // API contract: PRX-IMP-34 (rule b), a whole slide image uses its THUMBNAIL instance
@@ -154,7 +179,9 @@ describe('deleteStaleSummaries', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rendered-delete-'));
     const instance = path.join(root, seriesPath, 'instances', SOP.ct);
     const files = [
-      ...['rendered', 'frames/1/rendered', 'thumbnail'].map(name => path.join(instance, name)),
+      ...['rendered', 'rendered.png', 'frames/1/rendered.jpg', 'thumbnail'].map(name =>
+        path.join(instance, name)
+      ),
       path.join(root, `/studies/${STUDY}/thumbnail`),
     ];
     const older = path.join(root, `${seriesPath}.2`, 'instances', SOP.jpeg, 'rendered', '1.jpg');
@@ -167,7 +194,7 @@ describe('deleteStaleSummaries', () => {
       [`${STUDY}&${SERIES}.2`, { sopInstanceUid: SOP.jpeg }],
     ]);
     deleteStaleSummaries(root, seriesMap);
-    expect(files.map(file => fs.existsSync(file))).toEqual([false, false, false, false]);
+    expect(files.some(file => fs.existsSync(file))).toBe(false);
     expect(fs.existsSync(older)).toBe(true);
     fs.rmSync(root, { recursive: true, force: true });
   });

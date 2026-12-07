@@ -198,3 +198,29 @@ describe('retrieve skips work that is already local', () => {
     expect(fs.existsSync(index)).toBe(true);
   });
 });
+
+// API contract: PRX-IMP-37, the upload of a rendered file stores the key with no extension, with
+// the type of the extension; an older file with no extension gets the name of its signature
+describe('upload of rendered files', () => {
+  it('renames an older rendered PNG, and keys and types it from the extension', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 's3ops-rendered-'));
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const older = 'studies/1/series/2/instances/3/rendered';
+    const named = 'studies/1/series/2/instances/4/rendered';
+    for (const file of [older, named, `${named}.jpg`]) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), png);
+    }
+    const ops = createOps();
+    const renamed = await ops.renameRendered(dir, older);
+    expect([renamed, fs.existsSync(path.join(dir, `${older}.png`))]).toEqual([
+      `${older}.png`,
+      true,
+    ]);
+    expect([ops.fileToKey(renamed), ops.fileToContentType(renamed)]).toEqual([older, 'image/png']);
+    expect(ops.fileToKey(`${named}.jpg`)).toBe(named);
+    // The file with the extension wins: the older file is not uploaded
+    expect(await ops.renameRendered(dir, named)).toBe(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

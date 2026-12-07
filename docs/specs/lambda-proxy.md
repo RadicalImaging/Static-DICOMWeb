@@ -81,7 +81,8 @@ Retrieval:
     the instance. The thumbnail of `PRX-USR-4` shows the representative image of an instance or
     a series.
   - The answer is a JPEG image. When the Accept header of the request names `image/jxl`, the
-    answer can be the stored JPEG XL image.
+    answer can be the stored JPEG XL image. A stored image that `mkdicomweb --rendered` made is
+    a PNG image. The media type of the answer is always the type of the image.
   - The request can have the PS3.18 parameters `viewport` (width and height, and an optional
     source region `sx,sy,sw,sh`), `window` (center and width), and `quality`. The answer applies
     the parameters, also when the deployment holds the image of the request with no parameters

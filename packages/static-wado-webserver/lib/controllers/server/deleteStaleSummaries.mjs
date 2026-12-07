@@ -1,11 +1,15 @@
 import fs from 'fs';
 import path from 'path';
+import { RENDERED_TYPES } from '@radicalimaging/static-wado-util/renderedFile.mjs';
 import {
   FileDicomWebReader,
   FileDicomWebWriter,
   generationTracker,
   seriesGenerationKey,
 } from '@radicalimaging/create-dicomweb';
+
+/** The names of a rendered file: with no extension (older data), or with the type extension */
+const RENDERED_NAMES = ['rendered', ...Object.keys(RENDERED_TYPES).map(ext => `rendered${ext}`)];
 
 /** Deletes the rendered files of an instance directory; a directory named rendered stays */
 function deleteRendered(instanceDir) {
@@ -21,7 +25,7 @@ function deleteRendered(instanceDir) {
     }
   }
   const files = [instanceDir, ...frames.map(entry => path.join(framesDir, entry.name))];
-  for (const file of files.map(dir => path.join(dir, 'rendered'))) {
+  for (const file of files.flatMap(dir => RENDERED_NAMES.map(name => path.join(dir, name)))) {
     try {
       if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
         fs.unlinkSync(file);
@@ -53,7 +57,8 @@ function deleteRendered(instanceDir) {
  * - Instance thumbnail: .../instances/{sopInstanceUID}/thumbnail. The server makes a missing
  *   thumbnail on request. The thumbnail-<n> files of the CLI are not deleted.
  * - Rendered files (PRX-IMP-37): .../instances/{sopInstanceUID}/rendered and
- *   .../frames/<n>/rendered. The older rendered/ directory stays.
+ *   .../frames/<n>/rendered, with no extension or as rendered.jpg, .png, or .jxl. The older
+ *   rendered/ directory stays.
  *
  * Per study (once per studyUID):
  * - Study-level series index: studies/{studyUID}/series/index.json[.gz]
