@@ -471,8 +471,16 @@ Storage format:
   on demand found no data and the directory of the study or the series does not exist
   (`noMatch` of `indexOnDemandController.mjs`). It keeps `next` (404) for the series list, for
   a value that is not one UID (a list or a repeated key), for a directory with no readable
-  data, with `createIndexOnDemand: false`, with `hashStudyUidPath`, and with a `proxyAe`
-  configuration (`hasProxyFallback`), because the data can exist at the remote AE.
+  data, with `createIndexOnDemand: false`, and with `hashStudyUidPath`. With a `proxyAe`
+  configuration (`hasProxyFallback` of `setRoutes` in `routes/server/studies.mjs`), both
+  controllers keep `next`. The study query then gets 404 from `notFoundController`: no route
+  sends a study query to the remote AE. For a series search, `seriesSingleMap` or `qidoMap`
+  sets `req.url` to a path under `/studies/<s>/series/`, so the request reaches the fallback
+  route `/studies/:studyUID/series/{*path}` (`defaultGetProxyController`, bulk). That route
+  runs `cmoveServices.findMove`: a series-level C-FIND of the study at the remote AE, and a
+  C-MOVE of each found series to `staticWadoAe`. It answers 200 with the C-FIND results, and
+  does not apply the SeriesInstanceUID filter. A network error of the remote AE ends the C-FIND
+  with no result, so the answer is 200 `[]`. Another error of `findMove` goes to `next` (404).
   Known limits (D15): the path forms `studies/<x>` and `studies/<s>/series/<x>` share the
   CloudFront and S3 key of the query forms (`PRX-IMP-2`), so they also return 200 with `[]`,
   and not 404. The series query does not check that the study exists, so a series query on a

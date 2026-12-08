@@ -521,8 +521,15 @@ can change an earlier item, and the line then says so.
   - It returns 200 with an empty list only when a build on demand looked for the data. With
     `createIndexOnDemand: false` or `hashStudyUidPath`, data can exist with no summary file, so
     a query with no summary file still gets 404.
-  - With a `proxyAe` configuration, the data can exist at the remote AE, so the server keeps
-    404 for the study query and the series query.
+  - With a `proxyAe` configuration, the server does not send a study query to the remote AE,
+    so it cannot know that the study query has no match. It keeps 404 for the study query,
+    because the data can exist at the remote AE.
+  - With a `proxyAe` configuration, the server sends a series query and a series list request
+    with no local data to the remote AE. The server asks the remote AE for the series of the
+    study, asks the remote AE to send these series to the server, and answers 200 with the
+    series that the remote AE found. The answer lists all series of the study, also for a
+    series query by SeriesInstanceUID. When the remote AE is not reachable, the answer is 200
+    with an empty list.
   - The path forms `studies/<uid>` and `studies/<uid>/series/<uid>` get 404. The proxy gives
     200 with an empty list for these forms, because of the shared key.
   - A query with a list of UIDs (`1.2,1.3`, or a repeated key) gets 404. The proxy sends such

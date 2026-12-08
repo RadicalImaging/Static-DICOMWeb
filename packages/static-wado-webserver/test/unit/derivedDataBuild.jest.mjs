@@ -28,6 +28,8 @@ import {
 import { studyMetadataQueryController } from '../../lib/controllers/server/studyMetadataQueryController.mjs';
 import { deleteStaleSummaries } from '../../lib/controllers/server/deleteStaleSummaries.mjs';
 import { indexingStaticController } from '../../lib/controllers/server/staticControllers.mjs';
+import setRoutes from '../../lib/routes/server/studies.mjs';
+import * as cmoveServices from '../../lib/services/cmoveServices.mjs';
 
 createVerboseLog(false, { quiet: true });
 
@@ -106,6 +108,10 @@ describe('builds of missing derived files', () => {
     app.get('/studies/:studyUID/series', seriesQueryController(root, params));
     app.get('/studies/:studyUID/metadata', studyMetadataQueryController(root, params));
     app.use(indexingStaticController(root));
+    await listen(app);
+  }
+
+  async function listen(app) {
     server = app.listen(0);
     await once(server, 'listening');
     baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -236,13 +242,12 @@ describe('builds of missing derived files', () => {
   // Test 15. The API must do this (SQR-D11, SQR-D12, PRX-USR-6): an unknown study starts no job,
   // and writes nothing. A query-key search answers 200 with an empty list; with no builds on
   // demand the server cannot know that the search has no match, and answers 404. The path
-  // `studies/<x>/series` names the study, and answers 404. With hashStudyUidPath, or with a
-  // proxyAe (the data can exist at the remote AE), the search also answers 404.
+  // `studies/<x>/series` names the study, and answers 404. With hashStudyUidPath, the search
+  // also answers 404. The proxyAe case is the next test.
   it.each([
     [{}, 200],
     [{ createIndexOnDemand: false }, 404],
     [{ hashStudyUidPath: true }, 404],
-    [{ hasProxyFallback: true }, 404],
   ])(
     'answers an unknown study with %j: %i, with no job and no directory',
     async (options, status) => {
@@ -266,6 +271,27 @@ describe('builds of missing derived files', () => {
       expect(fs.existsSync(path.join(root, 'studies', '9.9.9'))).toBe(false);
     }
   );
+
+  // Test 15, proxyAe. The API must do this (D15, SQR-U1): setRoutes sets hasProxyFallback. The
+  // study query keeps 404. The series searches reach the fallback route, which asks the remote AE.
+  it('with proxyAe, answers 404 to the study query, and sends the series searches to the remote AE', async () => {
+    jobs = createJobManager();
+    const findMove = jest.spyOn(cmoveServices, 'findMove').mockResolvedValue([[{ remote: 1 }], []]);
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    const app = express();
+    const params = { jobManager: jobs, proxyAe: 'AE_PROXY_NAME', staticWadoAe: 'DICOMWEB' };
+    setRoutes(app, { ...params, dir: root, rootDir: root }, root);
+    await listen(app);
+
+    expect((await fetch(`${baseUrl}/studies?StudyInstanceUID=9.9.9`)).status).toBe(404);
+    for (const query of ['studies/9.9.9/series?SeriesInstanceUID=9.9.8', 'studies/9.9.9/series']) {
+      const response = await fetch(`${baseUrl}/${query}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([{ remote: 1 }]);
+    }
+    expect(findMove).toHaveBeenCalledTimes(2);
+    expect(findMove.mock.calls[0][1]).toMatchObject({ StudyInstanceUID: '9.9.9', bulk: true });
+  });
 
   // The API must do this (PRX-USR-6): a search answers 200 with an empty list only when it names
   // one UID with no data. A list of UIDs, and a series directory with no readable data, give 404.

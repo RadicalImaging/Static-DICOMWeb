@@ -88,7 +88,8 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
     next();
   });
 
-  // With a proxyAe configuration, the data can exist at the remote AE, so a search keeps 404
+  // With proxyAe, the searches keep next: the study query gets 404, the series searches reach
+  // the fallback route below after the URL rewrite (D15, PRX-IMP-25)
   const hasProxyFallback =
     assertions.assertAeDefinition(params, 'proxyAe') && !!params.staticWadoAe;
   // Study and Series query have custom endpoints to retrieve single-UID response

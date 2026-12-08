@@ -58,7 +58,7 @@ export function seriesQueryController(dir, params = {}) {
         return handleBuildError(err, res, next, label);
       }
     }
-    // 200 [] only for one SeriesInstanceUID after a build, and no remote AE can hold it (D15)
+    // 200 [] only for one SeriesInstanceUID after a build; with proxyAe, the remote AE answers (D15)
     const done =
       typeof seriesUIDFromQuery === 'string' &&
       UID.test(seriesUIDFromQuery) &&

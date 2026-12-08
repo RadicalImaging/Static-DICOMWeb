@@ -280,9 +280,9 @@ export const UID = /^(?:\d+\.)*\d+$/;
  * match answers 200 with an empty list (PS3.18 Table 10.6.3-1), the answer of the Lambda proxy
  * (PRX-USR-6, D15), and an error goes to `next`. When `dir` (the directory of the study or the
  * series) exists, the data exists but the build gave none, so the answer stays 404. A caller
- * keeps `next` (404) when the data can exist with no summary file (no build on demand,
- * hashStudyUidPath) or at a proxyAe, for a value that is not one UID, and for a path that names
- * the study.
+ * keeps `next` when the data can exist with no summary file (no build on demand,
+ * hashStudyUidPath) or at a proxyAe (PRX-IMP-25), for a value that is not one UID, and for a
+ * path that names the study.
  * @param {string} dir - The directory of the study or the series that the search names
  */
 export const noMatch = (res, next, dir) => err => {
