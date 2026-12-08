@@ -51,6 +51,15 @@ class MockResponse extends Writable {
     return this.headers[name.toLowerCase()];
   }
 
+  removeHeader(name) {
+    delete this.headers[name.toLowerCase()];
+  }
+
+  type(value) {
+    this.setHeader('Content-Type', value);
+    return this;
+  }
+
   status(code) {
     this.statusCode = code;
     return this;
@@ -232,6 +241,9 @@ describe('part10Controller stored rendition', () => {
     expect(res.destroyed).toBe(false);
     expect(res.streamed.length).toBe(0);
     expect(res.statusCode).toBe(404);
+    // PRX-USR-22: the text error body does not keep the Part 10 headers of the stored path
+    expect(res.getHeader('content-type')).toBe('text/plain');
+    expect(res.getHeader('content-disposition')).toBeUndefined();
   });
 
   it('falls through to generation when the stored file is not a multipart wrapper', async () => {

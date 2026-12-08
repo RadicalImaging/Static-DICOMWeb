@@ -10,6 +10,9 @@ const multipartRelated = 'multipart/related';
 const imagejpeg = 'image/jpeg';
 const applicationDicom = 'application/dicom';
 const ionType = 'application/x-amzn-ion';
+const dicomJson = 'application/dicom+json';
+/** The DICOM JSON files of the layout: query answers (index files) and metadata */
+const dicomJsonRe = /(^|[\\/])(index\.json|series-singleton\.json|metadata)$/;
 
 /**
  * Extension to content type for the raw codestreams frames can be stored as. The first UID of
@@ -71,6 +74,7 @@ export function fileToContentType(file) {
   const compressed = compressedRe.test(file);
   const src = (compressed && file.substring(0, file.length - 3)) || file;
   return (
+    (dicomJsonRe.test(src) && dicomJson) ||
     mime.lookup(src) ||
     codestreamContentType(src) ||
     (src.indexOf('.dcm') !== -1 && applicationDicom) ||

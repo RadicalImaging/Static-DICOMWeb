@@ -47,7 +47,7 @@
     "docker:build:arm": "docker buildx build --platform linux/arm64 --load -t static-dicomweb:dev-arm64 .",
     "docker:run": "docker run -it --mount type=bind,source=/c/dicomweb,target=/dicomweb --mount type=bind,source=/a/dicom,target=/dicom -p 25080:5000  --rm --entrypoint /bin/bash static-dicomweb:dev",
     "docker:dicomwebserver": "docker run -it --mount type=bind,source=/c/dicomweb,target=/dicomweb -p 25080:5000  --rm static-dicomweb:dev",
-    "test": "pnpm run test:release && pnpm -r --parallel --reporter-hide-prefix=false run test",
+    "test": "pnpm run test:release && pnpm -r --workspace-concurrency=4 --reporter-hide-prefix=false run test",
     "test:release": "node --test \"scripts/release/*.test.mjs\" \"scripts/*.test.mjs\"",
     "supply-chain:ci": "bash ./scripts/ci-supply-chain.sh",
     "test:github": "pnpm run supply-chain:ci && pnpm run test",

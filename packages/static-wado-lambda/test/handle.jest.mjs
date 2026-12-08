@@ -24,9 +24,15 @@ describe('errorResponse', () => {
     expect(response.status).toBe(status);
     expect(response.headers.get('Cache-Control')).toBe(cacheControl);
     expect(response.headers.get('Retry-After')).toBe(retryAfter ?? null);
-    // A client that parses a JSON error body must not fail (PRX-IMP-25)
+    // A client that parses a JSON error body must not fail (PRX-IMP-39)
     expect(response.headers.get('Content-Type')).toBe('application/json');
     expect(await response.json()).toEqual({ status });
+  });
+
+  it('answers 502 for an upstream status that is not an error status', async () => {
+    const response = errorResponse({ status: 304 });
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ status: 502 });
   });
 });
 

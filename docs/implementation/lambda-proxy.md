@@ -358,6 +358,49 @@ Storage format:
   file only for a request form that the edge maps to that key (`PRX-IMP-2`). For a series,
   the forms are `studies/<s>/series/<x>` and `studies/<s>/series?SeriesInstanceUID=<x>`, with
   no other filter. Every other series query passes through.
+- **PRX-IMP-39** (`PRX-USR-22`) Response headers:
+  - Stored files: `fileToContentType` gives `application/dicom+json` to the DICOM JSON files
+    of the layout: `index.json`, `series-singleton.json`, and `metadata` (with or without
+    `.gz`). Another `.json` file keeps `application/json`. The proxy (`storeJson`),
+    `s3-deploy`, and the static handler of the web server use the function, so every answer of
+    a compressed stored file has the same type. An uncompressed file of the web server keeps
+    the type of `send`, for example `application/json` for `index.json`. One exception is
+    older than this rule: the web server answers a compressed `bulkdata` file as
+    `multipart/related`, and `fileToContentType` gives `application/octet-stream` to a
+    `bulkdata` file with no `.mht`.
+  - The static handler of the web server (`gzipHeaders`) sets the type only when no earlier
+    handler set a type. It gives the path relative to the static root, so that the name of the
+    root folder cannot change the type. The client (viewer) files use `mime.contentType` of the
+    name without `.gz`.
+  - An object that an older release stored keeps `application/json`. `s3-deploy` skips an
+    object of the same size, so a new deploy does not change the type of that object. This is
+    a known limit. To retype an object, a `CopyObject` with `MetadataDirective: REPLACE` must
+    set again `ContentType`, `ContentEncoding`, `CacheControl` and the user metadata (`hash`).
+  - A web server answer that a build makes in memory also has `application/dicom+json`.
+    Express adds `; charset=utf-8` to a string body, so the parameter can differ. The media
+    type is the same.
+  - A successful pass-through query answer of the proxy with the type `application/json` or
+    `application/dicom+json`, or with no type, gets `application/dicom+json`. Another type, for
+    example `multipart/related` with its boundary, stays as it is. `DicomWebFetch.request`
+    throws on a non-ok answer, so an upstream error answer becomes an `errorResponse` with the
+    upstream status. A status outside 400 to 599 becomes 502.
+  - `dicomwebjs` of dcmjs-commands 1.2.0 and later reads `application/dicom+json` (`httprequest`
+    of `src/webRetrieve.js` parses every `+json` type). Version 1.1.0 and earlier parse only
+    `application/json`, and do not parse these answers.
+  - A stored `.gz` object answers with `Content-Encoding: gzip`, also to a request with
+    `Accept-Encoding: identity` or with no `Accept-Encoding`. CloudFront cannot change this:
+    CloudFront compresses an uncompressed origin answer, but it never decompresses an answer.
+    The web server has the same limit (`express.static` of the `.gz` file). Only the Part 10
+    answer of the web server decompresses for a client that does not accept gzip.
+  - An error answer of the proxy (`errorResponse`) has the body `{"status":<status>}` with
+    `Content-Type: application/json`. The proxy always sets a type and a body on an error
+    answer, so that the client never depends on the default of the platform. A successful
+    answer with no body has no type.
+  - The 404 answer of the fallback handler, a failed range request, an error of the Part 10
+    handler, an error of STOW-RS, and a 503 of a build of the web server have a `text/plain`
+    body. An error of a thumbnail or a `rendered` resource of the web server
+    (`createMissingThumbnail`) has a JSON body `{"error":<message>}` with `application/json`.
+    The render paths of the proxy use `errorResponse`.
 - **PRX-IMP-11** The metadata rewrite emits BulkDataURI values in the S3 key form (without
   `.mht.gz`), relative to the metadata document (`PRX-USR-3`). Proxied non-pixel bulkdata has
   the key of D7, for the instance that the upstream URI names. Every other BulkDataURI with no
@@ -617,7 +660,9 @@ frames of a stored JPEG-LS, JPEG 2000, or HTJ2K instance.
 **dcmjs-commands defect.** `dicomwebjs dump` and `instance` print nothing for an HTTP URL and
 exit 0. `src/webRetrieve.js` sends no `Accept` header, and parses JSON only when the
 `Content-Type` contains `application/json`. The proxy returns `application/dicom+json`, so
-`readDicomWeb` returns a Buffer, and the command dumps nothing.
+`readDicomWeb` returns a Buffer, and the command dumps nothing. dcmjs-commands 1.2.0 fixes
+the `Content-Type` part of this defect: it parses every `+json` type (`PRX-IMP-39`).
+
 ### Facts from the existing code
 
 Paths are under `packages/`. Nobody tested these facts against a live deployment.
