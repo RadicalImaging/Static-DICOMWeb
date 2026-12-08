@@ -14,6 +14,50 @@ Object.entries(extensions).forEach(([key, value]) => {
   contentTypeForExtension[`${value}.gz`] = key;
 });
 
+/**
+ * Answers a single `Range: bytes=` request from a file: `start-end`, `start-` or the suffix form
+ * `-length` (the last bytes, which a Zarr reader uses for a shard index).
+ */
+async function rangeResponse(baseDir, req, res, range, extension) {
+  const path = `${baseDir}/${req.staticWadoPath}${extension}`;
+  if (!fs.existsSync(path)) {
+    res.status(404).type('text/plain').send('Not found');
+    return;
+  }
+  const rawdata = await fs.promises.readFile(path);
+  const { length } = rawdata;
+  const [first, last] = range.substring(6).split('-');
+  let start = parseInt(first, 10);
+  let end = parseInt(last, 10);
+  if (Number.isNaN(start)) {
+    start = Math.max(0, length - (Number.isNaN(end) ? length : end));
+    end = length - 1;
+  }
+  end = Number.isNaN(end) ? length - 1 : Math.min(end, length - 1);
+  res.setHeader('Content-Range', `bytes ${start}-${end}/${length}`);
+  res.status(206).send(rawdata.subarray(start, end + 1));
+}
+
+/**
+ * Serves the files of a volume store (`series/{uid}/volumes/**`): `application/json` for a
+ * `zarr.json`, `application/octet-stream` for a shard, with HTTP Range support. A request with no
+ * Range falls through to the static file handler.
+ */
+export function volumeFileRequest(options) {
+  const baseDir = handleHomeRelative(options.dir);
+  return (req, res, next) => {
+    const isJson = req.staticWadoPath.endsWith('/zarr.json');
+    res.setHeader('content-type', isJson ? 'application/json' : 'application/octet-stream');
+    res.setHeader('Access-Control-Expose-Headers', '*');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    const range = req.header('Range');
+    if (range) {
+      return rangeResponse(baseDir, req, res, range, '');
+    }
+    next();
+  };
+}
+
 export default function byteRangeRequest(options) {
   const { dir } = options;
   const baseDir = handleHomeRelative(dir);
@@ -38,24 +82,6 @@ export default function byteRangeRequest(options) {
     return '';
   }
 
-  async function rangeResponse(req, res, range, extension) {
-    // Better hope the range is a simple - range
-    const bytes = range.substring(6).split('-');
-    const path = `${baseDir}/${req.staticWadoPath}${extension}`;
-    if (!fs.existsSync(path)) {
-      res.status(404).type('text/plain').send('Not found');
-      return;
-    }
-    const rawdata = await fs.promises.readFile(path);
-    const { length } = rawdata;
-    bytes[0] ||= 0;
-    bytes[1] ||= length - 1;
-    bytes[1] = Math.min(bytes[1], length - 1);
-    const data = rawdata.slice(bytes[0], bytes[1] + 1);
-    res.setHeader('Content-Range', `bytes ${bytes[0]}-${bytes[1]}/${length}`);
-    res.status(206).send(data);
-  }
-
   return (req, res, next) => {
     const fsiz = req.query.fsiz;
     const accept = req.header('accept') || '';
@@ -69,7 +95,7 @@ export default function byteRangeRequest(options) {
     if (fsiz && exists(req.staticWadoPath, `fsiz`)) {
       req.url = req.staticWadoPath.replace('/frames/', '/fsiz/');
     } else if (range) {
-      return rangeResponse(req, res, range, extension);
+      return rangeResponse(baseDir, req, res, range, extension);
     }
     if (extension) {
       req.url = `${req.staticWadoPath}${extension}`;

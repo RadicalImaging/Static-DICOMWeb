@@ -26,7 +26,7 @@ import {
   indexingStaticController,
   nonIndexingStaticController,
 } from '../../controllers/server/staticControllers.mjs';
-import byteRangeRequest from '../../controllers/server/byteRangeRequest.mjs';
+import byteRangeRequest, { volumeFileRequest } from '../../controllers/server/byteRangeRequest.mjs';
 import renderedMap from '../../controllers/server/renderedMap.mjs';
 import createMissingThumbnail from '../../controllers/server/createMissingThumbnail.mjs';
 import part10Controller from '../../controllers/server/part10Controller.mjs';
@@ -147,13 +147,17 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/htj2kThumbnail/:frames',
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/jls/:frames',
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/jlsThumbnail/:frames',
-      '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/brick/:frames',
     ],
     byteRangeRequest(params)
   );
   routerExpress.get(
     '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/frames',
     multipartIndexMap
+  );
+  // The Zarr volume store: zarr.json and shards, served as plain files with Range support
+  routerExpress.get(
+    '/studies/:studyUID/series/:seriesUID/volumes/{*path}',
+    volumeFileRequest(params)
   );
 
   routerExpress.get(
