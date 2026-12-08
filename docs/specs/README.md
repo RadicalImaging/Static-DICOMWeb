@@ -18,3 +18,4 @@ each specification states the change rules.
 | [Updates of derived data](derived-data-updates.md) | `SQR-U`, `SQR-D` | [Series index rebuild](../implementation/series-index-rebuild.md) (`SQR-I`) |
 | [Lambda DICOMweb proxy](lambda-proxy.md) | `PRX-USR` | [Lambda DICOMweb proxy](../implementation/lambda-proxy.md) (`PRX-IMP`) |
 | [Zarr volume store](volume-store.md) | `VOL-U` | [Zarr volume store](../implementation/volume-store.md) (`VOL-I`) |
+| [Results of the command line tools](command-line-tools.md) | `CLI-U` | [Command line tools](../implementation/command-line-tools.md) (`CLI-I`) |
