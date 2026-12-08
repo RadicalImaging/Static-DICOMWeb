@@ -1,0 +1,116 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import zlib from 'zlib';
+import { generateSeriesVolumeStore } from '../lib/alternates/brickSeries.mjs';
+import { loadFrameCodec } from '../lib/alternates/frameCodec.mjs';
+import { FileDicomWebReader } from '../lib/instance/FileDicomWebReader.mjs';
+
+const STUDY_UID = '1.2.3';
+const SERIES_UID = '1.2.3.4';
+const SIZE = 32;
+const SLICES = 16;
+const NATIVE = '1.2.840.10008.1.2.1';
+
+function instanceJson(index) {
+  return {
+    '0020000D': { vr: 'UI', Value: [STUDY_UID] },
+    '0020000E': { vr: 'UI', Value: [SERIES_UID] },
+    '00080018': { vr: 'UI', Value: [`${SERIES_UID}.${index}`] },
+    '00080060': { vr: 'CS', Value: ['CT'] },
+    '00200013': { vr: 'IS', Value: [index + 1] },
+    '00280002': { vr: 'US', Value: [1] },
+    '00280004': { vr: 'CS', Value: ['MONOCHROME2'] },
+    '00280010': { vr: 'US', Value: [SIZE] },
+    '00280011': { vr: 'US', Value: [SIZE] },
+    '00280030': { vr: 'DS', Value: [1, 1] },
+    '00280100': { vr: 'US', Value: [16] },
+    '00280101': { vr: 'US', Value: [16] },
+    '00280102': { vr: 'US', Value: [15] },
+    '00280103': { vr: 'US', Value: [0] },
+    '00200032': { vr: 'DS', Value: [0, 0, index] },
+    '00200037': { vr: 'DS', Value: [1, 0, 0, 0, 1, 0] },
+    '00083002': { vr: 'UI', Value: [NATIVE] },
+    '7FE00010': { vr: 'OW', BulkDataURI: './frames' },
+  };
+}
+
+/** A tree as `create` writes it: instance metadata.gz and one multipart frame per instance */
+function writeTree(baseDir) {
+  const seriesDir = path.join(baseDir, 'studies', STUDY_UID, 'series', SERIES_UID);
+  const series = [];
+  for (let index = 0; index < SLICES; index++) {
+    const metadata = instanceJson(index);
+    const instanceDir = path.join(seriesDir, 'instances', `${SERIES_UID}.${index}`);
+    fs.mkdirSync(path.join(instanceDir, 'frames'), { recursive: true });
+    fs.writeFileSync(
+      path.join(instanceDir, 'metadata.gz'),
+      zlib.gzipSync(JSON.stringify([metadata]))
+    );
+    const pixels = Buffer.from(
+      new Uint16Array(SIZE * SIZE).map((_, i) => (i * 3 + index * 17) % 4096).buffer
+    );
+    const boundary = 'test-boundary';
+    fs.writeFileSync(
+      path.join(instanceDir, 'frames', '1.mht'),
+      Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\nContent-Type: application/octet-stream;transfer-syntax=${NATIVE}\r\n\r\n`
+        ),
+        pixels,
+        Buffer.from(`\r\n--${boundary}--`),
+      ])
+    );
+    series.push(metadata);
+  }
+  return { seriesDir, series };
+}
+
+const readGzJson = file => JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString());
+const volumeUri = metadata => metadata['000910E0']?.Value?.[0];
+
+// User experience: the first run tags each instance with the store, and a rerun keeps the store
+describe('generateSeriesVolumeStore', () => {
+  let baseDir;
+  let codec;
+  beforeAll(async () => {
+    codec = await loadFrameCodec();
+  });
+  beforeEach(() => {
+    baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'volume-command-'));
+  });
+  afterEach(() => fs.rmSync(baseDir, { recursive: true, force: true }));
+
+  it('tags the instances on the first run, and does not rewrite the store on a rerun', async () => {
+    const { seriesDir, series } = writeTree(baseDir);
+    const run = () =>
+      generateSeriesVolumeStore({
+        baseDir,
+        studyUID: STUDY_UID,
+        seriesUID: SERIES_UID,
+        instanceMetadataArray: series,
+        reader: new FileDicomWebReader(baseDir),
+        codec,
+        brickSize: 8,
+        log: () => {},
+      });
+
+    const first = await run();
+    expect(first.generated).toBe(true);
+    const uri = `series/${SERIES_UID}/volumes/1/zarr.json`;
+    for (let index = 0; index < SLICES; index++) {
+      const file = path.join(seriesDir, 'instances', `${SERIES_UID}.${index}`, 'metadata.gz');
+      const [instance] = [readGzJson(file)].flat();
+      expect(volumeUri(instance)).toBe(uri);
+    }
+    const seriesMetadata = readGzJson(path.join(seriesDir, 'metadata.gz'));
+    expect(seriesMetadata.map(volumeUri)).toEqual(Array(SLICES).fill(uri));
+
+    const groupFile = path.join(seriesDir, 'volumes', '1', 'zarr.json');
+    const before = fs.statSync(groupFile).mtimeMs;
+    const second = await run();
+    expect(second.generated).toBe(false);
+    expect(second.reason).toMatch(/already generated/);
+    expect(fs.statSync(groupFile).mtimeMs).toBe(before);
+  });
+});
