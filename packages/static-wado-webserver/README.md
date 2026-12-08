@@ -30,7 +30,7 @@ This will serve up the files in `~/ohif` and `~/dicomweb` in the following way:
 2. For the OHIF files, if the URL doesn't match a dicomweb url, and is otherwise not found, serve up `~/ohif/index.html`
 3. For the DICOMweb files, serve it up as follows:
   * For studies, series and instances queries, serve up the index.json.gz file by default
-  * For metadata, serve up the metadata.gz file as 'application/json'
+  * For metadata, serve up the metadata.gz file as 'application/dicom+json'
   * For frames retrieval, serve up the raw file name directly, but if not found, fallback to the frame number.gz, as a GZIP file
 4. Provide a studyQuery result that reads the studies/index.json.gz file and filters it according to the search criteria
 

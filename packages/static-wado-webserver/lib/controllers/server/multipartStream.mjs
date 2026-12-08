@@ -117,12 +117,12 @@ export function multipartStream(opts) {
       boundary = parsed.parameters?.boundary;
     } catch (err) {
       const e = Object.assign(new Error('Invalid Content-Type header'), { cause: err });
-      res.status(400).send(e.message);
+      res.status(400).type('text/plain').send(e.message);
       return;
     }
 
     if (!boundary) {
-      res.status(400).send('Multipart request missing boundary parameter');
+      res.status(400).type('text/plain').send('Multipart request missing boundary parameter');
       return;
     }
 
@@ -130,7 +130,10 @@ export function multipartStream(opts) {
       console.warn('[multipartStream] Too many stalled STOW listeners, the request is refused');
       res.setHeader('Retry-After', String(stalledListeners.retryAfterSeconds));
       // No Connection: close (see the doc comment), so the client gets the 503
-      res.status(503).send('Service Unavailable: too many stalled uploads, retry later');
+      res
+        .status(503)
+        .type('text/plain')
+        .send('Service Unavailable: too many stalled uploads, retry later');
       return;
     }
 
@@ -238,7 +241,10 @@ export function multipartStream(opts) {
 
       // After next(), completePostController owns the response
       if (!res.headersSent && !nextCalled) {
-        res.status(400).send(err?.message ?? String(err));
+        res
+          .status(400)
+          .type('text/plain')
+          .send(err?.message ?? String(err));
       }
     };
 
@@ -691,7 +697,10 @@ export function multipartStream(opts) {
               if (onRequestAbort) onRequestAbort(req, err);
               if (!res.headersSent) {
                 res.setHeader('Retry-After', String(RETRY_AFTER_SECONDS));
-                res.status(503).send(`Service Unavailable: ${err.message}, retry later`);
+                res
+                  .status(503)
+                  .type('text/plain')
+                  .send(`Service Unavailable: ${err.message}, retry later`);
               }
               return;
             }

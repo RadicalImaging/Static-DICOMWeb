@@ -25,7 +25,7 @@ describe('multipartStream', () => {
     ]);
     const req = new PassThrough();
     req.headers = { 'content-type': `multipart/related; boundary=${BOUNDARY}` };
-    const res = { headersSent: false, status: () => res, send: () => res };
+    const res = { headersSent: false, status: () => res, type: () => res, send: () => res };
     const middleware = multipartStream({
       listener: async () => undefined,
       // No back pressure: the listener reads nothing
@@ -75,6 +75,7 @@ describe('multipartStream', () => {
         resolveResult(code);
         return res;
       },
+      type: () => res,
       send: () => res,
     };
     jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -126,6 +127,7 @@ describe('multipartStream', () => {
         resolveResult(code);
         return res;
       },
+      type: () => res,
       send: () => res,
     };
     return res;
@@ -312,6 +314,7 @@ describe('multipartStream', () => {
       const res = await post();
       expect(res.statusCode).toBe(503);
       expect(res.headers['retry-after']).toBe('60');
+      expect(res.headers['content-type']).toBe('text/plain; charset=utf-8');
     } finally {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));

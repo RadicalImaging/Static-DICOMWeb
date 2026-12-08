@@ -304,6 +304,7 @@ export default function part10Controller(options) {
           res.destroy(error);
           return;
         }
+        res.removeHeader('Content-Disposition');
       }
       // Stored file unusable for this accept type - fall through to generation
     }
@@ -319,7 +320,7 @@ export default function part10Controller(options) {
       });
 
       if (!buffers || buffers.length === 0) {
-        res.status(404).send('No instances found');
+        res.status(404).type('text/plain').send('No instances found');
         return;
       }
 
@@ -365,9 +366,9 @@ export default function part10Controller(options) {
     } catch (error) {
       console.error(`Part 10 generation error: ${error.message}`);
       if (error.message.includes('not found') || error.message.includes('No series found')) {
-        res.status(404).send(error.message);
+        res.status(404).type('text/plain').send(error.message);
       } else {
-        res.status(500).send('Internal server error generating Part 10 data');
+        res.status(500).type('text/plain').send('Internal server error generating Part 10 data');
       }
     }
   };
