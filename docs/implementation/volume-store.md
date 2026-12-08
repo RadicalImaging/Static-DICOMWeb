@@ -88,9 +88,9 @@ Record the change in this document.
 
   | Data | Chain | Codestream |
   |---|---|---|
-  | Grayscale, `z-minor` | `transpose` [1,0,2], `reshape` [[0,1],2], `jpegls` {near: 0} | One JPEG-LS image, 64 wide, 4096 rows (row y*64+z) |
-  | Grayscale, `plane-major` | `reshape` [[0,1],2], `jpegls` {near: 0} | One JPEG-LS image, 64 wide, 4096 rows (row z*64+y) |
-  | RGB, `plane-major` | `transpose` [1,2,3,0], `reshape` [[0,1],2,3], `jpegxl` | One JPEG XL image, 64 wide, 4096 rows, 3 interleaved samples |
+  | Grayscale, `z-minor` | `transpose` [1,0,2], `reshape` [[0,1],[2]], `jpegls` {near: 0} | One JPEG-LS image, 64 wide, 4096 rows (row y*64+z) |
+  | Grayscale, `plane-major` | `reshape` [[0,1],[2]], `jpegls` {near: 0} | One JPEG-LS image, 64 wide, 4096 rows (row z*64+y) |
+  | RGB, `plane-major` | `transpose` [1,2,3,0], `reshape` [[0,1],[2],[3]], `jpegxl` | One JPEG XL image, 64 wide, 4096 rows, 3 interleaved samples |
 
   - A grayscale level uses `z-minor` when its slice spacing is at most sqrt(2) times its larger
     in-plane spacing, and `plane-major` in the other cases. Each level selects its own chain.

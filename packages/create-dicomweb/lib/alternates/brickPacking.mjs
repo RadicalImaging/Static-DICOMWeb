@@ -1,13 +1,13 @@
 /**
  * Rows are `y * chunkZ + z`, so a row's above neighbour is (x, y, z-1). This puts the
  * through-plane axis on the vertical direction of the JPEG-LS MED predictor. Zarr chain:
- * `transpose [1,0,2]`, then `reshape [[0,1],2]`.
+ * `transpose [1,0,2]`, then `reshape [[0,1],[2]]`.
  */
 export const BRICK_ORDER_Z_MINOR = 'z-minor';
 
 /**
  * Rows are `z * chunkY + y`, so the above neighbour is (x, y-1, z). Better for thick slices.
- * Zarr chain: `reshape [[0,1],2]`.
+ * Zarr chain: `reshape [[0,1],[2]]`.
  */
 export const BRICK_ORDER_PLANE_MAJOR = 'plane-major';
 

@@ -101,7 +101,7 @@ export function encodeShard(chunks) {
 export function grayscaleCodecs(order) {
   return [
     ...(order === 'z-minor' ? [{ name: 'transpose', configuration: { order: [1, 0, 2] } }] : []),
-    { name: 'reshape', configuration: { shape: [[0, 1], 2] } },
+    { name: 'reshape', configuration: { shape: [[0, 1], [2]] } },
     { name: 'jpegls', configuration: { near: 0 } },
   ];
 }
@@ -114,7 +114,7 @@ export function grayscaleCodecs(order) {
 export function colourCodecs() {
   return [
     { name: 'transpose', configuration: { order: [1, 2, 3, 0] } },
-    { name: 'reshape', configuration: { shape: [[0, 1], 2, 3] } },
+    { name: 'reshape', configuration: { shape: [[0, 1], [2], [3]] } },
     {
       name: 'jpegxl',
       configuration: {

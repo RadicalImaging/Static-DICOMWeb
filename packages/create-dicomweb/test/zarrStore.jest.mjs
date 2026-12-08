@@ -9,6 +9,20 @@ const EMPTY = 0xffffffffffffffffn;
 
 const product = values => values.reduce((a, b) => a * b, 1);
 
+/**
+ * Output shape of a zarr-extensions `reshape`: an element is a list of input dimensions (their
+ * product), a positive size, or -1 (inferred). Throws when the element count changes.
+ */
+function reshapeShape(shapeConfig, input) {
+  const out = shapeConfig.map(s => (Array.isArray(s) ? product(s.map(d => input[d])) : s));
+  const known = product(out.filter(v => v !== -1));
+  const inferred = out.map(v => (v === -1 ? product(input) / known : v));
+  if (product(inferred) !== product(input)) {
+    throw new Error(`reshape ${JSON.stringify(shapeConfig)} does not fit ${input}`);
+  }
+  return inferred;
+}
+
 /** Synthetic volume with structure on every axis, in Zarr C order: (z, y, x) or (c, z, y, x) */
 function makeVolume(ArrayType, channels, modulo) {
   const [sx, sy, sz] = SIZE;
@@ -79,7 +93,8 @@ async function writeStore({ source, colour, spacing, codec }) {
 
 /**
  * A small independent reader of one level: parses each shard index, checks its CRC32C, decodes each
- * inner chunk, undoes `transpose` (`reshape` changes no byte order) and places the chunk.
+ * inner chunk, undoes `transpose` and places the chunk. `reshape` changes no byte order, but its
+ * configuration gives the image shape that the decoder gets.
  */
 async function readLevel(files, level, decode) {
   const meta = JSON.parse(Buffer.from(files.get(`${level}/zarr.json`)).toString());
@@ -93,6 +108,8 @@ async function readLevel(files, level, decode) {
   const strides = shape.map((_, i) => product(shape.slice(i + 1)));
   const tShape = perm ? perm.map(axis => chunk[axis]) : chunk;
   const tStrides = tShape.map((_, i) => product(tShape.slice(i + 1)));
+  const reshape = codecs.find(entry => entry.name === 'reshape').configuration.shape;
+  const imageShape = reshapeShape(reshape, tShape);
 
   for (let s = 0; s < product(shardGrid); s++) {
     const shardIndex = shardGrid.map(
@@ -116,7 +133,7 @@ async function readLevel(files, level, decode) {
         (_, i) => Math.floor(n / product(perShard.slice(i + 1))) % perShard[i]
       );
       const origin = inner.map((k, i) => shardIndex[i] * shard[i] + k * chunk[i]);
-      const decoded = await decode(bytes.subarray(Number(offset), Number(offset + nbytes)), tShape);
+      const decoded = await decode(bytes.subarray(Number(offset), Number(offset + nbytes)), imageShape);
       for (let j = 0; j < product(chunk); j++) {
         const m = chunk.map((_, i) => Math.floor(j / product(chunk.slice(i + 1))) % chunk[i]);
         const at = m.map((v, i) => origin[i] + v);
@@ -144,10 +161,10 @@ describe('volume store', () => {
   ])('round-trips a grayscale volume with %s packing', async (_, spacing, transposed) => {
     const source = makeVolume(Uint16Array, 1, 4096);
     const files = await writeStore({ source, colour: false, spacing, codec });
-    const decode = async (bytes, [h1, h2, w]) => {
+    const decode = async (bytes, [rows, columns]) => {
       const raw = await codec.decodeFrameToBytes(
         bytes,
-        { rows: h1 * h2, columns: w, bitsAllocated: 16, samplesPerPixel: 1, signed: false },
+        { rows, columns, bitsAllocated: 16, samplesPerPixel: 1, signed: false },
         codec.JLS_LOSSLESS_TRANSFER_SYNTAX_UID
       );
       return new Uint16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
@@ -168,7 +185,8 @@ describe('volume store', () => {
     const source = makeVolume(Uint8Array, 3, 256);
     const files = await writeStore({ source, colour: true, spacing: [1, 1, 1], codec });
     const jxl = await loadJpegXL('decode');
-    const decode = async bytes => {
+    const decode = async (bytes, imageShape) => {
+      expect(imageShape).toEqual([CHUNK * CHUNK, CHUNK, 3]);
       const decoder = new jxl.JpegXLDecoder();
       try {
         decoder.getEncodedBuffer(bytes.length).set(bytes);
