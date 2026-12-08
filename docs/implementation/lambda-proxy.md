@@ -432,15 +432,14 @@ Storage format:
   rule decides per frame from the media type and transfer syntax of the response.
 - **PRX-IMP-25** On an upstream error the proxy passes the status to the client and stores
   nothing. CloudFront caches a 404 for 5 minutes, and every other error for 10 seconds (for
-  example a 429, a 5xx, or a 401 or 403 of an upstream auth fault). Every error answer of the
-  proxy (`errorResponse`) has the body `{"status":<status>}` with
-  `Content-Type: application/json`. The proxy passes `Retry-After` through and logs each 429
-  with the request key. The status is the status of the request that the client made
-  (`PRX-USR-20`). When an upstream request for an instance
-  (the request of the client, or a different request such as the instance metadata request of
-  a frame miss) gives 500 or 502 with no `Retry-After`, the proxy checks whether the series
-  holds the instance: the stored instance metadata first, then the stored series metadata,
-  then the upstream series metadata. When the series has no such instance, or the series does
+  example a 429, a 5xx, or a 401 or 403 of an upstream auth fault). `PRX-IMP-39` gives the
+  body and the type of an error answer (`errorResponse`). The proxy passes `Retry-After`
+  through and logs each 429 with the request key. The status is the status of the request that
+  the client made (`PRX-USR-20`). When an upstream request for an instance (the request of the
+  client, or a different request such as the instance metadata request of a frame miss) gives
+  500 or 502 with no `Retry-After`, the proxy checks whether the series holds the instance:
+  the stored instance metadata first, then the stored series metadata, then the upstream
+  series metadata. When the series has no such instance, or the series does
   not exist (an empty answer or 404), the proxy returns 404. Otherwise, and when the check
   fails, the proxy returns the status of the upstream request. A successful request makes no
   extra upstream request. The check stores the series metadata by the same rule as a client
@@ -459,21 +458,21 @@ Storage format:
   through and gets an upstream 204 also returns 200 with `[]`. Each of these answers has
   `Cache-Control: max-age=60`, the time of a query that passes through; the 404 of the series
   list does not use the 5 minutes of `errorResponse`. Exception: an upstream 404 of a query
-  that passes through is an upstream error. The proxy sends that 404 on with the cache time of 5 minutes above.
-  CloudFront keeps the 200 for its `max-age` value, by the general expiration rule, because the
-  cache policy of the proxy site has `MinTTL: 0`. CloudFront keeps the 404 of the series list
-  for the larger of `max-age` and the error caching minimum TTL (10 s by default). Confirm with
-  the `X-Cache` header after a deployment. The time is short, so a study that the upstream gets
-  later shows within a minute. A shorter time (10 s) would send more repeats of a wrong UID to
-  the upstream, with no gain for a viewer. The proxy logs each upstream 404 that it answers as
-  no match, with the path and the query, so that an operator can see a wrong upstream URL. The
-  web server returns 200 with `[]` for `studies?StudyInstanceUID=<x>` and
-  `studies/<s>/series?SeriesInstanceUID=<x>` when a build on demand found no data and the
-  directory of the study or the series does not exist (`noMatch` of
-  `indexOnDemandController.mjs`). It keeps `next` (404) for the series list, for a value that is
-  not one UID (a list or a repeated key), for a directory with no readable data, with
-  `createIndexOnDemand: false`, with `hashStudyUidPath`, and with a `proxyAe` configuration
-  (`hasProxyFallback`), because the data can exist at the remote AE.
+  that passes through is an upstream error. The proxy sends that 404 on with the cache time
+  of 5 minutes above. CloudFront keeps the 200 for its `max-age` value, by the general
+  expiration rule, because the cache policy of the proxy site has `MinTTL: 0`. CloudFront
+  keeps the 404 of the series list for the larger of `max-age` and the error caching minimum
+  TTL (10 s by default). Confirm with the `X-Cache` header after a deployment. The time is
+  short, so a study that the upstream gets later shows within a minute. A shorter time (10 s)
+  would send more repeats of a wrong UID to the upstream, with no gain for a viewer. The proxy
+  logs each upstream 404 that it answers as no match, with the path and the query, so that an
+  operator can see a wrong upstream URL. The web server returns 200 with `[]` for
+  `studies?StudyInstanceUID=<x>` and `studies/<s>/series?SeriesInstanceUID=<x>` when a build
+  on demand found no data and the directory of the study or the series does not exist
+  (`noMatch` of `indexOnDemandController.mjs`). It keeps `next` (404) for the series list, for
+  a value that is not one UID (a list or a repeated key), for a directory with no readable
+  data, with `createIndexOnDemand: false`, with `hashStudyUidPath`, and with a `proxyAe`
+  configuration (`hasProxyFallback`), because the data can exist at the remote AE.
   Known limits (D15): the path forms `studies/<x>` and `studies/<s>/series/<x>` share the
   CloudFront and S3 key of the query forms (`PRX-IMP-2`), so they also return 200 with `[]`,
   and not 404. The series query does not check that the study exists, so a series query on a
