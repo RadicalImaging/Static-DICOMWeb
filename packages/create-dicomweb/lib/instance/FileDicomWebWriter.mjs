@@ -2,7 +2,7 @@ import fs from 'fs';
 import { open } from 'fs/promises';
 import path from 'path';
 import { DicomWebWriter } from './DicomWebWriter.mjs';
-import { removeStaleMetadataDirSync } from './removeStaleMetadataDir.mjs';
+import { isStaleMetadataDirSync, removeStaleMetadataDirSync } from './removeStaleMetadataDir.mjs';
 
 /**
  * Derives the temp directory path for a given relativePath.
@@ -18,6 +18,9 @@ function getTempRelativePath(relativePath) {
   }
   return 'studies/temp';
 }
+
+/** Name of a temp file of this writer: `<Date.now()>-<random base 36>-<file name>` */
+export const TEMP_FILE_NAME_RE = /^\d{13}-[a-z0-9]+-./;
 
 const COMPARE_BLOCK_SIZE = 4096;
 
@@ -77,6 +80,7 @@ async function filesAreIdentical(fileA, fileB) {
  * - 'created'        : new file; no previous version existed
  * - 'updated'        : replaced existing file that had the expected mtime
  * - 'updated-stale'  : replaced existing file whose mtime changed since open (another writer touched it)
+ * - 'generation-changed' : options.canCommit() returned false; temp deleted, no rename
  */
 
 /**
@@ -90,6 +94,11 @@ async function filesAreIdentical(fileA, fileB) {
  * rename all temp files, or `rollbackPendingMoves()` to discard them.
  * This supports a "validate before commit" pattern where a pluggable
  * `validateInstance` hook runs after all data is written but before files are visible.
+ *
+ * When `options.canCommit` is set, the writer calls it immediately before the rename (one
+ * call for all files of commitPendingMoves), with no `await` between the call and the rename. When it returns false, the writer
+ * deletes the temp file and sets writeStatus to 'generation-changed'. Builds of derived
+ * files use it to commit only a build of the current generation.
  */
 export class FileDicomWebWriter extends DicomWebWriter {
   constructor(informationProvider, options) {
@@ -97,10 +106,37 @@ export class FileDicomWebWriter extends DicomWebWriter {
     this.deferFinalMove = options?.deferFinalMove ?? false;
     /** @type {Array<Object>} Stream info objects awaiting final rename */
     this.pendingMoves = [];
+    /** @type {Array<fs.WriteStream>} File streams that recordStreamError destroyed */
+    this._destroyedFileStreams = [];
   }
 
   /**
-   * Deletes a file and its .gz counterpart if present. Ignores ENOENT.
+   * Returns a promise that resolves when each file stream that this writer destroyed has
+   * closed, or null when all of them closed already. A destroyed fs.WriteStream closes only
+   * after its pending file operation returns, so the promise stays pending while that
+   * operation is stuck in the storage (SQR-D20).
+   * @returns {Promise<void>|null}
+   */
+  whenDestroyedStreamsClosed() {
+    const open = this._destroyedFileStreams.filter(stream => !stream.closed);
+    this._destroyedFileStreams = open;
+    if (open.length === 0) {
+      return null;
+    }
+    // Not events.once: it settles on the 'error' of destroy(error), before the close
+    return Promise.all(
+      open.map(stream => new Promise(resolve => stream.once('close', resolve)))
+    ).then(() => undefined);
+  }
+
+  /**
+   * Deletes a file and its .gz counterpart if present, and an old-format metadata directory
+   * at either path. Ignores ENOENT.
+   *
+   * Never throws: it logs any other error. An upload calls it after the commit of an
+   * instance, so a refused delete must not report the stored instance as failed. The derived
+   * file that stays is note 2 of "Safety of each deployment" in
+   * docs/specs/derived-data-updates.md.
    * @param {string} relativePath - Relative path within baseDir
    * @param {string} filename - Filename to delete (without .gz)
    */
@@ -110,10 +146,44 @@ export class FileDicomWebWriter extends DicomWebWriter {
       try {
         fs.unlinkSync(p);
       } catch (err) {
-        if (removeStaleMetadataDirSync(p)) {
-          // Cleaned up old metadata directory
-        } else if (err?.code !== 'ENOENT') {
-          console.warn(`[FileDicomWebWriter] Could not delete ${p}:`, err?.message || err);
+        if (err?.code === 'ENOENT') continue;
+        let error = err;
+        try {
+          if (removeStaleMetadataDirSync(p)) continue;
+        } catch (rmErr) {
+          error = rmErr;
+        }
+        console.warn(`[FileDicomWebWriter] Could not delete ${p}:`, error?.message || error);
+      }
+    }
+  }
+
+  /**
+   * Deletes the frames `<n>.mht` and `<n>.mht.gz` of the instance with n above frameCount.
+   * Never throws: the instance is stored, so it logs each error.
+   * @param {number} frameCount
+   */
+  removeFramesAbove(frameCount) {
+    const framesDir = path.join(
+      this.options.baseDir,
+      `studies/${this.getStudyUID()}/series/${this.getSeriesUID()}/instances/${this.getSOPInstanceUID()}/frames`
+    );
+    let names;
+    try {
+      names = fs.readdirSync(framesDir);
+    } catch (err) {
+      if (err?.code !== 'ENOENT') {
+        console.warn(`[FileDicomWebWriter] Could not list ${framesDir}:`, err?.message || err);
+      }
+      return;
+    }
+    for (const name of names) {
+      const frameNumber = Number(/^(\d+)\.mht(\.gz)?$/.exec(name)?.[1]);
+      if (frameNumber > frameCount) {
+        try {
+          fs.unlinkSync(path.join(framesDir, name));
+        } catch (err) {
+          console.warn(`[FileDicomWebWriter] Could not delete ${name}:`, err?.message || err);
         }
       }
     }
@@ -137,16 +207,20 @@ export class FileDicomWebWriter extends DicomWebWriter {
     const finalDir = path.join(this.options.baseDir, relativePath);
     const finalFilepath = path.join(finalDir, filename);
 
-    // Record original file's mtime if replacing an existing file
+    // Record original file's mtime if replacing an existing file.
+    // Old-format metadata directories are only recorded here; they are removed when the
+    // write is committed, so a skipped or failed write leaves the existing metadata readable.
     let originalMtime = null;
+    const staleMetadataDirs = [];
     try {
       const stat = fs.statSync(finalFilepath);
       if (stat.isDirectory()) {
-        if (removeStaleMetadataDirSync(finalFilepath)) {
-          console.noQuiet(`[FileDicomWebWriter] Cleaned up old metadata directory at ${finalFilepath}`);
-        } else {
-          throw new Error(`Destination is a directory (not metadata), refusing to delete: ${finalFilepath}`);
+        if (!isStaleMetadataDirSync(finalFilepath)) {
+          throw new Error(
+            `Destination is a directory (not metadata), refusing to delete: ${finalFilepath}`
+          );
         }
+        staleMetadataDirs.push(finalFilepath);
       } else {
         originalMtime = stat.mtimeMs;
       }
@@ -158,8 +232,8 @@ export class FileDicomWebWriter extends DicomWebWriter {
     // If writing a .gz file, also clean up any stale metadata directory at the non-.gz path (old format)
     if (filename.endsWith('.gz')) {
       const nonGzPath = finalFilepath.slice(0, -3);
-      if (removeStaleMetadataDirSync(nonGzPath)) {
-        console.noQuiet(`[FileDicomWebWriter] Cleaned up old metadata directory format at ${nonGzPath}`);
+      if (isStaleMetadataDirSync(nonGzPath)) {
+        staleMetadataDirs.push(nonGzPath);
       }
     }
 
@@ -177,7 +251,8 @@ export class FileDicomWebWriter extends DicomWebWriter {
     const safeFilename = filename.replace(/[\\/]/g, '-');
     const tempFilename = `${Date.now()}-${Math.random().toString(36).slice(2)}-${safeFilename}`;
     const tempFilepath = path.join(tempDir, tempFilename);
-    const fileStream = fs.createWriteStream(tempFilepath);
+    // Open synchronously: an asynchronous open can create the file after a cleanup removed it
+    const fileStream = fs.createWriteStream(tempFilepath, { fd: fs.openSync(tempFilepath, 'w') });
 
     const streamInfo = {
       stream: fileStream,
@@ -188,6 +263,7 @@ export class FileDicomWebWriter extends DicomWebWriter {
       filename,
       relativePath,
       originalMtime,
+      staleMetadataDirs,
       compareOnClose: options.compareOnClose ?? false,
       contentType: options.contentType || 'application/octet-stream',
       ...options,
@@ -221,12 +297,36 @@ export class FileDicomWebWriter extends DicomWebWriter {
   /**
    * Renames all deferred temp files to their final destinations.
    * Only meaningful when `deferFinalMove` is true. Call after validation passes.
+   * Compares all files first, and then renames them in one synchronous step with one
+   * `canCommit()` check, so on one node the files commit all together, or not at all.
+   * A stream opened with `commitLast: true` (the instance `metadata`) renames after all other
+   * files, so a failed rename or a process stop never shows an instance without its frames.
    */
   async commitPendingMoves() {
-    for (const streamInfo of this.pendingMoves) {
-      await this._moveTempToFinal(streamInfo);
-    }
+    const pending = [
+      ...this.pendingMoves.filter(streamInfo => !streamInfo.commitLast),
+      ...this.pendingMoves.filter(streamInfo => streamInfo.commitLast),
+    ];
     this.pendingMoves = [];
+    try {
+      const moves = [];
+      for (const streamInfo of pending) {
+        if (await this._prepareMove(streamInfo)) {
+          moves.push(streamInfo);
+        }
+      }
+      // No await from here to the last rename
+      const commit = this._canCommit();
+      for (const streamInfo of moves) {
+        this._finishMove(streamInfo, commit);
+      }
+    } catch (err) {
+      // Remove the temp files that did not move; a moved temp file no longer exists
+      for (const streamInfo of pending) {
+        this._cleanupTempFile(streamInfo.tempFilepath);
+      }
+      throw err;
+    }
   }
 
   /**
@@ -240,6 +340,11 @@ export class FileDicomWebWriter extends DicomWebWriter {
     this.pendingMoves = [];
   }
 
+  /** @returns {boolean} - false when options.canCommit() refuses the commit */
+  _canCommit() {
+    return !this.options.canCommit || this.options.canCommit();
+  }
+
   /**
    * Moves a temp file to its final destination, warning if the original was modified.
    * When compareOnClose is set, compares first and skips if identical.
@@ -248,26 +353,65 @@ export class FileDicomWebWriter extends DicomWebWriter {
    * @private
    */
   async _moveTempToFinal(streamInfo) {
-    const { tempFilepath, filepath, finalDir, originalMtime, compareOnClose } = streamInfo;
+    if (await this._prepareMove(streamInfo)) {
+      // No await between the check and the rename, so an upload cannot run between them
+      this._finishMove(streamInfo, this._canCommit());
+    }
+  }
+
+  /**
+   * First, asynchronous part of a move: when compareOnClose is set and the destination
+   * exists, compares the files, and sets writeStatus 'identical' when they are the same.
+   * @param {Object} streamInfo - The stream info
+   * @returns {Promise<boolean>} - true when the temp file must still be moved
+   * @private
+   */
+  async _prepareMove(streamInfo) {
+    const { tempFilepath, filepath, compareOnClose, staleMetadataDirs } = streamInfo;
 
     // closeStream can run twice for one stream: the filters close without awaiting, and
     // drainOpenStreams finishes any close whose bookkeeping had not run yet. The second rename
     // would fail with ENOENT and report a write failure for a file that was written correctly.
     if (streamInfo._moveStarted) {
-      return;
+      return false;
     }
     streamInfo._moveStarted = true;
 
     try {
-      // Check the current state of the destination file
-      let currentMtime = null;
-      try {
-        currentMtime = fs.statSync(filepath).mtimeMs;
-      } catch (err) {
-        if (err?.code !== 'ENOENT') {
-          console.warn(`[FileDicomWebWriter] Could not stat ${filepath}:`, err?.message || err);
+      if (compareOnClose && this._destinationMtime(filepath) !== null) {
+        if (await filesAreIdentical(tempFilepath, filepath)) {
+          streamInfo.writeStatus = 'identical';
+          this._cleanupTempFile(tempFilepath);
+          this._removeStaleMetadataDirs(staleMetadataDirs);
+          this._removeReplacedFiles(streamInfo);
+          return false;
         }
       }
+      return true;
+    } catch (err) {
+      this._cleanupTempFile(tempFilepath);
+      throw err;
+    }
+  }
+
+  /**
+   * Second, synchronous part of a move: renames the temp file, or deletes it and sets
+   * writeStatus 'generation-changed' when `commit` is false.
+   * @param {Object} streamInfo - The stream info
+   * @param {boolean} commit - Result of the canCommit() check
+   * @private
+   */
+  _finishMove(streamInfo, commit) {
+    const { tempFilepath, filepath, originalMtime, staleMetadataDirs } = streamInfo;
+
+    try {
+      if (!commit) {
+        streamInfo.writeStatus = 'generation-changed';
+        this._cleanupTempFile(tempFilepath);
+        return;
+      }
+
+      const currentMtime = this._destinationMtime(filepath);
 
       // Detect if the destination changed since we opened:
       // - File existed at open and its mtime changed
@@ -275,15 +419,6 @@ export class FileDicomWebWriter extends DicomWebWriter {
       const destinationChanged =
         (originalMtime !== null && currentMtime !== null && currentMtime !== originalMtime) ||
         (originalMtime === null && currentMtime !== null);
-
-      // If compareOnClose is enabled and a destination file exists, check identity
-      if (compareOnClose && currentMtime !== null) {
-        if (await filesAreIdentical(tempFilepath, filepath)) {
-          streamInfo.writeStatus = 'identical';
-          this._cleanupTempFile(tempFilepath);
-          return;
-        }
-      }
 
       // Log warning if destination was modified by another writer
       if (destinationChanged && originalMtime !== null) {
@@ -299,15 +434,6 @@ export class FileDicomWebWriter extends DicomWebWriter {
         );
       }
 
-      // Set writeStatus
-      if (destinationChanged) {
-        streamInfo.writeStatus = 'updated-stale';
-      } else if (originalMtime === null) {
-        streamInfo.writeStatus = 'created';
-      } else {
-        streamInfo.writeStatus = 'updated';
-      }
-
       // Ensure the final directory exists (it may have been cleaned up, or filename
       // may contain path components like "instances/index.json.gz")
       const targetDir = path.dirname(filepath);
@@ -315,8 +441,21 @@ export class FileDicomWebWriter extends DicomWebWriter {
         fs.mkdirSync(targetDir, { recursive: true });
       }
 
+      // The write is committed: replace the old-format metadata directories
+      this._removeStaleMetadataDirs(staleMetadataDirs);
+
       // Move temp file to final destination
       fs.renameSync(tempFilepath, filepath);
+
+      // Set writeStatus only after the rename, so a failed rename never reports a moved file
+      if (destinationChanged) {
+        streamInfo.writeStatus = 'updated-stale';
+      } else if (originalMtime === null) {
+        streamInfo.writeStatus = 'created';
+      } else {
+        streamInfo.writeStatus = 'updated';
+      }
+      this._removeReplacedFiles(streamInfo);
     } catch (err) {
       console.warn(
         `[FileDicomWebWriter] Failed to move temp file ${tempFilepath} to ${filepath}:`,
@@ -325,6 +464,58 @@ export class FileDicomWebWriter extends DicomWebWriter {
       // Attempt cleanup of temp file
       this._cleanupTempFile(tempFilepath);
       throw err;
+    }
+  }
+
+  /**
+   * Returns the mtime of the destination file, or null when it does not exist or is a
+   * directory (a stale metadata directory is not a file that another writer made).
+   * @param {string} filepath
+   * @returns {number|null}
+   * @private
+   */
+  _destinationMtime(filepath) {
+    try {
+      const stat = fs.statSync(filepath);
+      return stat.isDirectory() ? null : stat.mtimeMs;
+    } catch (err) {
+      if (err?.code !== 'ENOENT') {
+        console.warn(`[FileDicomWebWriter] Could not stat ${filepath}:`, err?.message || err);
+      }
+      return null;
+    }
+  }
+
+  /**
+   * Removes the old-format metadata directories that were found when the stream opened.
+   * @param {string[]|undefined} staleMetadataDirs
+   * @private
+   */
+  _removeStaleMetadataDirs(staleMetadataDirs) {
+    for (const dirPath of staleMetadataDirs || []) {
+      if (removeStaleMetadataDirSync(dirPath)) {
+        console.noQuiet(`[FileDicomWebWriter] Cleaned up old metadata directory at ${dirPath}`);
+      }
+    }
+  }
+
+  /**
+   * Deletes the files that a committed stream replaces (`options.replaces`: file names in the
+   * same directory, for example the other variant `1.mht.gz` of a frame `1.mht`). Runs only
+   * after the commit, so a failed write keeps them. Never throws.
+   * @param {Object} streamInfo
+   * @private
+   */
+  _removeReplacedFiles(streamInfo) {
+    for (const name of streamInfo.replaces || []) {
+      const replaced = path.join(path.dirname(streamInfo.filepath), name);
+      try {
+        fs.unlinkSync(replaced);
+      } catch (err) {
+        if (err?.code !== 'ENOENT') {
+          console.warn(`[FileDicomWebWriter] Could not delete ${replaced}:`, err?.message || err);
+        }
+      }
     }
   }
 
@@ -339,6 +530,10 @@ export class FileDicomWebWriter extends DicomWebWriter {
     const tempFilepath = streamInfo?.tempFilepath;
 
     super.recordStreamError(streamKey, error, skipPromiseReject);
+
+    if (streamInfo?.fileStream && !streamInfo.fileStream.closed) {
+      this._destroyedFileStreams.push(streamInfo.fileStream);
+    }
 
     // Clean up temp file after the stream has been destroyed
     if (tempFilepath) {

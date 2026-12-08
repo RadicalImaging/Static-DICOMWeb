@@ -7,18 +7,26 @@ import {
   StatusMonitor,
 } from '@radicalimaging/static-wado-util';
 import { instanceFromStream } from '@radicalimaging/create-dicomweb';
-import { seriesMain } from '@radicalimaging/create-dicomweb';
-import { studyMain } from '@radicalimaging/create-dicomweb';
-import { indexSummary } from '@radicalimaging/create-dicomweb';
 import { SagaBusMessaging } from './SagaBusMessaging.mjs';
+import { ensureSeriesLevel, ensureStudyLevel } from './indexOnDemandController.mjs';
+import { getBuildJobManager } from '../../util/buildJobManager.mjs';
+import { DICOM_JSON } from '../../adapters/requestAdapters.mjs';
+import { getStalledStowListeners } from '../../util/stalledStowListeners.mjs';
 
 import { multipartStream } from './multipartStream.mjs';
 import { TrackableReadBufferStream } from './TrackableReadBufferStream.mjs';
 import { deleteStaleSummaries } from './deleteStaleSummaries.mjs';
 import { getLivelockDetectMs } from '../../util/livelockRegistry.mjs';
-import { createDatasetResponseFromUploadedFiles } from '../../util/stowResponseBuilder.mjs';
+import {
+  createDatasetResponseFromUploadedFiles,
+  getStowStatusCode,
+  isStorageOutage,
+  storageStopReason,
+} from '../../util/stowResponseBuilder.mjs';
 
 const maxFileSize = 4 * 1024 * 1024 * 1024;
+/** Retry-After of a 503 for an upload that a storage error stopped (StorageUnavailableError) */
+const STORAGE_RETRY_AFTER_SECONDS = 10;
 const maxTotalFileSize = 10 * maxFileSize;
 
 // Track if handlers have been initialized
@@ -112,6 +120,23 @@ function createInMemoryTransport() {
 }
 
 /**
+ * Changes the series and the study generations and deletes the derived files of the series and the study
+ * of a committed instance (deleteStaleSummaries, synchronous). Runs after each instance, so
+ * an upload that aborts before completePostController leaves no stale derived file.
+ * @param {string} dicomdir - DICOMweb root directory
+ * @param {{information: Object}} result - Result of instanceFromStream
+ */
+function markSeriesStale(dicomdir, result) {
+  const { studyInstanceUid, seriesInstanceUid } = result?.information ?? {};
+  if (dicomdir && studyInstanceUid && seriesInstanceUid) {
+    deleteStaleSummaries(
+      dicomdir,
+      new Map([[`${studyInstanceUid}&${seriesInstanceUid}`, result.information]])
+    );
+  }
+}
+
+/**
  * Handles an incoming stow-rs POST data, either in application/dicom (single instance), or in
  * multipart/related with JSON data elements.
  *
@@ -148,6 +173,7 @@ export function streamPostController(params) {
   const backpressureWaitMs = params.backpressureWaitMs ?? 100;
   const backpressureMaxBytes = params.backpressureMaxBytes ?? 128 * 1024;
   const showProgress = params.progress === true;
+  const stalledListeners = getStalledStowListeners(params);
 
   return multipartStream({
     onRequestStart: req => {
@@ -275,6 +301,8 @@ export function streamPostController(params) {
     createBufferStream: (req, fileInfo, headers) =>
       new TrackableReadBufferStream(null, true, {
         noCopy: true,
+        // Backpressure bounds only the unparsed bytes; this frees the parsed ones
+        clearBuffers: true,
         backpressureMaxBytes,
         streamWritePromiseTracker: req.streamWritePromiseTracker ?? null,
         streamWriteLimit: maxUnsettledStreamWrites,
@@ -304,6 +332,10 @@ export function streamPostController(params) {
             deferFinalMove: true,
           },
           validateInstance: validateInstance ? validateInstance.bind(null, req) : undefined,
+          // An upload that aborts later must not leave stale derived files
+          afterCommit: result => markSeriesStale(dicomdir, result),
+          // A failed instance counts as stalled until its destroyed file streams close (SQR-D20)
+          onStuckWrites: closed => stalledListeners.add([closed]),
           statusMonitorJob:
             req?.statusMonitorInstancesJobId != null
               ? { typeId: 'stowInstances', jobId: req.statusMonitorInstancesJobId }
@@ -341,13 +373,20 @@ export function streamPostController(params) {
       }
     },
     limits: { files: 1_000, fileSize: 250 * 1_000_000_000 }, // 250GB, 1000 files
+    stalledListeners,
+    // The first instance that the storage cannot write stops the upload (SQR-D21)
+    stopOnError: storageStopReason,
   });
 }
 
 /**
- * Set up message handlers for updateSeries and updateStudy
+ * Set up message handlers for updateSeries and updateStudy. Each handler runs its build
+ * as a background job of the build job manager, so a full queue never rejects it, and a
+ * build that a query already runs for the same key is not done again.
  */
 function setupMessageHandlers(messaging, dicomdir, params = {}) {
+  const jobOptions = { jobs: getBuildJobManager(params), background: true };
+
   // Register handler for updateSeries
   messaging.registerHandler('updateSeries', async msg => {
     const { id, data } = msg;
@@ -360,11 +399,7 @@ function setupMessageHandlers(messaging, dicomdir, params = {}) {
 
     try {
       console.verbose(`[streamPostController] Processing updateSeries for study ${studyUid}, series ${seriesUID}`);
-      // Call seriesMain to update the series
-      await seriesMain(studyUid, {
-        dicomdir,
-        seriesUid: seriesUID,
-      });
+      await ensureSeriesLevel(dicomdir, studyUid, seriesUID, jobOptions);
 
       // After series update completes, send updateStudy message
       await messaging.sendMessage('updateStudy', studyUid, data);
@@ -387,17 +422,9 @@ function setupMessageHandlers(messaging, dicomdir, params = {}) {
 
     try {
       console.verbose(`[streamPostController] Processing updateStudy for study ${studyUid}`);
-      // Call studyMain to update the study
-      await studyMain(studyUid, {
-        dicomdir,
-      });
-
-      // Create/update studies/index.json.gz file unless disabled
-      const studyIndex = params.studyIndex !== false; // Default to true unless explicitly disabled
-      if (studyIndex) {
-        console.verbose(`[streamPostController] Creating/updating studies index for study ${studyUid}`);
-        await indexSummary(dicomdir, [studyUid]);
-      }
+      // A committed study build also adds a missing study to studies/index.json, unless
+      // params.studyIndex is false
+      await ensureStudyLevel(dicomdir, studyUid, { ...jobOptions, studyIndex: params.studyIndex });
 
       console.verbose(`[streamPostController] Completed updateStudy for study ${studyUid}`);
     } catch (err) {
@@ -455,6 +482,7 @@ export const completePostController = async (req, res, next) => {
         ...entry.fileInfo,
         ok: false,
         error: String(r.reason),
+        cause: r.reason,
       };
     });
 
@@ -474,7 +502,7 @@ export const completePostController = async (req, res, next) => {
       }
     }
 
-    // Delete series and study summary/index files so they can be regenerated (always, even if messaging disabled)
+    // Change the generations, then delete the series and study files (always, even if messaging disabled)
     if (stowRootDir && seriesMap.size > 0) {
       deleteStaleSummaries(stowRootDir, seriesMap);
     }
@@ -493,6 +521,12 @@ export const completePostController = async (req, res, next) => {
 
     // Create the dataset response (used for both JSON and XML)
     const datasetResponse = createDatasetResponseFromUploadedFiles(files, { logger: console });
+    // 200, 202 or 409 (PS3.18 Table 10.5.3-1), or 503 for a storage outage (SQR-U5)
+    let statusCode = getStowStatusCode(datasetResponse);
+    if (isStorageOutage(files, { stopped: !!req.uploadStopReason })) {
+      statusCode = 503;
+      res.setHeader('Retry-After', String(STORAGE_RETRY_AFTER_SECONDS));
+    }
 
     console.verbose('[streamPostController] Dataset response:', JSON.stringify(datasetResponse, null, 2));
 
@@ -511,13 +545,13 @@ export const completePostController = async (req, res, next) => {
     if (useXml) {
       const xml = dicomToXml(datasetResponse);
 
-      res.status(200).setHeader('Content-Type', 'application/dicom+xml; charset=utf-8').send(xml);
+      res
+        .status(statusCode)
+        .setHeader('Content-Type', 'application/dicom+xml; charset=utf-8')
+        .send(xml);
     } else {
       // Format as DICOM JSON (use dataset directly - it's already a single object)
-      res
-        .status(200)
-        .setHeader('Content-Type', 'application/dicom+json; charset=utf-8')
-        .json(datasetResponse);
+      res.status(statusCode).setHeader('Content-Type', DICOM_JSON).json(datasetResponse);
     }
   } catch (err) {
     // This should rarely happen now, but keep it safe
@@ -529,6 +563,10 @@ export const completePostController = async (req, res, next) => {
  * Returns the module-level SagaBusMessaging instance initialized by streamPostController.
  * Plugins can use this to send updateSeries/updateStudy messages without duplicating
  * the handler registration logic.
+ *
+ * The handlers build only the derived files that are missing. A plugin that changes
+ * stored data must first call deleteStaleSummaries for the changed series, and then
+ * send the messages.
  *
  * Returns null if streamPostController has not been called yet.
  */

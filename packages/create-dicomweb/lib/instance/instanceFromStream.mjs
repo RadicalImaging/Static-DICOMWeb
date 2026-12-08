@@ -1,9 +1,12 @@
+import path from 'path';
 import { async, utilities, data } from 'dcmjs';
+import { v4 as uuid } from 'uuid';
 import { Tags, StatusMonitor, createPromiseTracker } from '@radicalimaging/static-wado-util';
 import { writeMultipartFramesFilter } from './writeMultipartFramesFilter.mjs';
 import { writeBulkdataFilter } from './writeBulkdataFilter.mjs';
 import { inlineBinaryFilter } from './inlineBinaryFilter.mjs';
 import { FileDicomWebWriter } from './FileDicomWebWriter.mjs';
+import { generatePart10ForInstance } from '../commands/part10Main.mjs';
 
 const { AsyncDicomReader } = async;
 const { setValue } = Tags;
@@ -27,6 +30,94 @@ function isReadBufferStreamLike(stream) {
 }
 
 const PARSE_JOB_TYPE = 'stowInstanceParse';
+
+/** Modalities whose Part 10 rendition is stored as instances/<sop>/index.mht.gz */
+const RAW_PART10_MODALITIES = new Set(['SEG', 'SR']);
+/** SOP Classes whose Part 10 binary is stored (Parametric Map Storage) */
+const RAW_PART10_SOP_CLASSES = new Set(['1.2.840.10008.5.1.4.1.1.30']);
+
+/** Chunk size the generated Part 10 buffer is written in (1 MiB) */
+const RAW_PART10_CHUNK_SIZE = 1024 * 1024;
+
+/**
+ * Returns true when a Part 10 rendition should be stored for this
+ * instance (segmentations and structured reports), mirroring the
+ * static-wado-creator RawDicomWriter selector.
+ * @param {Object} dict - Parsed instance dataset (DICOM JSON model)
+ * @returns {boolean}
+ */
+function shouldStoreRawPart10(dict) {
+  const modality = dict?.[Tags.Modality]?.Value?.[0];
+  const sopClass = dict?.[Tags.SOPClassUID]?.Value?.[0];
+  return RAW_PART10_MODALITIES.has(modality) || RAW_PART10_SOP_CLASSES.has(sopClass);
+}
+
+/**
+ * Writes the Part 10 rendition instances/<sop>/index.mht.gz - a gzipped
+ * multipart/related wrapper with Content-Type: application/dicom, the same format
+ * RawDicomWriter used and the format dicomwebserver serves for instance retrieval.
+ *
+ * The Part 10 binary is re-created from the parsed dataset rather than copied from the
+ * source bytes: the parse stream releases its buffers as it consumes them, so the
+ * original bytes are gone by the time the dataset is complete. Bulkdata and frame data
+ * are therefore re-read from the files just written, which means this must run only
+ * once those files are at their final paths (that is, after commitPendingMoves), and it
+ * produces exactly what the part10 controller's generation fallback produces for the
+ * same instance. It is therefore not covered by validateInstance, and a failure here
+ * leaves the instance itself stored.
+ *
+ * The rendition reads bulkdata and frames through their BulkDataURIs ('./frames',
+ * '../../../../bulkdata/<hash>.mht.gz'), which are relative to the instance directory.
+ * It is written in 1 MiB zero-copy chunks so the stream's highWaterMark applies.
+ *
+ * Memory: dcmjs' DicomDict.write() returns the whole instance as one buffer, so a full
+ * copy is resident here (plus the re-read bulkdata) for as long as the write takes. A
+ * streaming Part 10 writer in dcmjs will remove that; until then this only runs for the
+ * SEG/SR/parametric-map selector above.
+ *
+ * @param {Object} writer - DicomWebWriter used for this instance
+ * @param {Object} dict - Parsed instance dataset (DICOM JSON model)
+ * @param {string} sopInstanceUID - For logging
+ * @returns {Promise<void>}
+ * @throws When the rendition cannot be generated or its stream fails to close
+ */
+async function writeRawPart10(writer, dict, sopInstanceUID) {
+  const baseDir = writer.options?.baseDir;
+  if (!baseDir) {
+    console.verbose(
+      'Part 10 not stored for',
+      sopInstanceUID,
+      '- writer has no baseDir to read back'
+    );
+    return;
+  }
+  const instanceDir = path.join(
+    baseDir,
+    'studies',
+    writer.getStudyUID(),
+    'series',
+    writer.getSeriesUID(),
+    'instances',
+    writer.getSOPInstanceUID()
+  );
+  const { buffer } = await generatePart10ForInstance(instanceDir, dict);
+
+  const rawStream = await writer.openInstanceStream('index.mht', {
+    gzip: true,
+    multipart: true,
+    contentType: 'application/dicom',
+    boundary: `BOUNDARY_${uuid()}`,
+  });
+  const chunks = [];
+  for (let offset = 0; offset < buffer.length; offset += RAW_PART10_CHUNK_SIZE) {
+    chunks.push(buffer.subarray(offset, Math.min(offset + RAW_PART10_CHUNK_SIZE, buffer.length)));
+  }
+  rawStream.write(chunks);
+  // closeStream records a failure and resolves undefined rather than rejecting
+  if ((await writer.closeStream(rawStream.streamKey)) === undefined) {
+    throw new Error('Part 10 rendition stream failed to close');
+  }
+}
 
 /**
  * Floor for the unsettled write gate. The effective default is raised to the writer's
@@ -99,7 +190,7 @@ function createProgressFilter(parentJob, parseJob, throttleMs) {
  * @param {Object} options - Configuration options
  * @param {string} options.dicomdir - Base directory for writing files (required if DicomWebWriter is not provided)
  * @param {Function} options.DicomWebWriter - Constructor for DicomWebWriter. Defaults to FileDicomWebWriter if dicomdir is provided
- * @param {Object} options.writerOptions - Additional options to pass to the DicomWebWriter constructor
+ * @param {Object} options.writerOptions - Additional options to pass to the DicomWebWriter constructor. `deferFinalMove` defaults to true.
  * @param {{ add: (p: Promise) => Promise, limitUnsettled: (max, timeoutMs) => Promise }|undefined} [options.streamWritePromiseTracker] - Optional tracker for stream write promises (e.g. for back pressure). One is created when omitted. It is always passed to the writer, which registers every stream's completion promise with it, and the listener drain awaits limitUnsettled before emitting more frame data so we never open more streams than can be consumed.
  * @param {number} [options.drainMaxUnsettled] - Max unsettled stream writes allowed before the reader waits. Defaults to max(25, maxOpenStreams) so this gate never binds before the open file gate; pass a value explicitly only to cap a tracker shared across instances.
  * @param {number} [options.drainTimeoutMs=5000] - Timeout in ms for drain wait.
@@ -110,6 +201,12 @@ function createProgressFilter(parentJob, parseJob, throttleMs) {
  * @param {number} options.sizePrivateBulkdataTags - Size threshold in bytes for private tags (default: 128 bytes)
  * @param {{ typeId: string, jobId: string }} [options.statusMonitorJob] - If set, progress (parseTagsAdded, parseProgressMs) is reported to StatusMonitor.updateJob for this job.
  * @param {number} [options.progressThrottleMs=50] - Min ms between progress updates when statusMonitorJob is set.
+ * @param {Function} [options.afterCommit] - (result) => void. Called synchronously right after the
+ *   instance files are committed, for example to mark the derived files of the series as stale.
+ * @param {(closed: Promise<void>) => void} [options.onStuckWrites] - Called once, before the
+ *   call throws, when the instance failed and the writer destroyed file streams that did not
+ *   close yet. `closed` resolves when the last of them closes, so a caller can count the
+ *   instance while its file operations are stuck (SQR-D20).
  * @returns {Promise<{meta, dict, writer, informationFilter}>} - Parsed metadata and optional writer/filter instances
  */
 export async function instanceFromStream(stream, options = {}) {
@@ -198,6 +295,8 @@ export async function instanceFromStream(stream, options = {}) {
     const writerOptions = {
       baseDir: options.dicomdir,
       maxOpenStreams: options.maxOpenStreams,
+      // Each file moves at commitPendingMoves, so a failed instance moves no file (SQR-D18)
+      deferFinalMove: true,
       ...options.writerOptions,
       streamWritePromiseTracker,
     };
@@ -303,10 +402,7 @@ export async function instanceFromStream(stream, options = {}) {
         error: streamForAbort.abortedReason?.message ?? 'Request aborted',
       });
     }
-    const e = new Error(streamForAbort.abortedReason?.message ?? 'Request aborted');
-    e.code = 'ABORTED';
-    e.aborted = true;
-    throw e;
+    throw abortedError(streamForAbort);
   }
 
   let fmi;
@@ -320,7 +416,9 @@ export async function instanceFromStream(stream, options = {}) {
     parseError = err;
     writer?.abort(err);
     writer?.rollbackPendingMoves();
-    throw err;
+    reportStuckWrites(writer, options);
+    const error = streamForAbort?.abortedReason ? abortedError(streamForAbort) : markDataError(err);
+    throw withInformation(error, listener.information);
   } finally {
     progressFilter.reportProgress?.();
     if (parseJobId != null) {
@@ -334,12 +432,10 @@ export async function instanceFromStream(stream, options = {}) {
 
   // If stream was aborted during parse (e.g. STOW timeout), treat response as aborted
   if (streamForAbort?.abortedReason) {
-    const e = new Error(streamForAbort.abortedReason?.message ?? 'Request aborted');
-    e.code = 'ABORTED';
-    e.aborted = true;
-    throw e;
+    throw withInformation(abortedError(streamForAbort), listener.information);
   }
 
+  let result;
   try {
     if (dict && reader.meta) {
       const meta = reader.meta;
@@ -353,31 +449,187 @@ export async function instanceFromStream(stream, options = {}) {
 
     if (writer) {
       console.verbose('Writing metadata to file', information.sopInstanceUid);
-      const metadataStream = await writer.openInstanceStream('metadata', { gzip: true });
+      // commitLast: the builds see the instance only after its frames moved. replaces: the
+      // stored Part 10 rendition of an earlier upload goes with the old metadata, and
+      // storeRawPart10 or the part10 controller makes it again from the new files.
+      const metadataStream = await writer.openInstanceStream('metadata', {
+        gzip: true,
+        commitLast: true,
+        replaces: ['index.mht', 'index.mht.gz'],
+      });
       metadataStream.stream.write(Buffer.from(JSON.stringify([dict])));
-      await writer.closeStream(metadataStream.streamKey);
+      // closeStream records a failure and resolves undefined rather than rejecting
+      if ((await writer.closeStream(metadataStream.streamKey)) === undefined) {
+        throw firstStreamError(writer) ?? new Error('Instance metadata stream failed to close');
+      }
     }
 
     // Wait for all frame/bulkdata writes to complete before returning. The filters close those
     // streams without awaiting, so this both flushes the in-flight closes and releases the
     // handle of anything that was never closed.
     await writer?.drainOpenStreams(options.drainOpenStreamsTimeoutMs);
+    // The filters only record a failed frame or bulkdata write
+    const streamError = writer && firstStreamError(writer);
+    if (streamError) {
+      throw streamError;
+    }
     console.verbose('Finished writing metadata to file', information.sopInstanceUid);
 
-    const result = { fmi, dict, writer, information: listener.information };
+    result = { fmi, dict, writer, information: listener.information };
 
     // If a validateInstance hook is provided, run it before committing temp files.
     if (options.validateInstance) {
-      await options.validateInstance(result);
+      try {
+        await options.validateInstance(result);
+      } catch (err) {
+        throw markDataError(err);
+      }
     }
 
     // Commit deferred moves (rename temp → final). No-op on base class.
     await writer?.commitPendingMoves();
-
-    return result;
   } catch (err) {
+    // Stop the frame and bulkdata streams that still close, so none joins pendingMoves later
+    writer?.abort(err);
+    await writer?.drainOpenStreams(options.drainOpenStreamsTimeoutMs).catch(() => {});
     writer?.rollbackPendingMoves();
-    throw err;
+    reportStuckWrites(writer, options);
+    throw withInformation(err, listener.information);
+  }
+
+  // The instance is stored from here on, so nothing below reports it as failed
+  // The frames of an earlier upload with more frames are stale
+  writer?.removeFramesAbove?.(writer.frameCount ?? 0);
+  try {
+    options.afterCommit?.(result);
+  } catch (err) {
+    console.warn('afterCommit failed for', information.sopInstanceUid, err?.message ?? err);
+  }
+
+  // After the commit above, because the rendition reads back the committed files
+  if (writer && options.writeRawPart10 !== false && shouldStoreRawPart10(dict)) {
+    await storeRawPart10(writer, dict, information.sopInstanceUid);
+  }
+
+  return result;
+}
+
+/** Gives the close of the destroyed file streams of a failed instance to options.onStuckWrites */
+function reportStuckWrites(writer, options) {
+  const closed = options.onStuckWrites && writer?.whenDestroyedStreamsClosed?.();
+  if (closed) {
+    try {
+      options.onStuckWrites(closed);
+    } catch (err) {
+      console.warn('onStuckWrites failed:', err?.message ?? err);
+    }
+  }
+}
+
+/** Failure Reason C000 (cannot understand) of PS3.18 Table I.2-2 */
+const CANNOT_UNDERSTAND = 0xc000;
+
+/** JavaScript errors of a program defect or of the memory, for example "Array buffer allocation failed" */
+const PROGRAM_ERROR_TYPES = [TypeError, RangeError, ReferenceError];
+
+/**
+ * Returns true for an error that the server causes, and not the data: an operating system
+ * error (`E...`), a Node.js stream error (`ERR_STREAM_*`), an abort (`ABORT_ERR`), or a
+ * `TypeError`, `RangeError` or `ReferenceError`. The server cannot tell such an error of
+ * corrupt data from a program error, so it never reports it as data that it cannot read.
+ * @param {Error} error
+ * @returns {boolean}
+ */
+function isServerError(error) {
+  const code = typeof error?.code === 'string' ? error.code : '';
+  return (
+    /^E[A-Z0-9]+$/.test(code) ||
+    code.startsWith('ERR_STREAM') ||
+    code === 'ABORT_ERR' ||
+    PROGRAM_ERROR_TYPES.some(type => error instanceof type)
+  );
+}
+
+/**
+ * Marks an error of the parse or of validateInstance as data that the server cannot read:
+ * `failureReason` C000 (SQR-U5), unless the error already has a failureReason or the server
+ * caused it (isServerError). The STOW response uses 0110 for an error with no failureReason.
+ * @param {Error} error
+ * @returns {Error}
+ */
+function markDataError(error) {
+  const marked = error && typeof error === 'object' && error.failureReason !== undefined;
+  if (error && typeof error === 'object' && !marked && !isServerError(error)) {
+    error.failureReason = CANNOT_UNDERSTAND;
+  }
+  return error;
+}
+
+/**
+ * Returns a new error (code ABORTED) for a stream that the request stopped
+ * (`stream.abortedReason`). It keeps the failureReason of the reason: a body that ended too
+ * early gives C000, and a stop of the server gives none (0110 in the STOW response).
+ * @param {Object} stream
+ * @returns {Error}
+ */
+function abortedError(stream) {
+  const reason = stream.abortedReason;
+  const error = new Error(reason?.message ?? 'Request aborted');
+  error.code = 'ABORTED';
+  error.aborted = true;
+  if (Number.isInteger(reason?.failureReason)) {
+    error.failureReason = reason.failureReason;
+  }
+  return error;
+}
+
+/**
+ * Gives an error of an instance the UIDs that the parse read (`error.information`), so the
+ * STOW response can name the failed instance (SQR-U5). Keeps information that is already set.
+ * @param {Error} error
+ * @param {Object} information - listener.information
+ * @returns {Error}
+ */
+function withInformation(error, information) {
+  if (error && typeof error === 'object' && !error.information && information?.sopInstanceUid) {
+    error.information = { ...information };
+  }
+  return error;
+}
+
+/**
+ * Returns the first error that the writer recorded for one of its streams, or undefined.
+ * @param {Object} writer - DicomWebWriter
+ * @returns {Error|undefined}
+ */
+function firstStreamError(writer) {
+  return writer.getStreamErrors?.().values().next().value;
+}
+
+/**
+ * Writes and commits the Part 10 rendition of a committed instance. Never throws: the
+ * instance is stored. When the rendition fails, deletes the stored rendition of an earlier
+ * upload, because it no longer matches the instance; the part10 controller then makes the
+ * rendition from the stored files.
+ * @param {Object} writer - DicomWebWriter of the instance
+ * @param {Object} dict - Parsed instance dataset
+ * @param {string} sopInstanceUID
+ */
+async function storeRawPart10(writer, dict, sopInstanceUID) {
+  try {
+    await writeRawPart10(writer, dict, sopInstanceUID);
+    await writer.commitPendingMoves();
+  } catch (err) {
+    console.warn('Unable to store Part 10 rendition for', sopInstanceUID, err?.message ?? err);
+    writer.rollbackPendingMoves();
+    try {
+      writer.delete(
+        `studies/${writer.getStudyUID()}/series/${writer.getSeriesUID()}/instances/${sopInstanceUID}`,
+        'index.mht'
+      );
+    } catch (deleteErr) {
+      console.warn('Unable to delete the old Part 10 rendition of', sopInstanceUID, deleteErr);
+    }
   }
 }
 

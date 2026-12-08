@@ -5,7 +5,7 @@ import { gzipHeaders } from '../../adapters/responseAdapters.mjs';
 export function indexingStaticController(staticFilesDir) {
   return express.static(staticFilesDir, {
     index: 'index.json.gz',
-    setHeaders: gzipHeaders,
+    setHeaders: gzipHeaders(staticFilesDir),
     extensions: ['gz'],
     maxAge: 0,
     etag: false,

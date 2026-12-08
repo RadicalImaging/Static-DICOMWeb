@@ -6,24 +6,26 @@ import {
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import fs from 'fs';
-import mime from 'mime-types';
+import path from 'path';
 import { configGroup, endsWith } from '@radicalimaging/static-wado-util';
+import { renameLegacyMultipart } from '@radicalimaging/static-wado-util/multipartFile.mjs';
+import {
+  findRenderedFile,
+  RENDERED_TYPES,
+} from '@radicalimaging/static-wado-util/renderedFile.mjs';
+import * as storageFormat from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import ConfigPoint from 'config-point';
 import { createHash } from 'crypto';
 import { createReadStream } from 'fs';
 
 import copyTo from './copyTo.mjs';
 
-const compressedRe = /((\.br)|(\.gz))$/;
-const indexRe = /\/index\.(json|mht)$/;
+/** A path inside a bulkdata directory, for either separator */
+const bulkdataRe = /(^|[\\/])bulkdata[\\/]/;
 
-const octetStream = 'application/octet-stream';
 const multipartRelated = 'multipart/related';
-const multipartRelatedDicom = 'multipart/related';
-const imagejpeg = 'image/jpeg';
-const pngType = 'image/png';
-const applicationDicom = 'application/dicom';
-const ionType = 'application/x-amzn-ion';
+
+const isRenderedName = fileName => path.win32.basename(fileName) === 'rendered';
 
 /** Key patterns to not cache */
 const noCachePattern =
@@ -32,14 +34,27 @@ const noCachePattern =
 // const prefixSlash = (str) => (str && str[0] !== "/" ? `/${str}` : str);
 const noPrefixSlash = str => (str && str[0] === '/' ? str.substring(1) : str);
 
-const extensionsToRemove = ['.mht', '.jhc'];
-
-const findExtensionToRemove = name => {
-  for (const testExtension of extensionsToRemove) {
-    const lastFound = name.lastIndexOf(testExtension);
-    if (lastFound !== -1) return lastFound;
-  }
-};
+/**
+ * The base name a guessed "<key>.gz" file would have if its content turns out to be
+ * multipart, or undefined when the name cannot be a stripped multipart name. Used both
+ * to rename a retrieved object and to list the local names it may already be under, so
+ * the two always agree.
+ *
+ * Two shapes qualify: an extension-less key (fileToKey strips ".mht"), and the
+ * "index.json" directory-index guess made for a key that also has children - e.g. the
+ * instance-level Part 10 rendition at .../instances/<sop>, whose content belongs at
+ * <dir>/index.mht rather than <dir>/index.json.
+ * @param {string} fileName - Local file name or path, either separator
+ * @returns {string|undefined}
+ */
+function multipartBase(fileName) {
+  if (!endsWith(fileName, '.gz')) return undefined;
+  const base = fileName.substring(0, fileName.length - 3);
+  const segment = path.win32.basename(base);
+  if (segment.indexOf('.') === -1) return base;
+  if (segment === 'index.json') return base.substring(0, base.length - '.json'.length);
+  return undefined;
+}
 
 class S3Ops {
   constructor(config, name, options) {
@@ -56,7 +71,8 @@ class S3Ops {
   }
 
   /**
-   * Converts a file name into a path name for s3.
+   * Converts a file name into a path name for s3, with the storageFormat key rules and
+   * the group path as prefix.
    * @param {string} file - assumes relative to the group directory name
    * @returns path name in s3 as an absolute path
    */
@@ -67,28 +83,14 @@ class S3Ops {
       const lastSlash = fileName.lastIndexOf('/');
       fileName = `${fileName.substring(0, lastSlash + 1)}index.json.gz`;
     }
-    if (compressedRe.test(fileName)) {
-      fileName = fileName.substring(0, fileName.length - 3);
-    }
-    if (fileName[0] != '/') fileName = `/${fileName}`;
-    if (this.group.path && this.group.path != '/') {
-      fileName = `${this.group.path}${fileName}`;
-    }
-    if (indexRe.test(fileName)) {
-      const indexPos = fileName.lastIndexOf('/index');
-      fileName = fileName.substring(0, indexPos);
-    }
-    if (fileName[0] == '/') {
-      fileName = fileName.substring(1);
-    }
-    const extensionPos = findExtensionToRemove(fileName);
-    if (extensionPos > 0) {
-      fileName = fileName.substring(0, extensionPos);
-    }
-    if (!fileName) {
+    const key = storageFormat.fileToKey(fileName);
+    const groupPath =
+      this.group.path && this.group.path != '/' ? noPrefixSlash(this.group.path) : '';
+    const fullKey = groupPath && key ? `${groupPath}/${key}` : groupPath || key;
+    if (!fullKey) {
       throw new Error(`No filename defined for ${file}`);
     }
-    return fileName;
+    return fullKey;
   }
 
   /**
@@ -96,26 +98,11 @@ class S3Ops {
    * @param {string} file
    */
   fileToContentType(file) {
-    const compressed = compressedRe.test(file);
-    const src = (compressed && file.substring(0, file.length - 3)) || file;
-    return (
-      mime.lookup(src) ||
-      (src.indexOf('.dcm') !== -1 && applicationDicom) ||
-      (src.indexOf('.mht') !== -1 && multipartRelatedDicom) ||
-      (src.indexOf('bulkdata') !== -1 && octetStream) ||
-      (src.indexOf('.raw') !== -1 && octetStream) ||
-      (src.indexOf('frames') !== -1 && multipartRelated) ||
-      (src.indexOf('thumbnail') !== -1 && imagejpeg) ||
-      (src.indexOf('.ion') !== -1 && ionType) ||
-      (src.indexOf('rendered') !== -1 && pngType) ||
-      'application/json'
-    );
+    return storageFormat.fileToContentType(file);
   }
 
   fileToContentEncoding(file) {
-    if (file.indexOf('.br') !== -1) return 'brotli';
-    if (file.indexOf('.gz') !== -1) return 'gzip';
-    return undefined;
+    return storageFormat.fileToContentEncoding(file);
   }
 
   fileToMetadata(file, hash) {
@@ -178,6 +165,68 @@ class S3Ops {
     }
   }
 
+  /**
+   * Restores the local file name for a multipart object whose ".mht"
+   * extension was stripped by fileToKey on upload. The directory listing
+   * can only guess "<key>.gz" for extension-less keys; the object's
+   * content type and encoding (known once it is fetched) determine the
+   * real name: <key>.mht for plain multipart, <key>.mht.gz when the
+   * object is gzip encoded. A `rendered` object gets the extension of its image type
+   * (PRX-IMP-37), as the writers name the file.
+   */
+  retrieveFileName(destFile, contentType, contentEncoding) {
+    if (isRenderedName(destFile)) {
+      const [extension] =
+        Object.entries(RENDERED_TYPES).find(([, type]) => type === contentType) ?? [];
+      return extension ? `${destFile}${extension}` : destFile;
+    }
+    if (!contentType || !contentType.startsWith(multipartRelated)) return destFile;
+    const base = multipartBase(destFile);
+    if (!base) return destFile;
+    return contentEncoding === 'gzip' ? `${base}.mht.gz` : `${base}.mht`;
+  }
+
+  /**
+   * The local file names a listed object may be stored under. An
+   * extension-less key guessed as "<key>.gz" may really be a multipart
+   * file stored locally as <key>.mht or <key>.mht.gz. A `rendered` object may be stored with
+   * the extension of its type.
+   */
+  localCandidates(fileName) {
+    const candidates = [fileName];
+    if (isRenderedName(fileName)) {
+      candidates.push(...Object.keys(RENDERED_TYPES).map(extension => fileName + extension));
+    }
+    const base = multipartBase(fileName);
+    if (base) {
+      candidates.push(`${base}.mht`, `${base}.mht.gz`);
+    }
+    return candidates;
+  }
+
+  /**
+   * Finds the local file a listed object is already stored under, from every name in
+   * localCandidates: a multipart object's real name is only known from the response
+   * headers, so testing the guessed name alone would download it again.
+   *
+   * A file at the guessed name may be multipart content that an older retrieve left
+   * there. It is renamed to its .mht name by content, since nothing reads it at the
+   * guessed name. Bulkdata is never renamed (see renameLegacyMultipart).
+   * @param {string} destFile - Full path the listing guessed for the object
+   * @returns {Promise<string|undefined>} Full path of the existing file
+   */
+  async findExistingLocal(destFile) {
+    const candidates = this.localCandidates(destFile);
+    const existing = candidates.find(name => fs.existsSync(name));
+    const mayRename =
+      existing === destFile &&
+      multipartBase(destFile) &&
+      !this.options.dryRun &&
+      !bulkdataRe.test(destFile);
+    if (!mayRename) return existing;
+    return (await renameLegacyMultipart(existing, multipartBase(existing))) ?? existing;
+  }
+
   /** Retrieves the given s3 URI to the specified destination path */
   async retrieve(uri, destFile, options = { force: false }) {
     const remoteUri = this.remoteRelativeToUri(uri);
@@ -192,9 +241,12 @@ class S3Ops {
       Bucket,
       Key,
     });
-    if (options?.force !== true && fs.existsSync(destFile)) {
-      console.info('Already exists', Key);
-      return destFile;
+    if (options?.force !== true) {
+      const existing = await this.findExistingLocal(destFile);
+      if (existing) {
+        console.info('Already exists', Key, existing);
+        return existing;
+      }
     }
 
     if (this.options.dryRun) {
@@ -204,7 +256,8 @@ class S3Ops {
 
     try {
       const result = await this.client.send(command);
-      const { Body } = result;
+      const { Body, ContentType, ContentEncoding } = result;
+      destFile = this.retrieveFileName(destFile, ContentType, ContentEncoding);
       await copyTo(Body, destFile);
       console.info('Retrieved', Key);
     } catch (e) {
@@ -219,14 +272,47 @@ class S3Ops {
     return this.group.path ? contentItem.Key.substring(this.group.path.length) : contentItem.Key;
   }
 
-  contentItemToFileName(contentItem) {
+  contentItemToFileName(contentItem, isDirectory = false) {
     const s = this.getPath(contentItem);
-    if (endsWith(s, 'thumbnail')) return s;
+    if (endsWith(s, 'thumbnail') || endsWith(s, '/rendered')) return s;
     if (endsWith(s, '/')) return `${s}index.json.gz`;
-    if (endsWith(s, '/series') || endsWith(s, '/studies') || endsWith(s, '/instances'))
+    if (
+      isDirectory ||
+      endsWith(s, '/series') ||
+      endsWith(s, '/studies') ||
+      endsWith(s, '/instances')
+    )
       return `${s}/index.json.gz`;
     if (endsWith(s, '.gz') || endsWith(s, '.jls')) return s;
     return `${s}.gz`;
+  }
+
+  /**
+   * Assigns the local fileName to each listed item. An object whose key also
+   * has children in the listing (e.g. "studies/<uid>" alongside
+   * "studies/<uid>/series/...") is a directory index object created by
+   * fileToKey stripping "/index.json.gz" on upload, so it maps back to
+   * <key>/index.json.gz rather than <key>.gz. A rendered child alone (`frames/<n>/rendered`)
+   * does not make its parent a directory.
+   */
+  assignFileNames(results) {
+    const keys = results.map(it => it.Key).sort();
+    const hasChildren = key => {
+      const childPrefix = `${key}/`;
+      let lo = 0;
+      let hi = keys.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (keys[mid] < childPrefix) lo = mid + 1;
+        else hi = mid;
+      }
+      if (/\/frames\/\d+$/.test(key) && keys[lo] === `${key}/rendered`) lo++;
+      return lo < keys.length && keys[lo].startsWith(childPrefix);
+    };
+    for (const item of results) {
+      item.fileName = this.contentItemToFileName(item, hasChildren(item.Key));
+    }
+    return results;
   }
 
   async dir(uri) {
@@ -256,11 +342,10 @@ class S3Ops {
             ...it,
             size: it.Size,
             relativeUri: this.getPath(it),
-            fileName: this.contentItemToFileName(it),
           });
         });
         if (!result.IsTruncated) {
-          return results;
+          return this.assignFileNames(results);
         }
         ContinuationToken = result.NextContinuationToken;
         if (!ContinuationToken) {
@@ -268,10 +353,42 @@ class S3Ops {
         }
       } catch (e) {
         console.log('Error sending', Bucket, remoteUri, e);
-        return results;
+        return this.assignFileNames(results);
       }
     }
-    return results;
+    return this.assignFileNames(results);
+  }
+
+  /**
+   * The name to upload for an older `rendered` file with no extension (PRX-IMP-37): renamed to
+   * the extension of its signature, so that the upload sets the content type of an image
+   * (`rendered.png` gets `image/png`). A `rendered` file with an extension next to it wins.
+   * When the rename fails (for example a read-only source), the file keeps its name, and the
+   * upload uses the type of its signature.
+   * @returns {{file: string, contentType: string}|null|undefined} The relative name and the
+   *   type to upload, null to skip the file, or undefined to upload it unchanged (not an older
+   *   rendered file, or a dry run)
+   */
+  async renameRendered(dir, file) {
+    const fileName = this.toFile(dir, file);
+    if (!isRenderedName(file) || !fs.statSync(fileName, { throwIfNoEntry: false })?.isFile()) {
+      return undefined;
+    }
+    const found = findRenderedFile(fileName);
+    if (found?.file !== fileName) {
+      return found ? null : undefined;
+    }
+    if (this.options.dryRun) return undefined;
+    // A writer can add a rendered file with an extension meanwhile: that file wins
+    if (findRenderedFile(fileName)?.file !== fileName) return null;
+    try {
+      await fs.promises.rename(fileName, `${fileName}${found.extension}`);
+    } catch (e) {
+      console.warn('Cannot rename', fileName, e.code || e.message, '- upload as', found.contentType);
+      return { file, contentType: found.contentType };
+    }
+    console.noQuiet?.('Renamed', fileName, 'to', `${fileName}${found.extension}`);
+    return { file: `${file}${found.extension}`, contentType: found.contentType };
   }
 
   async upload(dir, file, hash, excludeExisting = {}) {
@@ -281,12 +398,15 @@ class S3Ops {
 
     if (file.indexOf('.DS_STORE') !== -1) return false;
 
+    if (!fs.existsSync(this.toFile(dir, file))) {
+      throw new Error(`File not found: ${this.toFile(dir, file)}`);
+    }
+    const renamed = await this.renameRendered(dir, file);
+    if (renamed === null) return 'exists';
+    file = renamed?.file ?? file;
+
     const Key = this.fileToKey(file);
     const fileName = this.toFile(dir, file);
-
-    if (!fs.existsSync(fileName)) {
-      throw new Error(`File not found: ${fileName}`);
-    }
 
     const stats = await fs.promises.stat(fileName);
     const ContentSize = stats.size;
@@ -301,7 +421,7 @@ class S3Ops {
       return 'dryrun';
     }
 
-    const ContentType = this.fileToContentType(file);
+    const ContentType = renamed?.contentType ?? this.fileToContentType(file);
     const Metadata = this.fileToMetadata(file, hash);
     const ContentEncoding = this.fileToContentEncoding(file);
     const isNoCacheKey = Key.match(noCachePattern);

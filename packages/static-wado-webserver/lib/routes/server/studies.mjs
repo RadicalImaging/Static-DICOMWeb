@@ -4,7 +4,6 @@ import {
   createStudyDirectories,
 } from '@radicalimaging/static-wado-util';
 import {
-  qidoMap,
   dicomMap,
   otherJsonMap,
   thumbnailMap,
@@ -15,7 +14,10 @@ import {
   completePostController,
 } from '../../controllers/server/streamPostController.mjs';
 import { studyQueryController } from '../../controllers/server/indexOnDemandController.mjs';
-import { seriesQueryController } from '../../controllers/server/seriesQueryController.mjs';
+import {
+  seriesQueryController,
+  instancesQueryController,
+} from '../../controllers/server/seriesQueryController.mjs';
 import { seriesMetadataQueryController } from '../../controllers/server/seriesMetadataQueryController.mjs';
 import { studyMetadataQueryController } from '../../controllers/server/studyMetadataQueryController.mjs';
 import { defaultNotFoundController as notFoundController } from '../../controllers/server/notFoundControllers.mjs';
@@ -86,12 +88,23 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
     next();
   });
 
+  // With proxyAe, the searches keep next: the study query gets 404, the series searches reach
+  // the fallback route below after the URL rewrite (D15, PRX-IMP-25)
+  const hasProxyFallback =
+    assertions.assertAeDefinition(params, 'proxyAe') && !!params.staticWadoAe;
   // Study and Series query have custom endpoints to retrieve single-UID response
-  routerExpress.get('/studies', studyQueryController(dir, { ...params, hashStudyUidPath }));
-  routerExpress.get('/studies/:studyUID/series', seriesQueryController(dir, params));
+  routerExpress.get(
+    '/studies',
+    studyQueryController(dir, { ...params, hashStudyUidPath, hasProxyFallback })
+  );
+  routerExpress.get(
+    '/studies/:studyUID/series',
+    seriesQueryController(dir, { ...params, hashStudyUidPath, hasProxyFallback })
+  );
 
   routerExpress.get(
     [
+      '/studies/:studyUID/thumbnail',
       '/studies/:studyUID/series/:seriesUID/thumbnail',
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/thumbnail',
     ],
@@ -104,6 +117,13 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/thumbnail',
     ],
     thumbnailMap
+  );
+  routerExpress.get(
+    [
+      '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/rendered',
+      '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/frames/:frame/rendered',
+    ],
+    createMissingThumbnail(params)
   );
   routerExpress.get(
     [
@@ -138,7 +158,7 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
 
   routerExpress.get(
     ['/studies/:studyUID/series/:seriesUID/instances'],
-    qidoMap,
+    instancesQueryController(dir, params),
     indexingStaticController(dir)
   );
 
@@ -176,7 +196,7 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
   routerExpress.use(nonIndexingStaticController(dir));
 
   // fallback route to external SCP
-  if (assertions.assertAeDefinition(params, 'proxyAe') && !!params.staticWadoAe) {
+  if (hasProxyFallback) {
     console.log('Proxying studies from', params.proxyAe, 'to', params.staticWadoAe);
     routerExpress.get(
       '/studies/:studyUID/series/{*path}',

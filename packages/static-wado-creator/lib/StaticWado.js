@@ -49,7 +49,8 @@ async function cs3dThumbnail(
   dataset,
   metadata,
   transferSyntaxUid,
-  doneCallback
+  doneCallback,
+  options = { quality: 0.6, width: 256, height: 256 }
 ) {
   if (!originalImageFrame) {
     throw new Error(`No originalImageFrame data available`);
@@ -77,11 +78,7 @@ async function cs3dThumbnail(
 
   const { imageFrame, imageInfo } = decodeResult;
   const pixelData = dicomCodec.getPixelData(imageFrame, imageInfo, transferSyntaxUid);
-  return staticCS.getRenderedBuffer(transferSyntaxUid, pixelData, metadata, doneCallback, {
-    quality: 0.6,
-    width: 256,
-    height: 256,
-  });
+  return staticCS.getRenderedBuffer(transferSyntaxUid, pixelData, metadata, doneCallback, options);
 }
 
 class StaticWado {
@@ -197,6 +194,16 @@ class StaticWado {
     let filesProcessed = 0;
     const result = await dirScanner(files, {
       ...params,
+      // An unreadable path (for example EACCES or EIO) fails, and the import continues
+      onError: (file, e) => {
+        this.updateProgress();
+        const message = {
+          FailedSOPSequence: [
+            { FailureReason: 0xd000, TextValue: 'File not readable', StorageURL: file },
+          ],
+        };
+        this.callback.failure('Not readable', message, file, e);
+      },
       callback: async file => {
         try {
           const dicomp10stream = fs.createReadStream(file);
@@ -368,9 +375,17 @@ class StaticWado {
     dataSet,
     metadata,
     transferSyntaxUid,
-    doneCallback
+    doneCallback,
+    options
   ) {
-    return cs3dThumbnail(originalImageFrame, dataSet, metadata, transferSyntaxUid, doneCallback);
+    return cs3dThumbnail(
+      originalImageFrame,
+      dataSet,
+      metadata,
+      transferSyntaxUid,
+      doneCallback,
+      options
+    );
   }
 
   /**

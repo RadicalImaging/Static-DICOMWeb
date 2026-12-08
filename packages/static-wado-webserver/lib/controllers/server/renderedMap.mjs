@@ -38,7 +38,7 @@ export default function byteRangeRequest(options) {
     const bytes = range.substring(6).split('-');
     const path = `${baseDir}/${req.path}${filePart}`;
     if (!fs.existsSync(path)) {
-      res.status(400).send('Not found');
+      res.status(404).type('text/plain').send('Not found');
       return;
     }
     // TODO - read just the range required.
