@@ -26,7 +26,10 @@ import {
   indexingStaticController,
   nonIndexingStaticController,
 } from '../../controllers/server/staticControllers.mjs';
-import byteRangeRequest, { volumeFileRequest } from '../../controllers/server/byteRangeRequest.mjs';
+import byteRangeRequest, {
+  resolveUnderRoot,
+  volumeFileRequest,
+} from '../../controllers/server/byteRangeRequest.mjs';
 import renderedMap from '../../controllers/server/renderedMap.mjs';
 import createMissingThumbnail from '../../controllers/server/createMissingThumbnail.mjs';
 import part10Controller from '../../controllers/server/part10Controller.mjs';
@@ -69,6 +72,11 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
   }
 
   routerExpress.use('/', (req, res, next) => {
+    // A file route must not reach outside the DICOMweb root
+    if (!resolveUnderRoot(dir, req.path)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
     req.staticWadoPath = req.path;
 
     if (hashStudyUidPath) {

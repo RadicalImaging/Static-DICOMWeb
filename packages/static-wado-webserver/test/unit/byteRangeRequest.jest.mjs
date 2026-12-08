@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import byteRangeRequest, {
+  resolveUnderRoot,
   volumeFileRequest,
 } from '../../lib/controllers/server/byteRangeRequest.mjs';
 
@@ -59,5 +60,83 @@ describe('volumeFileRequest', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+function mockResponse() {
+  const res = { headers: {} };
+  res.setHeader = (name, value) => {
+    res.headers[name.toLowerCase()] = value;
+  };
+  res.status = jest.fn(() => res);
+  res.type = jest.fn(() => res);
+  res.send = jest.fn(() => res);
+  return res;
+}
+
+// API contract: a request path never reaches a file outside the DICOMweb root
+describe('path traversal', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'range-root-'));
+  const dir = path.join(root, 'dicomweb');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(root, 'secret.txt'), 'secret');
+  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+  const range = name => (name === 'Range' ? 'bytes=0-' : undefined);
+
+  it.each([
+    ['a .. segment', '/studies/1/series/2/volumes/../../../../secret.txt'],
+    ['an encoded .. segment', '/studies/1/series/2/volumes/%2e%2e/%2E%2E/%2e%2e/%2e%2e/secret.txt'],
+    ['a backslash', '/studies/1/series/2/volumes/..\..\..\..\secret.txt'],
+    ['an encoded backslash', '/studies/1/series/2/volumes/..%5c..%5c..%5c..%5csecret.txt'],
+  ])('gives 404 for a volume path with %s', async (_, staticWadoPath) => {
+    const res = mockResponse();
+    const next = jest.fn();
+    await volumeFileRequest({ dir })({ staticWadoPath, header: range }, res, next);
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.send).not.toHaveBeenCalledWith(expect.any(Buffer));
+  });
+
+  it('gives 404 for a frame path with a backslash', async () => {
+    const res = mockResponse();
+    const staticWadoPath = '/studies/1/series/2/instances/3/frames/..\..\..\..\..\..\..\secret.txt';
+    await byteRangeRequest({ dir })({ staticWadoPath, query: {}, header: range }, res, () => {});
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('rejects an absolute path and keeps a normal path', () => {
+    expect(resolveUnderRoot(dir, '/../secret.txt')).toBeNull();
+    expect(resolveUnderRoot(dir, '/studies/1.2/series/3/volumes/1/zarr.json')).toBe(
+      path.join(dir, 'studies/1.2/series/3/volumes/1/zarr.json')
+    );
+  });
+});
+
+// API contract (RFC 9110): a range that the file cannot satisfy gives 416 and the file size
+describe('unsatisfiable ranges', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'range-416-'));
+  const file = '/studies/1/series/2/volumes/1/zarr.json';
+  fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true });
+  fs.writeFileSync(path.join(dir, file), '0123456');
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it.each(['bytes=99999999-', 'bytes=-0', 'bytes=5-2'])('gives 416 for %s', async header => {
+    const res = mockResponse();
+    const req = { staticWadoPath: file, header: name => (name === 'Range' ? header : undefined) };
+    await volumeFileRequest({ dir })(req, res, () => {});
+    expect(res.status).toHaveBeenCalledWith(416);
+    expect(res.headers['content-range']).toBe('bytes */7');
+  });
+
+  it('serves the full file for a header that does not parse', async () => {
+    const res = mockResponse();
+    const next = jest.fn();
+    const req = {
+      staticWadoPath: file,
+      header: name => (name === 'Range' ? 'bytes=abc' : undefined),
+    };
+    await volumeFileRequest({ dir })(req, res, next);
+    expect(next).toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
   });
 });
