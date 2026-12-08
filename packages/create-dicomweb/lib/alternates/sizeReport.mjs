@@ -55,7 +55,7 @@ export async function instanceRenditionSize(seriesDir, instanceUids, renditionNa
  * @param {number} params.bytes - Bytes on disk
  * @param {number} params.uncompressedBytes - Raw voxel bytes at this rendition's own dimensions
  * @param {string} [params.dimensions] - Human readable dimensions
- * @param {Object[]} [params.levels] - Per-level breakdown, for the brick store
+ * @param {Object[]} [params.levels] - Per-level breakdown, for the volume store
  * @param {boolean} [params.lossy] - Whether the encoding discards data
  * @returns {Object}
  */
@@ -131,8 +131,8 @@ export function summarizeStudy(seriesReports) {
   let bytes = 0;
   let uncompressed = 0;
   let framesBytes = 0;
-  let brickBytes = 0;
-  let anyBricks = false;
+  let volumeBytes = 0;
+  let anyVolumes = false;
 
   for (const report of seriesReports) {
     for (const entry of report.renditions) {
@@ -140,9 +140,9 @@ export function summarizeStudy(seriesReports) {
       uncompressed += entry.uncompressedBytes;
       if (entry.name === 'frames') {
         framesBytes += entry.bytes;
-      } else if (entry.name === 'brick') {
-        brickBytes += entry.bytes;
-        anyBricks = true;
+      } else if (entry.name === 'volumes') {
+        volumeBytes += entry.bytes;
+        anyVolumes = true;
       }
     }
   }
@@ -152,10 +152,10 @@ export function summarizeStudy(seriesReports) {
     uncompressedBytes: uncompressed,
     ratio: bytes > 0 ? uncompressed / bytes : null,
     framesBytes,
-    brickBytes,
-    // Left null rather than zero when no brick store was written, so "no bricks" and
-    // "bricks that cost nothing" do not read the same.
-    brickOverheadOfFrames: anyBricks && framesBytes > 0 ? brickBytes / framesBytes : null,
+    volumeBytes,
+    // Left null rather than zero when no volume store was written, so "no volume store" and
+    // "a store that costs nothing" do not read the same.
+    volumeOverheadOfFrames: anyVolumes && framesBytes > 0 ? volumeBytes / framesBytes : null,
   };
 }
 
@@ -177,8 +177,8 @@ export function formatSummary(seriesReports, totals) {
       if (entry.lossy) {
         line += ' lossy';
       }
-      if (entry.name === 'brick' && report.brickOverheadOfFrames != null) {
-        line += `     ${formatPercent(report.brickOverheadOfFrames)} of frames/`;
+      if (entry.name === 'volumes' && report.volumeOverheadOfFrames != null) {
+        line += `     ${formatPercent(report.volumeOverheadOfFrames)} of frames/`;
       }
       lines.push(line);
       if (entry.levels?.length) {
@@ -195,8 +195,8 @@ export function formatSummary(seriesReports, totals) {
   }
 
   let total = `study total     ${formatBytes(totals.bytes).padStart(9)}   overall ${formatRatio(totals.ratio)}`;
-  if (totals.brickOverheadOfFrames != null) {
-    total += `   bricks ${formatPercent(totals.brickOverheadOfFrames)} of frames/`;
+  if (totals.volumeOverheadOfFrames != null) {
+    total += `   volumes ${formatPercent(totals.volumeOverheadOfFrames)} of frames/`;
   }
   lines.push(total);
 

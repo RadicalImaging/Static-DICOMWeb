@@ -7,26 +7,26 @@ const { getValue, setValue } = Tags;
 export const PRIVATE_CREATOR = 'RadicalImaging';
 
 /**
- * (0009,10E0) UR BrickManifestURI.
+ * (0009,10E0) UR ZarrVolumeURI: the study relative URI of the group `zarr.json` of the first
+ * volume store of the series (`series/{uid}/volumes/1/zarr.json`).
  *
  * Group 0009 block 10 is already reserved in this repository - (0009,1001) carries
  * Content-Location - so this extends a block already in use rather than claiming a new
- * private group. Levels, brick size and transfer syntax stay in the manifest, not in DICOM,
- * so the layout can change without a tag change.
+ * private group. The layout of the store is in its Zarr metadata, not in DICOM.
  */
-export const BRICK_MANIFEST_URI = { creator: PRIVATE_CREATOR, tag: '000910E0', vr: 'UR' };
+export const ZARR_VOLUME_URI = { creator: PRIVATE_CREATOR, tag: '000910E0', vr: 'UR' };
 
 /**
- * Sets the brick manifest URI on an instance's metadata, reserving the private block if needed.
+ * Sets the volume URI on an instance's metadata, reserving the private block if needed.
  * @param {Object} instanceMetadata - Instance metadata, mutated in place
- * @param {string} uri - Manifest URI, study relative
+ * @param {string} uri - URI of the group zarr.json, study relative
  * @returns {boolean} - True when the metadata changed
  */
-export function setBrickManifestUri(instanceMetadata, uri) {
-  if (getValue(instanceMetadata, BRICK_MANIFEST_URI) === uri) {
+export function setVolumeUri(instanceMetadata, uri) {
+  if (getValue(instanceMetadata, ZARR_VOLUME_URI) === uri) {
     return false;
   }
-  setValue(instanceMetadata, BRICK_MANIFEST_URI, uri);
+  setValue(instanceMetadata, ZARR_VOLUME_URI, uri);
   // Tags.findPrivate reserves the block with a CS private creator; PS3.5 requires LO.
   const creatorTag = findPrivateCreatorTag(instanceMetadata, PRIVATE_CREATOR);
   if (creatorTag) {

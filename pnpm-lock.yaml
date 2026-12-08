@@ -300,6 +300,9 @@ importers:
 
   packages/create-dicomweb:
     dependencies:
+      '@cornerstonejs/codec-libjxl':
+        specifier: 1.2.0
+        version: 1.2.0
       '@radicalimaging/cs3d':
         specifier: '>=1.11.2'
         version: link:../cs3d

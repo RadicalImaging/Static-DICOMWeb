@@ -18,6 +18,8 @@ export * from './alternates/imageAttributes.mjs';
 export * from './alternates/boxFilter3d.mjs';
 export * from './alternates/brickPacking.mjs';
 export * from './alternates/brickStore.mjs';
+export * from './alternates/zarrFormat.mjs';
+export { generateSeriesVolumeStore, writeVolumeStore } from './alternates/brickSeries.mjs';
 export { buildSeriesGeometry, MIN_BRICK_SLICES } from './alternates/seriesGeometry.mjs';
 export {
   generationTracker,

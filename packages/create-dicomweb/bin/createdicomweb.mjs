@@ -320,22 +320,22 @@ program
   });
 
 /**
- * Parses the --brick-size option into a positive even integer.
+ * Parses the --zarr-chunk-size option into a positive even integer.
  *
- * Even is required so a brick's z extent divides the way a halving reduction consumes planes;
+ * Even is required so a chunk's z extent divides the way a halving reduction consumes planes;
  * the pyramid handles an odd trailing slab, but there is no reason to ask it to for the pitch
  * itself, and rejecting it here beats failing deep inside the sink chain.
  *
  * @param {string|undefined} value - Raw option value
- * @returns {number|undefined} - Parsed brick size, or undefined when not specified
+ * @returns {number|undefined} - Parsed chunk size, or undefined when not specified
  */
-function parseBrickSize(value) {
+function parseChunkSize(value) {
   if (value === undefined) {
     return undefined;
   }
   const parsed = parseInt(value, 10);
   if (Number.isNaN(parsed) || parsed < 2 || parsed % 2 !== 0) {
-    console.error(`Invalid --brick-size value: ${value} (must be a positive even integer)`);
+    console.error(`Invalid --zarr-chunk-size value: ${value} (must be a positive even integer)`);
     process.exit(1);
   }
   return parsed;
@@ -343,7 +343,7 @@ function parseBrickSize(value) {
 
 program
   .command('alternates')
-  .description('Generate alternate renditions (jls, jlsThumbnail, htj2k, htj2kLossy, brick) beside an existing frames/ store')
+  .description('Generate alternate renditions (jls, jlsThumbnail, htj2k, htj2kLossy) and a Zarr volume store beside an existing frames/ store')
   .argument('<studyUID>', 'Study Instance UID')
   .option('--dicomdir <path>', 'Base directory path where DICOMweb structure is located', '~/dicomweb')
   .option('--series-uid <seriesUID>', 'Specific Series Instance UID to process (if not provided, processes all series in the study)')
@@ -351,10 +351,8 @@ program
   .option('--jls-thumbnail', 'Generate jlsThumbnail/ - a quarter resolution JPEG-LS rendition of every frame')
   .option('--htj2k', 'Generate htj2k/ - a full resolution lossless HTJ2K rendition of every frame')
   .option('--htj2k-lossy', 'Generate htj2kLossy/ - a full resolution lossy HTJ2K rendition of every frame')
-  .option('--brick', 'Generate brick/ - a hierarchical brick pyramid for off-axis display, reduced per axis by voxel spacing so coarse levels stay physically isotropic')
-  .option('--brick-order <order>', 'Brick row packing: z-minor or plane-major', 'z-minor')
-  .option('--brick-codec <codec>', 'Brick encoding: jls (JPEG-LS lossless) or htj2k (HTJ2K lossless)', 'jls')
-  .option('--brick-size <N>', 'Brick edge length (default: 64)')
+  .option('--zarr', 'Generate volumes/1/ - a lossless OME-Zarr 0.5 multiscale volume store of the series (JPEG-LS for grayscale, JPEG XL for RGB)')
+  .option('--zarr-chunk-size <N>', 'Inner chunk edge length of the volume store (default: 64)')
   .option('--force', 'Regenerate output even when it already exists')
   .option('--json', 'Emit the size/compression report as JSON on stdout (progress goes to stderr)')
   .action(async (studyUID, options) => {
@@ -365,18 +363,16 @@ program
       jlsThumbnail: !!options.jlsThumbnail,
       htj2k: !!options.htj2k,
       htj2kLossy: !!options.htj2kLossy,
-      brick: !!options.brick,
+      zarr: !!options.zarr,
       force: !!options.force,
       json: !!options.json,
-      brickOrder: options.brickOrder,
-      brickCodec: options.brickCodec,
     };
     if (options.seriesUid) {
       alternatesOptions.seriesUid = options.seriesUid;
     }
-    const brickSize = parseBrickSize(options.brickSize);
-    if (brickSize !== undefined) {
-      alternatesOptions.brickSize = brickSize;
+    const chunkSize = parseChunkSize(options.zarrChunkSize);
+    if (chunkSize !== undefined) {
+      alternatesOptions.chunkSize = chunkSize;
     }
     try {
       const result = await alternatesMain(studyUID, alternatesOptions);

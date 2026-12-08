@@ -39,16 +39,16 @@ Additional renditions can be generated beside an existing `frames/` store, addre
 `frames/` itself is never written, so the primary rendition stays byte identical:
 
 ```bash
-createdicomweb alternates <studyUID> --jls --jls-thumbnail --brick
+createdicomweb alternates <studyUID> --jls --jls-thumbnail --zarr
 ```
 
-Available renditions are `--jls`, `--jls-thumbnail`, `--htj2k`, `--htj2k-lossy` and `--brick`, and
-at least one is required. `--series-uid` restricts the run to one series, `--force` regenerates
-output that already exists, and `--json` emits the size and compression report as JSON on stdout.
-The brick store is tuned with `--brick-order`, `--brick-codec` and `--brick-size`.
+Available outputs are `--jls`, `--jls-thumbnail`, `--htj2k`, `--htj2k-lossy` and `--zarr` (a
+lossless OME-Zarr volume store under `volumes/`), and at least one is required. `--series-uid`
+restricts the run to one series, `--force` regenerates output that already exists, and `--json`
+emits the size and compression report as JSON on stdout.
 
-See [Alternate Renditions and Brick Stores](../../README.md#alternate-renditions-and-brick-stores)
-for the pyramid layout, the manifest and the eligibility rules.
+See [Alternate Renditions and Volume Stores](../../README.md#alternate-renditions-and-volume-stores)
+and the [volume store specification](../../docs/specs/volume-store.md).
 
 ## Recompressing the Primary Frames
 

@@ -1,4 +1,3 @@
-import fs from 'fs';
 import path from 'path';
 import { Tags } from '@radicalimaging/static-wado-util';
 import { FileDicomWebReader } from '../instance/FileDicomWebReader.mjs';
@@ -12,14 +11,8 @@ import {
   renditionDimensions,
   resolveRenditions,
 } from '../alternates/frameRenditions.mjs';
-import { BRICK_DIRECTORY, generateSeriesBrickStore } from '../alternates/brickSeries.mjs';
-import { BRICK_ORDERS, BRICK_ORDER_Z_MINOR } from '../alternates/brickPacking.mjs';
-import {
-  BRICK_CODECS,
-  BRICK_CODEC_JLS,
-  BRICK_CODEC_NAMES,
-  DEFAULT_BRICK_SIZE,
-} from '../alternates/brickStore.mjs';
+import { VOLUMES_DIRECTORY, generateSeriesVolumeStore } from '../alternates/brickSeries.mjs';
+import { DEFAULT_BRICK_SIZE } from '../alternates/brickStore.mjs';
 import {
   directorySize,
   formatSummary,
@@ -45,11 +38,9 @@ const { getValue } = Tags;
  * @param {boolean} [options.jlsThumbnail] - Generate the reduced resolution JPEG-LS rendition
  * @param {boolean} [options.htj2k] - Generate the full resolution lossless HTJ2K rendition
  * @param {boolean} [options.htj2kLossy] - Generate the full resolution lossy HTJ2K rendition
- * @param {boolean} [options.brick] - Generate the hierarchical brick store
+ * @param {boolean} [options.zarr] - Generate the Zarr volume store under `volumes/`
  * @param {boolean} [options.force] - Regenerate output that already exists
- * @param {string} [options.brickOrder='z-minor'] - Brick row ordering
- * @param {number} [options.brickSize=64] - Brick edge length
- * @param {string} [options.brickCodec='jls'] - Encoding the bricks are written in
+ * @param {number} [options.chunkSize=64] - Inner chunk edge length of the volume store
  * @param {boolean} [options.json] - Emit the report as JSON on stdout
  * @returns {Promise<Object>} - The report
  */
@@ -61,11 +52,9 @@ export async function alternatesMain(studyUID, options = {}) {
     jlsThumbnail = false,
     htj2k = false,
     htj2kLossy = false,
-    brick = false,
+    zarr = false,
     force = false,
-    brickOrder = BRICK_ORDER_Z_MINOR,
-    brickSize = DEFAULT_BRICK_SIZE,
-    brickCodec = BRICK_CODEC_JLS,
+    chunkSize = DEFAULT_BRICK_SIZE,
     json = false,
   } = options;
 
@@ -83,19 +72,9 @@ export async function alternatesMain(studyUID, options = {}) {
     ...(htj2k ? [HTJ2K_RENDITION] : []),
     ...(htj2kLossy ? [HTJ2K_LOSSY_RENDITION] : []),
   ];
-  if (renditionNames.length === 0 && !brick) {
+  if (renditionNames.length === 0 && !zarr) {
     throw new Error(
-      'nothing to do: pass at least one of --jls, --jls-thumbnail, --htj2k, --htj2k-lossy or --brick'
-    );
-  }
-  if (!BRICK_ORDERS.includes(brickOrder)) {
-    throw new Error(
-      `unsupported --brick-order ${brickOrder}; expected one of ${BRICK_ORDERS.join(', ')}`
-    );
-  }
-  if (!BRICK_CODEC_NAMES.includes(brickCodec)) {
-    throw new Error(
-      `unsupported --brick-codec ${brickCodec}; expected one of ${BRICK_CODEC_NAMES.join(', ')}`
+      'nothing to do: pass at least one of --jls, --jls-thumbnail, --htj2k, --htj2k-lossy or --zarr'
     );
   }
 
@@ -122,11 +101,9 @@ export async function alternatesMain(studyUID, options = {}) {
         reader,
         codec,
         renditionNames,
-        brick,
+        zarr,
         force,
-        brickOrder,
-        brickSize,
-        brickCodec,
+        chunkSize,
         log,
       });
     } catch (error) {
@@ -145,10 +122,7 @@ export async function alternatesMain(studyUID, options = {}) {
   const result = {
     studyInstanceUID: studyUID,
     renditions: renditionNames,
-    brickOrder,
-    brickSize,
-    brickCodec,
-    brickTransferSyntaxUID: BRICK_CODECS[brickCodec].transferSyntaxUID,
+    chunkSize,
     series: seriesReports,
     failures,
     total: totals,
@@ -209,11 +183,9 @@ async function processSeries({
   reader,
   codec,
   renditionNames,
-  brick,
+  zarr,
   force,
-  brickOrder,
-  brickSize,
-  brickCodec,
+  chunkSize,
   log,
 }) {
   const seriesUID = getValue(seriesEntry, Tags.SeriesInstanceUID);
@@ -234,7 +206,7 @@ async function processSeries({
   log(`series ${seriesUID} (${modality ?? '??'}), ${instanceMetadataArray.length} instance(s)`);
 
   const skipped = [];
-  let brickResult;
+  let volumeResult;
 
   if (renditionNames.length > 0) {
     const renditionResult = await generateFrameRenditions({
@@ -260,23 +232,21 @@ async function processSeries({
     );
   }
 
-  if (brick) {
-    brickResult = await generateSeriesBrickStore({
+  if (zarr) {
+    volumeResult = await generateSeriesVolumeStore({
       baseDir,
       studyUID,
       seriesUID,
       instanceMetadataArray,
       reader,
       codec,
-      brickSize,
-      order: brickOrder,
-      brickCodec,
+      brickSize: chunkSize,
       force,
       log,
     });
-    if (!brickResult.generated) {
-      skipped.push({ rendition: BRICK_DIRECTORY, reason: brickResult.reason });
-      log(`  brick: skipped - ${brickResult.reason}`);
+    if (!volumeResult.generated) {
+      skipped.push({ rendition: VOLUMES_DIRECTORY, reason: volumeResult.reason });
+      log(`  volumes: skipped - ${volumeResult.reason}`);
     }
   }
 
@@ -289,8 +259,8 @@ async function processSeries({
     instanceMetadataArray,
     reader,
     renditionNames,
-    brick,
-    brickLevels: brickResult?.levels,
+    zarr,
+    volumeLevels: volumeResult?.levels,
     skipped,
   });
 }
@@ -313,8 +283,8 @@ async function measureSeries({
   instanceMetadataArray,
   reader,
   renditionNames,
-  brick,
-  brickLevels,
+  zarr,
+  volumeLevels,
   skipped,
 }) {
   const seriesDir = path.join(baseDir, reader.getSeriesPath(studyUID, seriesUID));
@@ -367,14 +337,14 @@ async function measureSeries({
     );
   }
 
-  let brickOverheadOfFrames = null;
-  if (brick && brickLevels?.length) {
-    const brickDir = path.join(seriesDir, BRICK_DIRECTORY);
+  let volumeOverheadOfFrames = null;
+  if (zarr && volumeLevels?.length) {
+    // Volume 1 only: the levels below describe it, and a 4D series repeats it per volume
+    const volumeDir = path.join(seriesDir, VOLUMES_DIRECTORY, '1');
     const levels = [];
-    let bytes = 0;
     let uncompressed = 0;
-    for (const level of brickLevels) {
-      const levelBytes = await directorySize(path.join(brickDir, level.name));
+    for (const [index, level] of volumeLevels.entries()) {
+      const levelBytes = await directorySize(path.join(volumeDir, String(index)));
       const [sizeX, sizeY, sizeZ] = level.size;
       const levelUncompressed = uncompressedBytes({
         rows: sizeY,
@@ -384,28 +354,26 @@ async function measureSeries({
         samplesPerPixel,
       });
       levels.push({
-        name: level.name,
+        name: String(index),
         size: level.size,
         bricks: level.bricks,
         bytes: levelBytes,
         uncompressedBytes: levelUncompressed,
         ratio: levelBytes > 0 ? levelUncompressed / levelBytes : null,
       });
-      bytes += levelBytes;
       uncompressed += levelUncompressed;
     }
-    // The manifest is part of the store's cost, small as it is.
-    bytes += await fileSize(path.join(brickDir, 'manifest.json'));
+    const bytes = await directorySize(volumeDir);
     renditions.push(
       rendition({
-        name: BRICK_DIRECTORY,
+        name: VOLUMES_DIRECTORY,
         bytes,
         uncompressedBytes: uncompressed,
-        dimensions: brickLevels[0].size.join('x'),
+        dimensions: volumeLevels[0].size.join('x'),
         levels,
       })
     );
-    brickOverheadOfFrames = framesBytes > 0 ? bytes / framesBytes : null;
+    volumeOverheadOfFrames = framesBytes > 0 ? bytes / framesBytes : null;
   }
 
   const seriesBytes = renditions.reduce((sum, entry) => sum + entry.bytes, 0);
@@ -419,26 +387,10 @@ async function measureSeries({
     frames: totalFrames,
     bitsAllocated: attributes.bitsAllocated,
     renditions,
-    brickOverheadOfFrames,
+    volumeOverheadOfFrames,
     bytes: seriesBytes,
     uncompressedBytes: seriesUncompressed,
     ratio: seriesBytes > 0 ? seriesUncompressed / seriesBytes : null,
     skipped,
   };
-}
-
-/**
- * Size of one file, or zero when it is absent.
- * @param {string} filepath - Absolute file path
- * @returns {Promise<number>} - Bytes
- */
-async function fileSize(filepath) {
-  try {
-    return (await fs.promises.stat(filepath)).size;
-  } catch (error) {
-    if (error?.code === 'ENOENT') {
-      return 0;
-    }
-    throw error;
-  }
 }

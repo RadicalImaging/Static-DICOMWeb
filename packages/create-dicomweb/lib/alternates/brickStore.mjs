@@ -1,57 +1,12 @@
 import { boxAverageStep, halveSize } from './boxFilter3d.mjs';
-import {
-  BRICK_ORDER_Z_MINOR,
-  packBrickFromSlab,
-  packedBrickDimensions,
-  packedBrickLength,
-} from './brickPacking.mjs';
-import {
-  HTJ2K_LOSSLESS_TRANSFER_SYNTAX_UID,
-  JLS_LOSSLESS_TRANSFER_SYNTAX_UID,
-} from './imageAttributes.mjs';
+import { packChunk } from './brickPacking.mjs';
+import { FILL_VALUE, shardChunks } from './zarrFormat.mjs';
 
-/** Brick edge length. 64 balances off-axis bytes against request count - see the analysis. */
+/** Inner chunk (brick) edge length. 64 balances off-axis bytes against request count. */
 export const DEFAULT_BRICK_SIZE = 64;
-
-/** JPEG-LS lossless bricks. The MED predictor is what the row ordering is chosen to feed. */
-export const BRICK_CODEC_JLS = 'jls';
-
-/**
- * HTJ2K lossless bricks. A wavelet over the packed image instead of a scanline predictor, so it
- * sees further than one row but pays a transform across the packing's row wraps.
- */
-export const BRICK_CODEC_HTJ2K = 'htj2k';
-
-/**
- * The encodings a brick store can be written in, by name.
- *
- * The extension is the brick file's, and it is what a reader keys the decoder off, so it tracks
- * the transfer syntax rather than being cosmetic.
- */
-export const BRICK_CODECS = Object.freeze({
-  [BRICK_CODEC_JLS]: {
-    name: BRICK_CODEC_JLS,
-    transferSyntaxUID: JLS_LOSSLESS_TRANSFER_SYNTAX_UID,
-    extension: '.jls',
-  },
-  [BRICK_CODEC_HTJ2K]: {
-    name: BRICK_CODEC_HTJ2K,
-    transferSyntaxUID: HTJ2K_LOSSLESS_TRANSFER_SYNTAX_UID,
-    extension: '.jhc',
-  },
-});
-
-/** Names accepted by `--brick-codec` */
-export const BRICK_CODEC_NAMES = Object.freeze(Object.keys(BRICK_CODECS));
 
 /** Coarsest level generated, as a downsample factor on the most reduced axis */
 export const MAX_LEVEL_FACTOR = 32;
-
-/** Manifest schema version. 2 added per-axis factors, per-level brickSize and unpadded bricks. */
-export const BRICK_MANIFEST_VERSION = 2;
-
-/** Name of the manifest, written last so its presence means the store is complete */
-export const BRICK_MANIFEST_FILENAME = 'manifest.json';
 
 /**
  * How far apart two axes' sample spacings may be before the finer one is halved on its own.
@@ -100,6 +55,8 @@ const MIN_STORED_REDUCTION = 8;
  * @property {number[]} size - [x, y, z] true extent
  * @property {number[]} brickSize - [bx, by, bz] brick pitch at this level
  * @property {number[]} bricks - [kx, ky, kz] brick counts
+ * @property {number[]} shardBricks - [sx, sy, sz] bricks per shard
+ * @property {number[]} spacing - [sx, sy, sz] sample spacing at this level, mm
  * @property {boolean} store - False when the level exists only to feed coarser ones
  * @property {boolean[]} halve - Axes halved by the step that produced this level
  */
@@ -165,19 +122,6 @@ function brickGridFor(dims, brickSize) {
 }
 
 /**
- * True extent of one brick, clipped at the level's edge.
- * @param {BrickLevel} level - The level
- * @param {number} kx - Brick index along x
- * @param {number} ky - Brick index along y
- * @param {number} depth - Planes present in the slab, which is the z extent
- * @returns {number[]} - [ex, ey, ez]
- */
-export function brickExtent(level, kx, ky, depth) {
-  const [bx, by] = level.brickSize;
-  return [Math.min(bx, level.size[0] - kx * bx), Math.min(by, level.size[1] - ky * by), depth];
-}
-
-/**
  * Plans the pyramid for a volume.
  *
  * A level is generated while its own largest spatial dimension still reaches the brick size:
@@ -226,6 +170,8 @@ export function planLevels(size, options = {}, legacyMaxFactor) {
       size: [...dims],
       brickSize: pitch,
       bricks: brickGridFor(dims, pitch),
+      shardBricks: shardChunks(brickGridFor(dims, pitch), pitch),
+      spacing: [...sampleSpacing],
       // d1 is the point of the store and is always kept; beyond it, a level too close in size to
       // d1 is not paying for itself.
       store: levels.length === 0 || reduction >= minStoredReduction,
@@ -242,10 +188,10 @@ export function planLevels(size, options = {}, legacyMaxFactor) {
 }
 
 /**
- * Accepts x-y planes of one pyramid level, emits its bricks, and feeds the level below.
+ * Accepts x-y planes of one pyramid level, emits its shards, and feeds the level below.
  *
  * Planes arrive one at a time and are held in a slab of the level's brick depth; when the slab
- * fills, every brick at that z index is packed, encoded and written, and the slab is reused.
+ * fills, every shard at that z index is packed, encoded and written, and the slab is reused.
  * That is what keeps a 2048 slice series from having to be resident: the peak is one slab per
  * level, and the slabs shrink by 4x or 8x per level depending on which axes that step reduces,
  * so the whole chain costs a little over one full-resolution slab.
@@ -253,34 +199,38 @@ export function planLevels(size, options = {}, legacyMaxFactor) {
  * Planes are also reduced and handed to the next level as they go, so the pyramid is built in a
  * single pass over the source frames. How many planes one reduction consumes depends on whether
  * the next level halves z: two when it does, one when it only reduces in-plane.
+ *
+ * A plane holds `samples` channels one after the other (planar), so a colour plane reduces one
+ * channel at a time with the grayscale filter.
  */
 class LevelSink {
   /**
    * @param {Object} params - Sink parameters
    * @param {BrickLevel} params.level - The level this sink writes
    * @param {boolean[]} params.nextHalve - Axes the step into the next level halves
-   * @param {string} params.order - Brick row ordering
+   * @param {number} params.samples - Samples per pixel
    * @param {Object} params.model - PixelValueModel for the samples
    * @param {Function} params.ArrayType - Typed array constructor for the samples
-   * @param {(brick: Object) => Promise<void>} params.writeBrick
+   * @param {Function} params.encodeBrick - (level, ky, kx, slab) => Promise<Uint8Array>
+   * @param {Function} params.writeShard - ({level, indices, bricks}) => Promise<void>
    * @param {LevelSink|null} params.next - Sink for the next coarser level
    */
-  constructor({ level, nextHalve, order, model, ArrayType, writeBrick, next }) {
+  constructor({ level, nextHalve, samples, model, ArrayType, encodeBrick, writeShard, next }) {
     this.level = level;
-    this.order = order;
+    this.samples = samples;
     this.model = model;
     this.ArrayType = ArrayType;
-    this.writeBrick = writeBrick;
+    this.encodeBrick = encodeBrick;
+    this.writeShard = writeShard;
     this.next = next ?? null;
 
     const [sizeX, sizeY] = level.size;
-    const brickDepth = level.brickSize[2];
     this.sizeX = sizeX;
     this.sizeY = sizeY;
-    this.brickDepth = brickDepth;
-    this.planeLength = sizeX * sizeY;
-    this.slab = new ArrayType(this.planeLength * brickDepth);
-    this.brick = level.store ? new ArrayType(packedBrickLength(level.brickSize)) : null;
+    this.area = sizeX * sizeY;
+    this.brickDepth = level.brickSize[2];
+    this.planeLength = this.area * samples;
+    this.slab = new ArrayType(this.planeLength * this.brickDepth);
     this.slabDepth = 0;
     this.kz = 0;
     this.bricksWritten = 0;
@@ -294,16 +244,14 @@ class LevelSink {
     this.halveZ = nextHalve?.[2] ?? true;
     /** Planes one reduction consumes: a z-halving step averages a pair, an in-plane step does not */
     this.planesPerReduction = this.halveZ ? 2 : 1;
-    this.reduced = next
-      ? new ArrayType(
-          (this.halveX ? halveSize(sizeX) : sizeX) * (this.halveY ? halveSize(sizeY) : sizeY)
-        )
-      : null;
+    this.destColumns = this.halveX ? halveSize(sizeX) : sizeX;
+    this.destRows = this.halveY ? halveSize(sizeY) : sizeY;
+    this.reduced = next ? new ArrayType(this.destColumns * this.destRows * samples) : null;
   }
 
   /**
    * Adds one full plane of this level.
-   * @param {ArrayBufferView} plane - sizeX * sizeY samples
+   * @param {ArrayBufferView} plane - samples * sizeX * sizeY samples, planar
    * @returns {Promise<void>}
    */
   async addPlane(plane) {
@@ -337,7 +285,7 @@ class LevelSink {
   }
 
   /**
-   * Reduces the buffered plane or pair into one plane of the next level.
+   * Reduces the buffered plane or pair into one plane of the next level, channel by channel.
    * @returns {Promise<void>}
    * @private
    */
@@ -347,55 +295,75 @@ class LevelSink {
     if (!this.next) {
       return;
     }
-    boxAverageStep(
-      {
-        planes,
-        columns: this.sizeX,
-        rows: this.sizeY,
-        model: this.model,
-        halveX: this.halveX,
-        halveY: this.halveY,
-      },
-      {
-        pixelData: this.reduced,
-        columns: this.halveX ? halveSize(this.sizeX) : this.sizeX,
-        rows: this.halveY ? halveSize(this.sizeY) : this.sizeY,
-      }
-    );
+    const { area } = this;
+    const destArea = this.destColumns * this.destRows;
+    for (let s = 0; s < this.samples; s++) {
+      boxAverageStep(
+        {
+          planes: planes.map(plane => plane.subarray(s * area, (s + 1) * area)),
+          columns: this.sizeX,
+          rows: this.sizeY,
+          model: this.model,
+          halveX: this.halveX,
+          halveY: this.halveY,
+        },
+        {
+          pixelData: this.reduced.subarray(s * destArea, (s + 1) * destArea),
+          columns: this.destColumns,
+          rows: this.destRows,
+        }
+      );
+    }
     await this.next.addPlane(this.reduced);
   }
 
   /**
-   * Packs, encodes and writes every brick of the current z index.
+   * Encodes every brick of the current z index and writes them as shards.
    * @returns {Promise<void>}
    * @private
    */
   async _flushSlab() {
-    const [nkx, nky] = this.level.bricks;
-    const depth = this.slabDepth;
+    const { level } = this;
+    const [nkx, nky, nkz] = level.bricks;
+    const [skx, sky, skz] = level.shardBricks;
 
-    for (let ky = 0; ky < nky && this.level.store; ky++) {
-      for (let kx = 0; kx < nkx; kx++) {
-        const extent = brickExtent(this.level, kx, ky, depth);
-        const packed = packBrickFromSlab({
-          slab: this.slab,
-          slabColumns: this.sizeX,
-          slabRows: this.sizeY,
-          x0: kx * this.level.brickSize[0],
-          y0: ky * this.level.brickSize[1],
-          extent,
-          order: this.order,
-          out: this.brick,
-        });
-        await this.writeBrick({
-          level: this.level,
-          kz: this.kz,
-          ky,
-          kx,
-          extent,
-          packed,
-        });
-        this.bricksWritten += 1;
+    if (level.store) {
+      if (this.slabDepth < this.brickDepth) {
+        // The last slab of the level: the planes past the end are outside the volume
+        this.slab.fill(FILL_VALUE, this.slabDepth * this.planeLength);
+      }
+      const slab = {
+        data: this.slab,
+        columns: this.sizeX,
+        rows: this.sizeY,
+        depth: this.slabDepth,
+      };
+      const iz = this.kz % skz;
+      // A shard can span several slabs; its encoded bricks wait here until its last slab
+      this.pendingShards ??= new Map();
+      for (let sy = 0; sy < Math.ceil(nky / sky); sy++) {
+        for (let sx = 0; sx < Math.ceil(nkx / skx); sx++) {
+          const key = `${sy}/${sx}`;
+          if (!this.pendingShards.has(key)) {
+            this.pendingShards.set(key, new Array(skx * sky * skz).fill(null));
+          }
+          const bricks = this.pendingShards.get(key);
+          for (let iy = 0; iy < sky; iy++) {
+            for (let ix = 0; ix < skx; ix++) {
+              const ky = sy * sky + iy;
+              const kx = sx * skx + ix;
+              if (ky < nky && kx < nkx) {
+                bricks[(iz * sky + iy) * skx + ix] = await this.encodeBrick(level, ky, kx, slab);
+                this.bricksWritten += 1;
+              }
+            }
+          }
+          if (iz === skz - 1 || this.kz === nkz - 1) {
+            const sz = Math.floor(this.kz / skz);
+            await this.writeShard({ level, indices: [sz, sy, sx], bricks });
+            this.pendingShards.delete(key);
+          }
+        }
       }
     }
 
@@ -413,171 +381,92 @@ class LevelSink {
 }
 
 /**
- * Builds the sink chain for a plan, coarsest first so each sink can hold the one below it.
- * @param {Object} params - Same as LevelSink, minus level/next/nextHalve
- * @param {BrickLevel[]} params.levels - The plan
- * @returns {{ head: LevelSink, sinks: LevelSink[] }}
+ * Generates the pyramid of one volume and writes it as shards.
+ *
+ * @param {Object} params - Generation parameters
+ * @param {BrickLevel[]} params.plan - From planLevels
+ * @param {Object[]} params.frames - The frames of the volume, by increasing z
+ * @param {number} [params.samples=1] - Samples per pixel
+ * @param {Object} params.model - PixelValueModel for the samples
+ * @param {Function} params.ArrayType - Typed array constructor for the samples
+ * @param {(frame: Object) => Promise<ArrayBufferView>} params.readPlane - One frame as a planar plane
+ * @param {(level: BrickLevel) => string} params.orderOf - Packing order of a level
+ * @param {(level: BrickLevel, packed: ArrayBufferView) => Promise<Uint8Array>} params.encodeBrick
+ * @param {(shard: {level: BrickLevel, indices: number[], bricks: Array<Uint8Array|null>}) => Promise<void>} params.writeShard
+ * @param {(message: string) => void} [params.onProgress] - Called as each level 0 slab completes
+ * @returns {Promise<number>} - Bricks written
  */
-function buildSinkChain({ levels, order, model, ArrayType, writeBrick }) {
+export async function generateBrickStore({
+  plan,
+  frames,
+  samples = 1,
+  model,
+  ArrayType,
+  readPlane,
+  orderOf,
+  encodeBrick,
+  writeShard,
+  onProgress,
+}) {
+  const packBuffers = new Map();
+  const encodeAt = (level, ky, kx, slab) => {
+    const [cx, cy, cz] = level.brickSize;
+    if (!packBuffers.has(level)) {
+      packBuffers.set(level, new ArrayType(cx * cy * cz * samples));
+    }
+    const packed = packChunk({
+      slab: slab.data,
+      slabColumns: slab.columns,
+      slabRows: slab.rows,
+      depth: slab.depth,
+      x0: kx * cx,
+      y0: ky * cy,
+      chunk: level.brickSize,
+      samples,
+      order: orderOf(level),
+      out: packBuffers.get(level),
+      fill: FILL_VALUE,
+    });
+    return encodeBrick(level, packed);
+  };
+
   let next = null;
   const sinks = [];
-  for (let i = levels.length - 1; i >= 0; i--) {
+  for (let i = plan.length - 1; i >= 0; i--) {
     next = new LevelSink({
-      level: levels[i],
+      level: plan[i],
       // How this level reduces into the next is recorded on the next level, as the step that
       // produced it.
-      nextHalve: levels[i + 1]?.halve,
-      order,
+      nextHalve: plan[i + 1]?.halve,
+      samples,
       model,
       ArrayType,
-      writeBrick,
+      encodeBrick: encodeAt,
+      writeShard,
       next,
     });
     sinks.unshift(next);
   }
-  return { head: sinks[0], sinks };
-}
 
-/**
- * Generates the brick store for one series.
- *
- * One pyramid is built per non-spatial index combination: time, channel and b-value are indexed
- * rather than subsampled, because every phase is wanted at reduced spatial resolution rather
- * than half the phases.
- *
- * @param {Object} params - Generation parameters
- * @param {Object} params.geometry - SeriesGeometry from buildSeriesGeometry
- * @param {number} params.brickSize - Default brick edge length
- * @param {number[]} [params.spacing] - [sx, sy, sz] sample spacing in mm at full resolution
- * @param {string} params.order - Brick row ordering
- * @param {Object} params.model - PixelValueModel for the samples
- * @param {Function} params.ArrayType - Typed array constructor for the samples
- * @param {(frame: Object) => Promise<ArrayBufferView>} params.readPlane - Reads one frame as a plane
- * @param {(packed: ArrayBufferView, packedDims: Object) => Promise<Uint8Array>} params.encodeBrick
- * @param {(descriptor: Object, data: Uint8Array) => Promise<void>} params.storeBrick
- * @param {(message: string) => void} [params.onProgress] - Called as each level's z index completes
- * @returns {Promise<{levels: BrickLevel[], plan: BrickLevel[], bricksWritten: number}>}
- */
-export async function generateBrickStore({
-  geometry,
-  brickSize = DEFAULT_BRICK_SIZE,
-  spacing,
-  order = BRICK_ORDER_Z_MINOR,
-  model,
-  ArrayType,
-  readPlane,
-  encodeBrick,
-  storeBrick,
-  onProgress,
-}) {
-  const { attributes, sizeZ, volumes } = geometry;
-  const plan = planLevels([attributes.columns, attributes.rows, sizeZ], { brickSize, spacing });
-  if (plan.length === 0) {
-    throw new Error(
-      `volume ${attributes.columns}x${attributes.rows}x${sizeZ} is smaller than one ${brickSize}³ brick on every axis`
-    );
+  const brickDepth = plan[0].brickSize[2];
+  for (let z = 0; z < frames.length; z++) {
+    await sinks[0].addPlane(await readPlane(frames[z]));
+    if (onProgress && (z + 1) % brickDepth === 0) {
+      onProgress(`level 0 z ${z + 1}/${frames.length}`);
+    }
   }
+  await sinks[0].finish();
 
+  // The array metadata promises these counts, so check the sinks against the plan
   let bricksWritten = 0;
-
-  for (const volume of volumes) {
-    const writeBrick = async ({ level, kz, ky, kx, extent, packed }) => {
-      const data = await encodeBrick(packed, packedBrickDimensions(extent));
-      await storeBrick({ level, indices: volume.indices, kz, ky, kx, extent }, data);
-      bricksWritten += 1;
-    };
-
-    const { head, sinks } = buildSinkChain({
-      levels: plan,
-      order,
-      model,
-      ArrayType,
-      writeBrick,
-    });
-
-    for (let z = 0; z < volume.frames.length; z++) {
-      const plane = await readPlane(volume.frames[z]);
-      await head.addPlane(plane);
-      if (onProgress && (z + 1) % brickSize === 0) {
-        onProgress(`d1 z ${z + 1}/${volume.frames.length}`);
-      }
+  plan.forEach((level, i) => {
+    const expected = level.store ? level.bricks[0] * level.bricks[1] * level.bricks[2] : 0;
+    if (sinks[i].bricksWritten !== expected) {
+      throw new Error(
+        `level ${level.name} wrote ${sinks[i].bricksWritten} bricks, plan says ${expected}`
+      );
     }
-    await head.finish();
-
-    // The manifest promises these counts, so make sure the sinks agree with the plan rather
-    // than publishing a number nothing checked.
-    for (let i = 0; i < plan.length; i++) {
-      const [nkx, nky, nkz] = plan[i].bricks;
-      const expected = plan[i].store ? nkx * nky * nkz : 0;
-      if (sinks[i].bricksWritten !== expected) {
-        throw new Error(
-          `level ${plan[i].name} wrote ${sinks[i].bricksWritten} bricks, plan says ${expected}`
-        );
-      }
-    }
-  }
-
-  // Levels computed only to feed coarser ones are not part of the store, so they are not part of
-  // what is returned to be published.
-  return { levels: plan.filter(level => level.store), plan, bricksWritten };
-}
-
-/**
- * Builds the manifest for a generated store.
- * @param {Object} params - Manifest parameters
- * @param {Object} params.geometry - SeriesGeometry
- * @param {BrickLevel[]} params.levels - Generated levels
- * @param {number} params.brickSize - Default brick edge length
- * @param {string} params.order - Brick row ordering
- * @param {string} params.transferSyntaxUID - Transfer syntax the bricks are encoded with
- * @param {number[]} [params.spacing] - [sx, sy, sz] full resolution spacing in mm
- * @returns {Object} - The manifest
- */
-export function buildManifest({ geometry, levels, brickSize, order, transferSyntaxUID, spacing }) {
-  return {
-    version: BRICK_MANIFEST_VERSION,
-    axes: geometry.axes,
-    dimensionIndexPointers: geometry.dimensionIndexPointers ?? [],
-    // The default pitch. Each level also carries its own, because a coarse level is one object
-    // whose brick is the shape of the level rather than a cube.
-    brickSize: [brickSize, brickSize, brickSize],
-    brickOrder: order,
-    // Bricks are stored at their true extent, so a reader sizes each decode from the level's
-    // size and brickSize rather than assuming every brick is full.
-    brickPadding: false,
-    ...(spacing ? { spacing } : {}),
-    levels: levels.map(({ name, factors, size, brickSize: levelBricks, bricks }) => ({
-      name,
-      factors,
-      size,
-      brickSize: levelBricks,
-      bricks,
-    })),
-    transferSyntaxUID,
-  };
-}
-
-/**
- * Relative directory of one brick within a series' `brick/` store.
- * `{d}/{t###}/{k###}`, with the non-spatial component omitted for a plain 3D series.
- * @param {Object} descriptor - { level, indices, kz }
- * @returns {string}
- */
-export function brickDirectory({ level, indices, kz }) {
-  const parts = [level.name];
-  for (const index of indices ?? []) {
-    parts.push(`t${String(index).padStart(3, '0')}`);
-  }
-  parts.push(`k${String(kz).padStart(3, '0')}`);
-  return parts.join('/');
-}
-
-/**
- * Filename of one brick within its directory.
- * @param {Object} descriptor - { ky, kx }
- * @param {string} [extension='.jls'] - Extension for the brick's encoding
- * @returns {string}
- */
-export function brickFilename({ ky, kx }, extension = BRICK_CODECS[BRICK_CODEC_JLS].extension) {
-  return `y${ky}x${kx}${extension}`;
+    bricksWritten += expected;
+  });
+  return bricksWritten;
 }

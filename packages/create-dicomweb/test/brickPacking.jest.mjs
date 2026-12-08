@@ -1,161 +1,23 @@
-import {
-  BRICK_ORDER_PLANE_MAJOR,
-  BRICK_ORDER_Z_MINOR,
-  brickRowIndex,
-  brickVoxel,
-  packBrickFromSlab,
-  packedBrickDimensions,
-  unpackBrick,
-} from '../lib/alternates/brickPacking.mjs';
 import { halvingAxes, levelName, planLevels } from '../lib/alternates/brickStore.mjs';
 
-/**
- * Builds a slab whose every sample encodes its own (x, y, z), so a mispacked voxel is
- * identifiable rather than merely unequal.
- * @param {number} columns - Slab columns
- * @param {number} rows - Slab rows
- * @param {number} depth - Slab planes
- * @returns {Uint16Array}
- */
-function makeSlab(columns, rows, depth) {
-  const slab = new Uint16Array(columns * rows * depth);
-  for (let z = 0; z < depth; z++) {
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < columns; x++) {
-        slab[(z * rows + y) * columns + x] = z * 10000 + y * 100 + x + 1;
-      }
-    }
-  }
-  return slab;
-}
+// API: the shard rule of the implementation document (VOL-I-5), with its worked example
+describe('shard shape', () => {
+  it('gives 55 files for a 2464 x 512 x 512 near-isotropic CT', () => {
+    const levels = planLevels([512, 512, 2464], { spacing: [1, 1, 1] });
+    const shards = levels.map(level =>
+      level.bricks.reduce((n, count, axis) => n * Math.ceil(count / level.shardBricks[axis]), 1)
+    );
 
-describe('brick packing', () => {
-  const brickSize = 4;
-
-  it('packs into an x-extent wide, y*z tall image', () => {
-    expect(packedBrickDimensions(64)).toEqual({ columns: 64, rows: 4096 });
-    expect(packedBrickDimensions(brickSize)).toEqual({ columns: 4, rows: 16 });
-    // A coarse level small enough to be one object gets a brick the shape of the level
-    expect(packedBrickDimensions([64, 64, 87])).toEqual({ columns: 64, rows: 5568 });
-  });
-
-  it('puts (x-1, y, z) left and (x, y, z-1) above for z-minor', () => {
-    // Consecutive z land on consecutive rows, so the row above holds the previous slice
-    expect(brickRowIndex(BRICK_ORDER_Z_MINOR, 2, 3, brickSize)).toBe(11);
-    expect(brickRowIndex(BRICK_ORDER_Z_MINOR, 2, 2, brickSize)).toBe(10);
-    // The row stride is the z extent, so a non-cubic brick still stacks z down the rows
-    expect(brickRowIndex(BRICK_ORDER_Z_MINOR, 1, 5, [64, 64, 87])).toBe(92);
-  });
-
-  it('puts (x, y-1, z) above for plane-major', () => {
-    expect(brickRowIndex(BRICK_ORDER_PLANE_MAJOR, 3, 2, brickSize)).toBe(11);
-    expect(brickRowIndex(BRICK_ORDER_PLANE_MAJOR, 2, 2, brickSize)).toBe(10);
-    // Here the stride is the y extent instead
-    expect(brickRowIndex(BRICK_ORDER_PLANE_MAJOR, 3, 1, [64, 64, 87])).toBe(67);
-  });
-
-  for (const order of [BRICK_ORDER_Z_MINOR, BRICK_ORDER_PLANE_MAJOR]) {
-    it(`round-trips a full brick with ${order}`, () => {
-      const slab = makeSlab(brickSize, brickSize, brickSize);
-      const out = new Uint16Array(brickSize ** 3);
-
-      const packed = packBrickFromSlab({
-        slab,
-        slabColumns: brickSize,
-        slabRows: brickSize,
-        x0: 0,
-        y0: 0,
-        extent: [brickSize, brickSize, brickSize],
-        order,
-        out,
-      });
-
-      for (let z = 0; z < brickSize; z++) {
-        for (let y = 0; y < brickSize; y++) {
-          for (let x = 0; x < brickSize; x++) {
-            expect(brickVoxel(packed, brickSize, order, x, y, z)).toBe(
-              slab[(z * brickSize + y) * brickSize + x]
-            );
-          }
-        }
-      }
-
-      const volume = unpackBrick(packed, brickSize, order);
-      expect(Array.from(volume)).toEqual(Array.from(slab));
-    });
-
-    it(`packs an interior brick at an offset with ${order}`, () => {
-      // A 8x8 level split into 4^3 bricks: take the brick at kx=1, ky=1
-      const slab = makeSlab(8, 8, brickSize);
-      const out = new Uint16Array(brickSize ** 3);
-
-      const packed = packBrickFromSlab({
-        slab,
-        slabColumns: 8,
-        slabRows: 8,
-        x0: 4,
-        y0: 4,
-        extent: [brickSize, brickSize, brickSize],
-        order,
-        out,
-      });
-
-      expect(brickVoxel(packed, brickSize, order, 0, 0, 0)).toBe(slab[(0 * 8 + 4) * 8 + 4]);
-      expect(brickVoxel(packed, brickSize, order, 3, 3, 3)).toBe(slab[(3 * 8 + 7) * 8 + 7]);
-    });
-
-    it(`stores an edge brick at its true extent rather than padding it with ${order}`, () => {
-      // 3x3x2 of data at the corner of a level whose brick pitch is 4: the brick is a 3x3x2
-      // image, not a 4^3 one with zeros in it, so nothing is encoded or decoded that is not data.
-      const slab = makeSlab(3, 3, 2);
-      const extent = [3, 3, 2];
-      const out = new Uint16Array(brickSize ** 3).fill(0xbeef);
-
-      const packed = packBrickFromSlab({
-        slab,
-        slabColumns: 3,
-        slabRows: 3,
-        x0: 0,
-        y0: 0,
-        extent,
-        order,
-        out,
-      });
-
-      expect(packed.length).toBe(3 * 3 * 2);
-      expect(packedBrickDimensions(extent)).toEqual({ columns: 3, rows: 6 });
-
-      for (let z = 0; z < 2; z++) {
-        for (let y = 0; y < 3; y++) {
-          for (let x = 0; x < 3; x++) {
-            expect(brickVoxel(packed, extent, order, x, y, z)).toBe(slab[(z * 3 + y) * 3 + x]);
-          }
-        }
-      }
-
-      expect(Array.from(unpackBrick(packed, extent, order))).toEqual(Array.from(slab));
-    });
-  }
-
-  it('the two orderings are genuinely different packings', () => {
-    const slab = makeSlab(brickSize, brickSize, brickSize);
-    const zMinor = new Uint16Array(brickSize ** 3);
-    const planeMajor = new Uint16Array(brickSize ** 3);
-    const args = {
-      slab,
-      slabColumns: brickSize,
-      slabRows: brickSize,
-      x0: 0,
-      y0: 0,
-      extent: [brickSize, brickSize, brickSize],
-    };
-
-    packBrickFromSlab({ ...args, order: BRICK_ORDER_Z_MINOR, out: zMinor });
-    packBrickFromSlab({ ...args, order: BRICK_ORDER_PLANE_MAJOR, out: planeMajor });
-
-    expect(Array.from(zMinor)).not.toEqual(Array.from(planeMajor));
-    // Same multiset of samples, only the row assignment differs
-    expect(Array.from(zMinor).sort()).toEqual(Array.from(planeMajor).sort());
+    expect(levels.map(level => level.shardBricks)).toEqual([
+      [8, 8, 1],
+      [4, 4, 4],
+      [2, 2, 10],
+      [1, 1, 5],
+      [1, 1, 1],
+      [1, 1, 1],
+    ]);
+    expect(shards).toEqual([39, 5, 1, 1, 1, 1]);
+    expect(shards.reduce((a, b) => a + b) + levels.length + 1).toBe(55);
   });
 });
 

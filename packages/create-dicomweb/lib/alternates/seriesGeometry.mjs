@@ -1,9 +1,9 @@
 import { Tags } from '@radicalimaging/static-wado-util';
-import { canEncodeGrayscaleFrames, getImageAttributes } from './imageAttributes.mjs';
+import { canEncodeVolume, getImageAttributes } from './imageAttributes.mjs';
 
 const { getValue, getList } = Tags;
 
-/** Minimum spatial slices worth a brick store; below this the whole series is a cheap fetch */
+/** Minimum spatial slices worth a volume store; below this the whole series is a cheap fetch */
 export const MIN_BRICK_SLICES = 16;
 
 /**
@@ -38,9 +38,9 @@ const ORIENTATION_TOLERANCE = 1e-4;
  */
 
 /**
- * The spatial layout of a series, plus whether a brick store can be built from it.
+ * The spatial layout of a series, plus whether a volume store can be built from it.
  * @typedef {Object} SeriesGeometry
- * @property {boolean} eligible - True when a brick store can be generated
+ * @property {boolean} eligible - True when a volume store can be generated
  * @property {string} [reason] - Why not, when ineligible
  * @property {Object} attributes - Image attributes of the first instance
  * @property {FrameRef[]} frames - Every frame in the series, in metadata order
@@ -73,12 +73,17 @@ export function buildSeriesGeometry(instanceMetadataArray) {
   const frames = enumerateFrames(instanceMetadataArray);
   const base = { attributes, frames, totalFrames: frames.length };
 
-  const encodable = canEncodeGrayscaleFrames(attributes);
+  const encodable = canEncodeVolume(attributes);
   if (!encodable.ok) {
     return ineligible(encodable.reason, base);
   }
   if (frames.length < 2) {
     return ineligible('single frame series', base);
+  }
+  // A box average of stored values is only right when one slope and intercept apply to all of them
+  const [slope, intercept] = frames[0].rescale;
+  if (frames.some(frame => frame.rescale[0] !== slope || frame.rescale[1] !== intercept)) {
+    return ineligible('RescaleSlope or RescaleIntercept differs between frames', base);
   }
 
   const orientation = firstOrientation(frames);
@@ -170,6 +175,9 @@ export function buildSeriesGeometry(instanceMetadataArray) {
 
   return {
     eligible: true,
+    colour: encodable.colour,
+    rescale: { slope, intercept },
+    orientation,
     attributes,
     frames,
     totalFrames: frames.length,
@@ -225,6 +233,7 @@ function enumerateFrames(instanceMetadataArray) {
         frameNumber: frameIndex + 1,
         position: framePosition(instanceMetadata, functionalGroup, shared),
         orientation: frameOrientation(instanceMetadata, functionalGroup, shared),
+        rescale: frameRescale(instanceMetadata, functionalGroup, shared),
         distance: 0,
       });
     }
@@ -274,6 +283,25 @@ function frameOrientation(instanceMetadata, functionalGroup, shared) {
     ) ??
     numberList(valueOf(instanceMetadata, Tags.ImageOrientationPatient))
   );
+}
+
+/**
+ * [RescaleSlope, RescaleIntercept] of a frame, preferring its own functional group; [1, 0] when
+ * absent.
+ * @param {Object} instanceMetadata - Instance metadata
+ * @param {Object} [functionalGroup] - This frame's PerFrameFunctionalGroups item
+ * @param {Object} [shared] - The SharedFunctionalGroups item
+ * @returns {number[]}
+ */
+function frameRescale(instanceMetadata, functionalGroup, shared) {
+  const item =
+    getSequenceItem(functionalGroup, Tags.PixelValueTransformationSequence) ??
+    getSequenceItem(shared, Tags.PixelValueTransformationSequence) ??
+    instanceMetadata;
+  return [
+    numberList(valueOf(item, Tags.RescaleSlope))?.[0] ?? 1,
+    numberList(valueOf(item, Tags.RescaleIntercept))?.[0] ?? 0,
+  ];
 }
 
 /**
@@ -358,7 +386,7 @@ function groupByDistance(frames) {
 }
 
 /**
- * @param {string} reason - Why the series cannot be bricked
+ * @param {string} reason - Why the series cannot have a volume store
  * @param {Object} [base] - Partial geometry gathered before the check failed
  * @returns {SeriesGeometry}
  */

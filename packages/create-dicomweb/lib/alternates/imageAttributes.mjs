@@ -9,9 +9,6 @@ const { getValue, getList } = Tags;
 /** JPEG-LS lossless - the transfer syntax the frame renditions this module writes use */
 export const JLS_LOSSLESS_TRANSFER_SYNTAX_UID = '1.2.840.10008.1.2.4.80';
 
-/** High-Throughput JPEG 2000, lossless only - the alternative brick encoding */
-export const HTJ2K_LOSSLESS_TRANSFER_SYNTAX_UID = '1.2.840.10008.1.2.4.201';
-
 /**
  * High-Throughput JPEG 2000 with RPCL options, lossless only.
  *
@@ -103,6 +100,7 @@ export function getImageAttributes(instanceMetadata) {
     bitsStored,
     highBit: numberOr(getValue(instanceMetadata, Tags.HighBit), bitsStored - 1),
     samplesPerPixel: numberOr(getValue(instanceMetadata, Tags.SamplesPerPixel), 1),
+    planarConfiguration: numberOr(getValue(instanceMetadata, Tags.PlanarConfiguration), 0),
     pixelRepresentation,
     signed: pixelRepresentation === 1,
     photometricInterpretation: getValue(instanceMetadata, Tags.PhotometricInterpretation),
@@ -119,7 +117,7 @@ export function getImageAttributes(instanceMetadata) {
     // Needed to tell a label map from an image; see isLabelMap
     sopClassUid: getValue(instanceMetadata, Tags.SOPClassUID),
     segmentationType: getValue(instanceMetadata, Tags.SegmentationType),
-    // [row spacing, column spacing] per DICOM, so y before x. The brick pyramid needs it to
+    // [row spacing, column spacing] per DICOM, so y before x. The volume store needs it to
     // decide which axes a level reduces: a scalar downsample factor is only right for isotropic
     // voxels.
     pixelSpacing: readPixelSpacing(instanceMetadata),
@@ -171,7 +169,7 @@ export function isGrayscale(attributes) {
 export const JLS_SUPPORTED_BITS_ALLOCATED = Object.freeze([8, 16]);
 
 /**
- * Tells whether an instance's pixel data can be re-encoded into a frame rendition or a brick.
+ * Tells whether an instance's pixel data can be re-encoded into a frame rendition.
  * @param {ImageAttributes} attributes - Image attributes
  * @returns {{ ok: boolean, reason?: string }}
  */
@@ -189,6 +187,26 @@ export function canEncodeGrayscaleFrames(attributes) {
     };
   }
   return { ok: true };
+}
+
+/**
+ * Tells whether an instance's frames can go into the volume store: grayscale (JPEG-LS), or
+ * 8 bit RGB (JPEG XL).
+ * @param {ImageAttributes} attributes - Image attributes
+ * @returns {{ ok: boolean, colour?: boolean, reason?: string }}
+ */
+export function canEncodeVolume(attributes) {
+  const { samplesPerPixel, photometricInterpretation, bitsAllocated } = attributes;
+  if (samplesPerPixel === 3 && photometricInterpretation === 'RGB' && bitsAllocated === 8) {
+    return { ok: true, colour: true };
+  }
+  if (samplesPerPixel === 3) {
+    return {
+      ok: false,
+      reason: `colour is RGB with BitsAllocated 8 only (PhotometricInterpretation ${photometricInterpretation ?? 'absent'}, BitsAllocated ${bitsAllocated})`,
+    };
+  }
+  return { ...canEncodeGrayscaleFrames(attributes), colour: false };
 }
 
 /**

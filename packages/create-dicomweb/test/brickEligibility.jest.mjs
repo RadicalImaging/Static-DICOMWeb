@@ -112,13 +112,13 @@ describe('brick eligibility', () => {
     expect(geometry.reason).toMatch(/not coplanar/);
   });
 
-  it('rejects colour series', () => {
-    const geometry = buildSeriesGeometry(
-      stack(20, 1, { samplesPerPixel: 3, photometricInterpretation: 'RGB' })
-    );
+  it('rejects a series whose rescale differs between slices, as PET often has', () => {
+    const series = stack(20);
+    series[7]['00281053'] = { vr: 'DS', Value: [2.5] };
+    const geometry = buildSeriesGeometry(series);
 
     expect(geometry.eligible).toBe(false);
-    expect(geometry.reason).toMatch(/not grayscale/);
+    expect(geometry.reason).toMatch(/RescaleSlope or RescaleIntercept differs/);
   });
 
   it('rejects palette colour, which is one sample but not grayscale', () => {

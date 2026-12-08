@@ -50,6 +50,7 @@
     "verbose": true
   },
   "dependencies": {
+    "@cornerstonejs/codec-libjxl": "1.2.0",
     "@radicalimaging/cs3d": ">=1.11.2",
     "@radicalimaging/static-wado-creator": ">=1.11.2",
     "@radicalimaging/static-wado-util": ">=1.11.2",
