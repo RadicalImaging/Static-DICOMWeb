@@ -70,6 +70,11 @@ const StreamingFunctions = {
     return ret;
   },
 
+  /** The native subarray rejects the Proxy as `this`, so return a copy, as slice does. */
+  subarray(start = 0, end = this.combinedLength) {
+    return this.slice(start, end);
+  },
+
   hexSlice(start, end) {
     return this.slice(start, end).hexSlice();
   },
