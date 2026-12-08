@@ -1,6 +1,6 @@
 {
   "name": "@radicalimaging/static-wado-util",
-  "version": "1.11.2",
+  "version": "1.11.3",
   "description": "Utils for other packages.",
   "publishConfig": {
     "access": "public"
@@ -73,7 +73,7 @@
     "node-object-hash": "3.1.1"
   },
   "peerDependencies": {
-    "@radicalimaging/cs3d": ">=1.11.2"
+    "@radicalimaging/cs3d": ">=1.11.3"
   },
   "peerDependenciesMeta": {
     "@radicalimaging/cs3d": {
@@ -91,7 +91,7 @@
     "pack:js": "npm pack --"
   },
   "devDependencies": {
-    "@radicalimaging/cs3d": ">=1.11.2",
+    "@radicalimaging/cs3d": ">=1.11.3",
     "must": "0.13.4"
   }
 }
