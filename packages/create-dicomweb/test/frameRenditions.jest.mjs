@@ -14,7 +14,7 @@ import {
 const attributes = { rows: 512, columns: 512 };
 
 describe('frame rendition registry', () => {
-  it('offers the five outputs alternates can write, brick aside', () => {
+  it('offers the five outputs alternates can write, the volume store aside', () => {
     expect(FRAME_RENDITION_NAMES).toEqual([
       JLS_RENDITION,
       JLS_THUMBNAIL_RENDITION,

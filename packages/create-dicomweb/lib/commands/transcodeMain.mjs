@@ -190,6 +190,7 @@ async function transcodeSeries({
         reason: `transcode failed, frames left intact: ${error.message}`,
       });
       console.warn(`  ${instanceUid}: ${error.message}`);
+      process.exitCode = 1; // CLI-U1: a failed input gives a non-zero exit code
     }
   }
 
