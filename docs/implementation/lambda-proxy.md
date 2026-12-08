@@ -363,15 +363,19 @@ Storage format:
     of the layout: `index.json`, `series-singleton.json`, and `metadata` (with or without
     `.gz`). Another `.json` file keeps `application/json`. The proxy (`storeJson`),
     `s3-deploy`, and the static handler of the web server use the function, so every answer of
-    a stored file has the same type. One exception is older than this rule: the web server
-    answers a compressed `bulkdata` file as `multipart/related`, and `fileToContentType` gives
-    `application/octet-stream` to a `bulkdata` file with no `.mht`.
+    a compressed stored file has the same type. An uncompressed file of the web server keeps
+    the type of `send`, for example `application/json` for `index.json`. One exception is
+    older than this rule: the web server answers a compressed `bulkdata` file as
+    `multipart/related`, and `fileToContentType` gives `application/octet-stream` to a
+    `bulkdata` file with no `.mht`.
   - The static handler of the web server (`gzipHeaders`) sets the type only when no earlier
     handler set a type. It gives the path relative to the static root, so that the name of the
     root folder cannot change the type. The client (viewer) files use `mime.contentType` of the
     name without `.gz`.
   - An object that an older release stored keeps `application/json`. `s3-deploy` skips an
-    object of the same size, so a new deploy does not change the type of that object.
+    object of the same size, so a new deploy does not change the type of that object. This is
+    a known limit. To retype an object, a `CopyObject` with `MetadataDirective: REPLACE` must
+    set again `ContentType`, `ContentEncoding`, `CacheControl` and the user metadata (`hash`).
   - A web server answer that a build makes in memory also has `application/dicom+json`.
     Express adds `; charset=utf-8` to a string body, so the parameter can differ. The media
     type is the same.
@@ -393,7 +397,8 @@ Storage format:
     answer, so that the client never depends on the default of the platform. A successful
     answer with no body has no type.
   - The 404 answer of the fallback handler, a failed range request, an error of the Part 10
-    handler, and a 503 of a build of the web server have a `text/plain` body. An error of a thumbnail or a `rendered` resource of the web server
+    handler, an error of STOW-RS, and a 503 of a build of the web server have a `text/plain`
+    body. An error of a thumbnail or a `rendered` resource of the web server
     (`createMissingThumbnail`) has a JSON body `{"error":<message>}` with `application/json`.
     The render paths of the proxy use `errorResponse`.
 - **PRX-IMP-11** The metadata rewrite emits BulkDataURI values in the S3 key form (without

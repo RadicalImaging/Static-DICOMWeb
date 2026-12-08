@@ -36,7 +36,7 @@ async function passThrough(route, request, context) {
   if (body?.byteLength) {
     // A JSON search answer is DICOM JSON (PRX-USR-22); an upstream error throws before this
     const json = !type || /^application\/(dicom\+)?json\s*(;|$)/i.test(type);
-    headers['Content-Type'] = json ? 'application/dicom+json' : type || 'application/octet-stream';
+    headers['Content-Type'] = json ? 'application/dicom+json' : type;
   }
   return new Response(body, { status: response.status, headers });
 }
