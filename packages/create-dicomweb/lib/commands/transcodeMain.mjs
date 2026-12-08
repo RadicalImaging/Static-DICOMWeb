@@ -194,7 +194,7 @@ async function transcodeSeries({
   }
 
   if (transcoded.length > 0) {
-    await seriesSummary(baseDir, studyUID, seriesUID);
+    await seriesSummary(baseDir, studyUID, seriesUID, { force: true });
   }
 
   return { seriesInstanceUID: seriesUID, transcoded, skipped };
