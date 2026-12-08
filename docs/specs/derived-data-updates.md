@@ -55,10 +55,18 @@ does not change the user contract (SQR-U1).
   missing from the response to that request. That instance is in the later responses.
   Stored data that the server cannot read because it is corrupt or incomplete (SQR-D9) can be
   missing from the responses. A series in which no instance is readable can give `404` for
-  its own series, instances and metadata requests, and the study responses leave it out.
-  After new data for that series is stored, the series is back in the responses with its
-  readable instances. An instance whose stored metadata is corrupt can be missing until a
-  client stores that instance again.
+  its series query by SeriesInstanceUID, and for its instances and metadata requests. The study
+  responses leave that series out. A study in which no instance is readable can give `404` for
+  its study query. After new data for that series is stored, the series is back in the
+  responses with its readable instances. An instance whose stored metadata is corrupt can be
+  missing until a client stores that instance again.
+  A query for data that the server does not store, with the builds on demand (the default),
+  has these results (`PRX-USR-6` of the Lambda proxy specification): a study query or a
+  series query by one SeriesInstanceUID gives 200 with an empty list, and the series list of a
+  study with no data gives `404`. The series query does not check the study, so it also gives
+  200 with an empty list for a study that the server does not store (D15 of that
+  specification). A query with a list of UIDs gives `404`. The exceptions below with
+  `createIndexOnDemand: false` and with a `proxyAe` configuration give other answers.
 - **SQR-U2. Acceptable performance.** A query or a retrieve returns in a time that a client can
   accept, for each study size that the server stores. The time does not increase each time
   that a client sends the same request again.
@@ -87,8 +95,16 @@ does not change the user contract (SQR-U1).
   - a storage outage (SQR-U3);
   - the studies list of SQR-U4;
   - a deployment that turns off the builds on demand (`createIndexOnDemand: false`): a
-    query or a metadata request whose summary file does not exist then gives `404`. A thumbnail
+    query or a metadata request whose summary file does not exist then gives `404`, not the 200
+    with an empty list of a query with no match, because the data can exist. A thumbnail
     request after an upload also gives `404`, until the series files exist again;
+  - a deployment with a `proxyAe` configuration (D15 of the Lambda proxy specification). A
+    study query with no match gives `404`, not the 200 with an empty list: the server does not
+    send a study query to the remote AE, and the data can exist at the remote AE. A series
+    query or a series list request with no local data goes to the remote AE. The answer is 200
+    with all series of the study that the remote AE found, and the server gets these series
+    from the remote AE. When the remote AE is not reachable, the answer is 200 with an empty
+    list;
   - a process stop or a storage failure during an upload: the responses can then leave out
     the instances of that upload, or give older summary values, until the next upload to
     that series, or until an operator does the recovery procedure of the section "Safety of

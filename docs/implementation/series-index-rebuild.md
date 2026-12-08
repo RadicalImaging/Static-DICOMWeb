@@ -1227,8 +1227,16 @@ The API must do this:
 14. A build of series A reads its data, and an upload then stores an instance in series B of
     the same study. The build of A commits. A study build that started before the upload
     does not commit (SQR-D6).
-15. Send a series query for a study that does not exist. The response has status 404, the
-    job manager starts no job, and the server creates no directory (SQR-D11, SQR-D12).
+15. Send a study query, a series query by SeriesInstanceUID, and a series list request for a
+    study that does not exist. The two queries answer 200 with an empty list (`PRX-USR-6`), the
+    series list answers 404, the job manager starts no job, and the server creates no directory
+    (SQR-D11, SQR-D12). With `createIndexOnDemand: false` or `hashStudyUidPath`, each
+    response has status 404, because the data can exist with no summary file. With a
+    `proxyAe` configuration, the routes of `setRoutes` (with `findMove` stubbed) give 404 for
+    the study query, and send the series query and the series list to the fallback route of
+    the remote AE, which answers 200 with the C-FIND results. A study query with a list of
+    UIDs or a repeated key, and a series query for a series directory with no readable data,
+    also have status 404.
 16. Build a series whose instance metadata is corrupt. A second call reads no data.
     After an upload into the series, the next call builds the series (SQR-D3).
 23. A series with no instances starts no build, and a build stores no series `metadata` for

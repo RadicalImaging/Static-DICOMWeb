@@ -88,9 +88,19 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
     next();
   });
 
+  // With proxyAe, the searches keep next: the study query gets 404, the series searches reach
+  // the fallback route below after the URL rewrite (D15, PRX-IMP-25)
+  const hasProxyFallback =
+    assertions.assertAeDefinition(params, 'proxyAe') && !!params.staticWadoAe;
   // Study and Series query have custom endpoints to retrieve single-UID response
-  routerExpress.get('/studies', studyQueryController(dir, { ...params, hashStudyUidPath }));
-  routerExpress.get('/studies/:studyUID/series', seriesQueryController(dir, params));
+  routerExpress.get(
+    '/studies',
+    studyQueryController(dir, { ...params, hashStudyUidPath, hasProxyFallback })
+  );
+  routerExpress.get(
+    '/studies/:studyUID/series',
+    seriesQueryController(dir, { ...params, hashStudyUidPath, hasProxyFallback })
+  );
 
   routerExpress.get(
     [
@@ -182,7 +192,7 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
   routerExpress.use(nonIndexingStaticController(dir));
 
   // fallback route to external SCP
-  if (assertions.assertAeDefinition(params, 'proxyAe') && !!params.staticWadoAe) {
+  if (hasProxyFallback) {
     console.log('Proxying studies from', params.proxyAe, 'to', params.staticWadoAe);
     routerExpress.get(
       '/studies/:studyUID/series/{*path}',

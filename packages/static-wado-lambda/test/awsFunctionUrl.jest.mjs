@@ -46,4 +46,13 @@ describe('awsFunctionUrl handler', () => {
       headers: { 'cache-control': 'max-age=10' },
     });
   });
+
+  // API contract: a HEAD answer has the status and headers, and no body
+  it('sends no body for a HEAD request', async () => {
+    const { handler } = await import('../lib/entries/awsFunctionUrl.mjs');
+    mockResponse = new Response('{"status":404}', { status: 404 });
+    const target = { statusCode: 200, body: '' };
+    await handler({ ...event, requestContext: { http: { method: 'HEAD' } } }, target);
+    expect(target).toMatchObject({ statusCode: 404, body: '' });
+  });
 });
