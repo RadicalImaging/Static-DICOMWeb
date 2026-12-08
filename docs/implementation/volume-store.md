@@ -148,8 +148,12 @@ Record the change in this document.
   `volumeFileRequest` (`VOL-U-14`). The controller sets `application/json` for a name that ends
   in `/zarr.json`, and `application/octet-stream` for the other names. A request with a `Range`
   header gets a `206` response from the range handler of `byteRangeRequest.mjs`. The range
-  handler accepts `start-end`, `start-` and the suffix form `-length`. A request with no `Range`
-  header goes to the static file handler.
+  handler accepts `start-end`, `start-` and the suffix form `-length`, and reads only the bytes
+  of the range. A range that the file cannot satisfy gets `416` with `Content-Range: bytes */{size}`.
+  A `Range` header that does not parse, and a request with no `Range` header, go to the static
+  file handler.
+- **VOL-I-15** `resolveUnderRoot` resolves each request path under the DICOMweb root. A path with
+  a `..` segment (also percent-encoded), a backslash, or a NUL gets `404` (`VOL-U-14`).
 
 ## Tests
 
@@ -159,6 +163,9 @@ Record the change in this document.
   the source, edge chunks included (`VOL-I-6`, `VOL-I-7`, `VOL-I-8`).
 - `brickPacking.jest.mjs`: the level plan (`VOL-I-4`) and the shard example (`VOL-I-5`).
 - `brickEligibility.jest.mjs`: the eligibility rules, with the rescale rule (`VOL-I-12`).
-- `byteRangeRequest.jest.mjs` (web server): a suffix range of a shard (`VOL-I-14`).
+- `byteRangeRequest.jest.mjs` (web server): a suffix range of a shard and the `416` ranges
+  (`VOL-I-14`), and the paths that leave the root (`VOL-I-15`).
+- `volumeStoreCommand.jest.mjs`: the first run tags each instance and the series metadata, and a
+  rerun does not rewrite the store (`VOL-I-10`, `VOL-I-11`).
 - Outside CI: a Python script opens a store with zarr-python 3.4.2, reads each level, and compares
   each level with the source frames and with a box average that the script computes.
