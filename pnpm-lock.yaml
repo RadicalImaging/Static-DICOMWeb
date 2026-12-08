@@ -442,6 +442,9 @@ importers:
 
   packages/static-wado-creator:
     dependencies:
+      '@cornerstonejs/dicom-codec':
+        specifier: 1.1.6
+        version: 1.1.6
       '@dcmjs-org/core':
         specifier: 1.1.0
         version: 1.1.0

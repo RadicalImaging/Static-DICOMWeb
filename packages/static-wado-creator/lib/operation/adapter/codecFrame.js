@@ -1,5 +1,4 @@
 const dicomCodec = require('@cornerstonejs/dicom-codec');
-const codecFactory = require('@cornerstonejs/dicom-codec/src/codecs/codecFactory');
 
 dicomCodec.setConfig('verbose: false');
 
@@ -17,8 +16,8 @@ const HTJ2K_LOSSY_TRANSFER_SYNTAX_UID = '1.2.840.10008.1.2.4.203';
 
 /**
  * Quantization step for the lossy HTJ2K encoding, matching what `transcode`'s `jhc-lossy`
- * destination asks openjph for. Smaller keeps more; this is a visually lossless setting rather
- * than an aggressive one.
+ * destination asks openjph for. Smaller keeps more. It is not lossless: on CT it gave an RMSE of
+ * 23.8 and a maximum error of 269 stored values.
  */
 const HTJ2K_LOSSY_QUANTIZATION_STEP = 0.002;
 
@@ -64,59 +63,6 @@ function toPixelBytes(pixelArray) {
 }
 
 /**
- * Copies a codec result out of the WASM heap.
- *
- * dicom-codec deletes the encoder/decoder instance before it returns, and the typed array it
- * hands back is a view into that instance's buffer, so the bytes are already freed memory by
- * the time the caller sees them. openjph reuses the block immediately - the codestream a caller
- * reads back starts with the allocator's own pointers rather than the SOC marker - while charls
- * happens to leave it intact. Copying here makes the result the caller's own either way.
- *
- * @param {ArrayBufferView} view - Typed array view into codec memory
- * @returns {Uint8Array} - An independent copy
- */
-function copyFromCodec(view) {
-  return new Uint8Array(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength));
-}
-
-/**
- * Makes the WASM decoders hand back memory they still own.
- *
- * `codecFactory.decode` reads the decoded buffer, deletes the decoder, and only then returns a
- * view of it - so freeing has already written the allocator's free-list header over the first
- * bytes of the image. On a 512x512 CT frame that surfaces as the first four samples coming back
- * as pointer values instead of pixels, which is corruption a size or ratio check cannot see.
- *
- * The encoders take settings through a `beforeEncode` hook, but there is no decode equivalent,
- * so the decoder class is swapped for the duration of the call with one whose instances queue
- * their delete instead of performing it. Only the WASM codecs (JPEG-LS, JPEG 2000, HTJ2K,
- * libjpeg-turbo) route through here; the pure JS ones build their result inline and are
- * untouched. Patching one seam beats reimplementing the decode path for every transfer syntax.
- */
-const originalFactoryDecode = codecFactory.decode;
-codecFactory.decode = function decodeThenRelease(context, codecConfig, imageFrame, imageInfo) {
-  const RealDecoder = codecConfig.Decoder;
-  const pendingDeletes = [];
-  codecConfig.Decoder = function DeferredDeleteDecoder() {
-    const instance = new RealDecoder();
-    const release = instance.delete.bind(instance);
-    instance.delete = () => pendingDeletes.push(release);
-    return instance;
-  };
-
-  try {
-    const result = originalFactoryDecode(context, codecConfig, imageFrame, imageInfo);
-    return { ...result, imageFrame: copyFromCodec(result.imageFrame) };
-  } finally {
-    // The swap spans a synchronous call, so nothing else can observe the substituted class
-    codecConfig.Decoder = RealDecoder;
-    for (const release of pendingDeletes) {
-      release();
-    }
-  }
-};
-
-/**
  * Swaps 16 bit samples in place, for big endian source data.
  * @param {Uint8Array} bytes - Pixel bytes to swap
  * @returns {Uint8Array} - The same array, swapped
@@ -149,7 +95,7 @@ async function decodeFrameToBytes(frameBytes, imageInfo, transferSyntaxUid) {
   if (isUncompressedTransferSyntax(transferSyntaxUid)) {
     return frameBytes instanceof Uint8Array ? frameBytes : new Uint8Array(frameBytes);
   }
-  // Already an owned copy for the WASM codecs; the pure JS ones return arrays they built
+  // dicom-codec copies a WASM result out of codec memory before it frees the codec
   const decoded = await dicomCodec.decode(frameBytes, imageInfo, transferSyntaxUid);
   const { imageFrame } = decoded;
   return imageFrame instanceof Uint8Array
@@ -194,35 +140,13 @@ const DEFAULT_ENCODE_OPTIONS = {
 async function encodeFrameFromPixelData(pixelData, imageInfo, transferSyntaxUid, options) {
   const encodeOptions = options ?? DEFAULT_ENCODE_OPTIONS[transferSyntaxUid] ?? {};
 
-  // dicom-codec deletes the encoder before it returns, and the codestream it returns is a view
-  // into that encoder's buffer, so by then the bytes are freed WASM memory: openjph reuses the
-  // block for its own allocator bookkeeping and the "codestream" starts with pointers instead
-  // of the SOC marker. The only hook into the encoder's lifetime is beforeEncode, so the delete
-  // is held off there and run here, once the bytes have been copied out.
-  let encoder;
-  let releaseEncoder;
-  const beforeEncode = (instance, codecConfig) => {
-    encoder = instance;
-    const originalDelete = instance.delete.bind(instance);
-    releaseEncoder = () => {
-      delete instance.delete;
-      originalDelete();
-    };
-    instance.delete = () => {};
-    encodeOptions.beforeEncode?.(instance, codecConfig);
-  };
-
-  try {
-    const encoded = await dicomCodec.encode(toPixelBytes(pixelData), imageInfo, transferSyntaxUid, {
-      ...encodeOptions,
-      beforeEncode,
-    });
-    return copyFromCodec(encoded.imageFrame);
-  } finally {
-    if (encoder) {
-      releaseEncoder();
-    }
-  }
+  const encoded = await dicomCodec.encode(
+    toPixelBytes(pixelData),
+    imageInfo,
+    transferSyntaxUid,
+    encodeOptions
+  );
+  return encoded.imageFrame;
 }
 
 module.exports = {
