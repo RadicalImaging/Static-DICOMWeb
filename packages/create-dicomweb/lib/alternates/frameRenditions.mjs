@@ -240,6 +240,7 @@ export async function generateFrameRenditions({
         reason: `failed after ${writtenSummary()} frames: ${error?.message ?? error}`,
       });
       console.warn(`  ${instanceUid}: ${error?.message ?? error}`);
+      process.exitCode = 1; // CLI-U1: an instance that the tool could not process
     }
 
     instancesDone += 1;
