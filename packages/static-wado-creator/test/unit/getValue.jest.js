@@ -1,4 +1,8 @@
+const fs = require('fs');
+const path = require('path');
 const must = require('must');
+const dicomParser = require('dicom-parser');
+const { asyncIterableToBuffer } = require('@radicalimaging/static-wado-util');
 const getValue = require('../../lib/operation/getValue');
 const getDataSet = require('../../lib/operation/getDataSet');
 
@@ -72,5 +76,30 @@ describe('getValue', () => {
     ]);
     must(metadata['00100010'].Value).eql([{ Alphabetic: `${kanji}^Taro` }]);
     must(metadata['00400275'].Value[0]['00100010'].Value).eql([{ Alphabetic: `${kanji}^Taro` }]);
+  });
+
+  it('reads the strings of a file through the streaming buffer of importBinaryDicom', async () => {
+    const file = path.join(TEST_DATA_PATH, 'dcm', 'Dummy', '0205E172.dcm');
+    // Small chunks, so that string values cross chunk boundaries
+    const buffer = await asyncIterableToBuffer(fs.createReadStream(file, { highWaterMark: 16 }));
+    const parsed = dicomParser.parseDicom(buffer);
+    const { metadata } = await getDataSet(parsed, {}, options);
+    must(metadata['0020000D'].Value).eql([parsed.string('x0020000d')]);
+    must(metadata['00100020'].Value).eql([parsed.string('x00100020')]);
+  });
+
+  it('decodes a multi-valued UTF-8 name whose characters cross the chunks of the streaming buffer', async () => {
+    const ds = fakeDataSet([
+      charset('ISO_IR 192'),
+      patientName(Buffer.from('試験^患者\\見本^次郎 ', 'utf8')),
+    ]);
+    const chunks = [];
+    for (let i = 0; i < ds.byteArray.length; i += 3) chunks.push(ds.byteArray.slice(i, i + 3));
+    ds.byteArray = await asyncIterableToBuffer(chunks);
+    const { metadata } = await getDataSet(ds, {}, options);
+    must(metadata['00100010'].Value).eql([
+      { Alphabetic: '試験^患者' },
+      { Alphabetic: '見本^次郎' },
+    ]);
   });
 });

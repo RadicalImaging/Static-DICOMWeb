@@ -40,3 +40,32 @@ describe("asyncIterableToBuffer", () => {
     }
   });
 });
+
+describe("StreamingBuffer acts as a Buffer", () => {
+  const bytes = Buffer.from([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  const streaming = () =>
+    asyncIteratorToBuffer([[0, 4], [4, 7], [7]].map(([s, e]) => Buffer.from(bytes.subarray(s, e))));
+
+  it("adjusts subarray and slice positions as a native Buffer does", async () => {
+    const buffer = await streaming();
+    for (const [start, end] of [[2, 6], [5, 99], [-3, undefined], [-99, 3], [6, 2], [10, 12], [3]]) {
+      const expected = Array.from(bytes.subarray(start, end));
+      must(Array.from(buffer.subarray(start, end))).eql(expected);
+      must(Array.from(buffer.slice(start, end))).eql(expected);
+    }
+  });
+
+  it("returns a view from subarray inside one chunk", async () => {
+    const buffer = await streaming();
+    buffer.subarray(4, 6)[0] = 42;
+    must(buffer[4]).eql(42);
+  });
+
+  it("copies only to srcEnd, and returns the number of bytes copied", async () => {
+    const buffer = await streaming();
+    const target = new Uint8Array(8);
+    must(buffer.copy(target, 1, 2, 7)).eql(5);
+    must(Array.from(target)).eql([0, 2, 3, 4, 5, 6, 0, 0]);
+    must(buffer.copy(target, 6, 0)).eql(2);
+  });
+});
