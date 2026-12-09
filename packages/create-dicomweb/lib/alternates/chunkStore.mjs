@@ -230,7 +230,14 @@ class LevelSink {
     this.area = sizeX * sizeY;
     this.chunkDepth = level.chunkSize[2];
     this.planeLength = this.area * samples;
-    this.slab = new ArrayType(this.planeLength * this.chunkDepth);
+    this.halveX = nextHalve?.[0] ?? true;
+    this.halveY = nextHalve?.[1] ?? true;
+    this.halveZ = nextHalve?.[2] ?? true;
+    /** Planes one reduction consumes: a z-halving step averages a pair, an in-plane step does not */
+    this.planesPerReduction = this.halveZ ? 2 : 1;
+    // A level that the store does not keep only feeds the next level, so it holds one reduction
+    this.slabPlanes = level.store ? this.chunkDepth : this.planesPerReduction;
+    this.slab = new ArrayType(this.planeLength * this.slabPlanes);
     this.slabDepth = 0;
     this.kz = 0;
     this.chunksWritten = 0;
@@ -239,11 +246,6 @@ class LevelSink {
     /** Copy of an unpaired plane displaced by a slab flush */
     this.carry = null;
 
-    this.halveX = nextHalve?.[0] ?? true;
-    this.halveY = nextHalve?.[1] ?? true;
-    this.halveZ = nextHalve?.[2] ?? true;
-    /** Planes one reduction consumes: a z-halving step averages a pair, an in-plane step does not */
-    this.planesPerReduction = this.halveZ ? 2 : 1;
     this.destColumns = this.halveX ? halveSize(sizeX) : sizeX;
     this.destRows = this.halveY ? halveSize(sizeY) : sizeY;
     this.reduced = next ? new ArrayType(this.destColumns * this.destRows * samples) : null;
@@ -263,7 +265,7 @@ class LevelSink {
     if (this.pairPlanes.length === this.planesPerReduction) {
       await this._reducePending();
     }
-    if (this.slabDepth === this.chunkDepth) {
+    if (this.slabDepth === this.slabPlanes) {
       await this._flushSlab();
     }
   }

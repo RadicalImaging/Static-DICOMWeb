@@ -385,7 +385,27 @@ function groupByDistance(frames) {
     }
     groups.push({ distance: frame.distance, frames: [frame] });
   }
+  for (const group of groups) {
+    group.frames.sort(byFrameIndex);
+  }
   return groups;
+}
+
+/**
+ * Order of the frames at one position: volume t of a series with more than one frame at each
+ * position takes frame t in this order. InstanceNumber, then frame number, then SOP Instance UID,
+ * so the order does not depend on the order of the series metadata.
+ * @param {FrameRef} a - Frame
+ * @param {FrameRef} b - Frame
+ * @returns {number}
+ */
+export function byFrameIndex(a, b) {
+  const number = frame => Number(getValue(frame.instanceMetadata, Tags.InstanceNumber)) || 0;
+  return (
+    number(a) - number(b) ||
+    a.frameNumber - b.frameNumber ||
+    (a.instanceUid < b.instanceUid ? -1 : a.instanceUid > b.instanceUid ? 1 : 0)
+  );
 }
 
 /**

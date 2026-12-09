@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { createRequire } from 'module';
 
+// Not dicom-codec: dicom-codec 1.1.6 resolves codec-libjxl 1.1.1, and the store uses 1.2.0.
 let encoderModule;
 
 /**
