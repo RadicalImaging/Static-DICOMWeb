@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { Writable } from 'stream';
 import byteRangeRequest, {
   resolveUnderRoot,
   volumeFileRequest,
@@ -39,76 +40,88 @@ describe('volumeFileRequest', () => {
     const shard = Buffer.from(Array.from({ length: 100 }, (_, i) => i));
     fs.mkdirSync(path.join(dir, path.dirname(shardPath)), { recursive: true });
     fs.writeFileSync(path.join(dir, shardPath), shard);
-    const headers = {};
     const req = {
       staticWadoPath: shardPath,
       header: name => (name === 'Range' ? 'bytes=-20' : undefined),
     };
-    const res = {
-      setHeader: (name, value) => {
-        headers[name.toLowerCase()] = value;
-      },
-      status: jest.fn(() => res),
-      send: jest.fn(() => res),
-    };
+    const res = mockResponse();
     try {
       await volumeFileRequest({ dir })(req, res, () => {});
       expect(res.status).toHaveBeenCalledWith(206);
-      expect(headers['content-type']).toBe('application/octet-stream');
-      expect(headers['content-range']).toBe('bytes 80-99/100');
-      expect(Buffer.from(res.send.mock.calls[0][0])).toEqual(shard.subarray(80));
+      expect(res.headers['content-type']).toBe('application/octet-stream');
+      expect(res.headers['content-range']).toBe('bytes 80-99/100');
+      expect(res.body()).toEqual(shard.subarray(80));
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });
 
+/** A response that collects the streamed body */
 function mockResponse() {
-  const res = { headers: {} };
+  const chunks = [];
+  const res = new Writable({
+    write(chunk, _, callback) {
+      chunks.push(chunk);
+      callback();
+    },
+  });
+  res.headers = {};
   res.setHeader = (name, value) => {
     res.headers[name.toLowerCase()] = value;
   };
   res.status = jest.fn(() => res);
   res.type = jest.fn(() => res);
   res.send = jest.fn(() => res);
+  res.body = () => Buffer.concat(chunks);
   return res;
 }
 
-// API contract: a request path never reaches a file outside the DICOMweb root
+// API contract: a request path never reaches a file outside the DICOMweb root. Each test writes
+// the file that the path names without the check, so each test fails when the check is removed.
 describe('path traversal', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'range-root-'));
   const dir = path.join(root, 'dicomweb');
   fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(root, 'secret.txt'), 'secret');
   afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
   const range = name => (name === 'Range' ? 'bytes=0-' : undefined);
+  const up = '..\\..\\..\\..\\..\\..\\'; // a real backslash, a separator on Windows
+  const writeTarget = staticWadoPath => {
+    const target = path.resolve(dir, `./${staticWadoPath}`);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, 'secret');
+  };
 
   it.each([
-    ['a .. segment', '/studies/1/series/2/volumes/../../../../secret.txt'],
-    ['an encoded .. segment', '/studies/1/series/2/volumes/%2e%2e/%2E%2E/%2e%2e/%2e%2e/secret.txt'],
-    ['a backslash', '/studies/1/series/2/volumes/..\..\..\..\secret.txt'],
+    ['a .. segment', '/studies/1/series/2/volumes/../../../../../../secret.txt'],
+    ['an encoded .. segment', '/studies/1/series/2/volumes/%2e%2e/%2E%2E/%2e%2e/secret.txt'],
+    ['a backslash', `/studies/1/series/2/volumes/${up}secret.txt`],
     ['an encoded backslash', '/studies/1/series/2/volumes/..%5c..%5c..%5c..%5csecret.txt'],
   ])('gives 404 for a volume path with %s', async (_, staticWadoPath) => {
+    writeTarget(staticWadoPath);
     const res = mockResponse();
     const next = jest.fn();
     await volumeFileRequest({ dir })({ staticWadoPath, header: range }, res, next);
     expect(res.status).toHaveBeenCalledWith(404);
     expect(next).not.toHaveBeenCalled();
-    expect(res.send).not.toHaveBeenCalledWith(expect.any(Buffer));
+    expect(res.body().toString()).not.toContain('secret');
   });
 
   it('gives 404 for a frame path with a backslash', async () => {
+    const staticWadoPath = `/studies/1/series/2/instances/3/frames/${up}..\\..\\secret.txt`;
+    writeTarget(staticWadoPath);
     const res = mockResponse();
-    const staticWadoPath = '/studies/1/series/2/instances/3/frames/..\..\..\..\..\..\..\secret.txt';
     await byteRangeRequest({ dir })({ staticWadoPath, query: {}, header: range }, res, () => {});
     expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.body().toString()).not.toContain('secret');
   });
 
-  it('rejects an absolute path and keeps a normal path', () => {
+  it('rejects an absolute path, and keeps a normal path and the root', () => {
     expect(resolveUnderRoot(dir, '/../secret.txt')).toBeNull();
     expect(resolveUnderRoot(dir, '/studies/1.2/series/3/volumes/1/zarr.json')).toBe(
       path.join(dir, 'studies/1.2/series/3/volumes/1/zarr.json')
     );
+    expect(resolveUnderRoot(dir, '/')).toBe(path.resolve(dir));
   });
 });
 

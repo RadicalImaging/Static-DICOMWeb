@@ -1,6 +1,7 @@
 import { handleHomeRelative } from '@radicalimaging/static-wado-util';
 import fs from 'fs';
 import path from 'path';
+import { pipeline } from 'stream/promises';
 
 const extensions = {
   'image/jphc': '.jhc',
@@ -16,8 +17,9 @@ Object.entries(extensions).forEach(([key, value]) => {
 });
 
 /**
- * Absolute path of a request path under `baseDir`, or null when the path can leave the root:
- * a `..` segment (also percent-encoded), a backslash (a separator on Windows), or a NUL.
+ * Absolute path of a request path at or under `baseDir`, or null when the path can leave the
+ * root: a `..` segment (also percent-encoded), a backslash (a separator on Windows), or a NUL.
+ * The root itself is accepted, so the router root still reaches its handlers.
  */
 export function resolveUnderRoot(baseDir, requestPath) {
   let decoded;
@@ -31,7 +33,7 @@ export function resolveUnderRoot(baseDir, requestPath) {
   }
   const root = path.resolve(baseDir);
   const full = path.resolve(root, `./${requestPath}`);
-  return full.startsWith(root + path.sep) ? full : null;
+  return full === root || full.startsWith(root + path.sep) ? full : null;
 }
 
 /**
@@ -48,33 +50,39 @@ export function parseRange(header) {
 }
 
 /**
- * Answers a parsed range from a file, and reads only the bytes of the range. Sends 416 with
+ * Answers a parsed range from a file as a stream of the bytes of the range. Sends 416 with
  * `Content-Range: bytes *\/{size}` when the range cannot be satisfied (RFC 9110 14.4).
  */
 export async function rangeResponse(filePath, res, { first, last }) {
-  let handle;
+  let stats;
   try {
-    handle = await fs.promises.open(filePath, 'r');
-    const { size } = await handle.stat();
-    let start = Number(first);
-    let end = last === '' ? size - 1 : Math.min(Number(last), size - 1);
-    if (first === '') {
-      start = Math.max(0, size - Number(last));
-      end = Number(last) === 0 ? -1 : size - 1;
-    }
-    if (start >= size || start > end) {
-      res.setHeader('Content-Range', `bytes */${size}`);
-      res.status(416).type('text/plain').send('Range Not Satisfiable');
-      return;
-    }
-    const data = Buffer.alloc(end - start + 1);
-    await handle.read(data, 0, data.length, start);
-    res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
-    res.status(206).send(data);
+    stats = await fs.promises.stat(filePath);
   } catch {
+    stats = null;
+  }
+  if (!stats?.isFile()) {
     res.status(404).type('text/plain').send('Not found');
-  } finally {
-    await handle?.close();
+    return;
+  }
+  const { size } = stats;
+  let start = Number(first);
+  let end = last === '' ? size - 1 : Math.min(Number(last), size - 1);
+  if (first === '') {
+    start = Math.max(0, size - Number(last));
+    end = Number(last) === 0 ? -1 : size - 1;
+  }
+  if (start >= size || start > end) {
+    res.setHeader('Content-Range', `bytes */${size}`);
+    res.status(416).type('text/plain').send('Range Not Satisfiable');
+    return;
+  }
+  res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+  res.setHeader('Content-Length', String(end - start + 1));
+  res.status(206);
+  try {
+    await pipeline(fs.createReadStream(filePath, { start, end }), res);
+  } catch {
+    // pipeline destroys the response: the client sees a short body, not a wrong one
   }
 }
 
