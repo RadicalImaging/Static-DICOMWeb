@@ -148,7 +148,9 @@ Record the change in this document.
   `zarr.json` last (`VOL-U-3`, `VOL-U-13`).
   - The writer writes the new store in `volumes.tmp/`. Then it renames `volumes/` to
     `volumes.old/`, renames `volumes.tmp/` to `volumes/`, and deletes `volumes.old/`. The tags of
-    VOL-I-11 thus point to a missing file only between the two renames.
+    VOL-I-11 thus point to a missing file only between the two renames. When the second rename
+    fails, the writer renames `volumes.old/` back to `volumes/`, and the command fails. The
+    `transcode` command uses the same swap for `frames/`.
   - After the tags and `seriesSummary`, the writer writes `volumes/complete.json`:
     `{ sourceKey, volumeCount, taggedInstances }`. This file marks a complete store.
 - **VOL-I-10** `sourceKey` is the SHA-256 (hex) of the sorted lines

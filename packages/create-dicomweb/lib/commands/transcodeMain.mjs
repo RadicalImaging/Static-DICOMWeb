@@ -20,6 +20,7 @@ import {
   writeInstanceMetadata,
 } from '../alternates/instanceMetadata.mjs';
 import { loadFrameCodec } from '../alternates/frameCodec.mjs';
+import { replaceDirectory } from '../alternates/replaceDirectory.mjs';
 
 const { getValue } = Tags;
 
@@ -276,21 +277,7 @@ async function transcodeInstance({
 
     // Every frame encoded and flushed. Only now does the original get replaced, and by a
     // rename rather than a truncate, so the old frames exist right up to the swap.
-    const retiredDir = path.join(instanceDir, 'frames.replaced');
-    await fs.promises.rm(retiredDir, { recursive: true, force: true });
-    if (fs.existsSync(framesDir)) {
-      await fs.promises.rename(framesDir, retiredDir);
-    }
-    try {
-      await fs.promises.rename(stagingDir, framesDir);
-    } catch (error) {
-      // Put the originals back rather than leaving the instance with no frames at all.
-      if (fs.existsSync(retiredDir) && !fs.existsSync(framesDir)) {
-        await fs.promises.rename(retiredDir, framesDir);
-      }
-      throw error;
-    }
-    await fs.promises.rm(retiredDir, { recursive: true, force: true });
+    await replaceDirectory(stagingDir, framesDir, path.join(instanceDir, 'frames.replaced'));
   } catch (error) {
     await fs.promises.rm(stagingDir, { recursive: true, force: true });
     throw error;

@@ -32,6 +32,7 @@ import {
   setVolumeUri,
   writeInstanceMetadata,
 } from './instanceMetadata.mjs';
+import { replaceDirectory } from './replaceDirectory.mjs';
 
 const { getValue } = Tags;
 
@@ -400,22 +401,6 @@ export function storeValueModel(attributes) {
       return plane;
     },
   };
-}
-
-/**
- * Puts the new store in place of the old one with two renames, so the volume URI of the
- * instances points to a missing file only between the renames.
- * @param {string} stagingDir - The new store
- * @param {string} targetDir - `volumes/`
- */
-async function replaceDirectory(stagingDir, targetDir) {
-  const retiredDir = `${targetDir}.old`;
-  await fs.promises.rm(retiredDir, { recursive: true, force: true });
-  if (fs.existsSync(targetDir)) {
-    await fs.promises.rename(targetDir, retiredDir);
-  }
-  await fs.promises.rename(stagingDir, targetDir);
-  await fs.promises.rm(retiredDir, { recursive: true, force: true });
 }
 
 /**
