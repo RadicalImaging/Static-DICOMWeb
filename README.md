@@ -174,8 +174,13 @@ addressed by study UID rather than by source directory:
 
 Neither one touches the `create` operation, and `alternates` never writes or deletes `frames/`,
 so the primary rendition stays byte identical whatever it generates. Both are single threaded,
-idempotent and resumable: output that already exists is skipped unless `--force` is passed, so a
-run interrupted part way through a study completes rather than repeating itself.
+idempotent and resumable: `alternates` skips output that already exists unless `--force` is
+passed, and `transcode` skips instances that are already JPEG-LS, so a run interrupted part way
+through a study completes rather than repeating itself.
+
+- What the user can do and determine: [Specification: frame renditions and transcode](docs/specs/alternate-renditions.md).
+- The encoder settings, the reduction and the transcode steps:
+  [Implementation: frame renditions and transcode](docs/implementation/alternate-renditions.md).
 
 ## Generating alternate renditions
 
@@ -203,8 +208,8 @@ existing image loader reads them by substituting the path:
 | `--zarr` | `volumes/1/` (series level) | none (Zarr codecs) | lossless OME-Zarr 0.5 multiscale volume |
 
 Per-frame renditions are grayscale only; colour instances are skipped with a logged reason and
-the command still exits 0. A non-zero exit means a series errored, not that a series was
-ineligible.
+the command still exits 0. A non-zero exit means a series or an instance errored, not that a
+series was ineligible.
 
 ### Size and compression report
 

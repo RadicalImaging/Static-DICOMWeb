@@ -54,9 +54,12 @@ requirement cites the user requirements that it satisfies.
 
 - **VOL-U-8** The store of a series is at `studies/{study}/series/{series}/volumes/1/`. A series
   with more than one frame at each position (for example a series with time points) gets one store
-  for each frame index: `volumes/1/`, `volumes/2/`, and so on.
+  for each frame index: `volumes/1/`, `volumes/2/`, and so on. Store `{n}` holds frame `{n}` of
+  each position, in the order of `InstanceNumber`.
 - **VOL-U-9** A standard OME-Zarr 0.5 reader can open the store when the reader has the codecs
   `jpegls` (JPEG-LS), `jpegxl` (JPEG XL) and `reshape`. The store uses no other custom format.
+  The reader gets the stored values of the series with no DICOM-specific step: a signed series
+  (`PixelRepresentation` 1) gives signed values, for example -1000.
 - **VOL-U-10** A reader gets a low-resolution copy of the whole volume with few requests, and
   gets the full resolution with few files. The coarse levels are small, and a coarse level is one
   file when it is small enough.
@@ -68,13 +71,19 @@ requirement cites the user requirements that it satisfies.
 - **VOL-U-12** After the command, the metadata of each instance of the series, and the series
   metadata that a client gets, holds the relative URI of the store in the private attribute
   `(0009,10E0)` (private creator `RadicalImaging`). A client finds the store from the metadata.
+  When the command cannot write the attribute into the metadata of any instance, the command
+  fails for the series (exit code 1), and the next run writes the store again.
 - **VOL-U-13** The store is derived data. A later upload of a new or changed instance does not
   update the store. The store records a key of the instances that it came from. A user can find a
   stale store with this key. The next run of `alternates --zarr` replaces a stale store, also
-  without `--force`.
+  without `--force`. When the series is no longer eligible, the next run deletes the store and
+  the attribute of `VOL-U-12`.
 
 ### Web server
 
 - **VOL-U-14** The web server of Static-DICOMWeb serves the files of the store. A client can get
   a part of a file with an HTTP `Range` request. The server gives `application/json` for a
   `zarr.json` file and `application/octet-stream` for the other files.
+- **VOL-U-15** A request to the web server never gets a file outside the DICOMweb data
+  directory. This applies to each file that the server gives for a study: the store, the frames,
+  the renditions and the metadata.

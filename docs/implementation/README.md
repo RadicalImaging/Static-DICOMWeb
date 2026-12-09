@@ -16,4 +16,5 @@ the change in the implementation document.
 | [Series index rebuild](series-index-rebuild.md) | `SQR-I` | [Updates of derived data](../specs/derived-data-updates.md) |
 | [Lambda DICOMweb proxy](lambda-proxy.md) | `PRX-IMP` | [Lambda DICOMweb proxy](../specs/lambda-proxy.md) |
 | [Zarr volume store](volume-store.md) | `VOL-I` | [Zarr volume store](../specs/volume-store.md) |
+| [Frame renditions and transcode](alternate-renditions.md) | `ALT-I` | [Frame renditions and transcode](../specs/alternate-renditions.md) |
 | [Command line tools](command-line-tools.md) | `CLI-I` | [Results of the command line tools](../specs/command-line-tools.md) |
