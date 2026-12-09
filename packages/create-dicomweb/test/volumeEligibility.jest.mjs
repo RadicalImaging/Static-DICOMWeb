@@ -217,6 +217,12 @@ describe('chunk eligibility', () => {
     expect(geometry.voxelSpacing).toEqual([0.6, 0.5, 3]);
   });
 
+  // User experience: a store with no in-plane scale would show a wrong shape, so none is made
+  it('rejects a series with no PixelSpacing', () => {
+    const instances = stack(20).map(({ '00280030': _, ...metadata }) => metadata);
+    expect(buildSeriesGeometry(instances).reason).toMatch(/no PixelSpacing/);
+  });
+
   // User experience: two reconstructions with one matrix but different fields of view
   it('rejects a series whose PixelSpacing differs between instances', () => {
     const instances = stack(20);

@@ -171,12 +171,20 @@ async function transcodeSeries({
       baseDir,
       reader.getInstancePath(studyUID, seriesUID, instanceUid)
     );
-    const recovered = await recoverReplaceDirectory(
-      path.join(instanceDir, STAGING_DIRECTORY),
-      path.join(instanceDir, 'frames'),
-      path.join(instanceDir, RETIRED_DIRECTORY),
-      staging => hasEveryFrame(staging, attributes.numberOfFrames)
-    );
+    let recovered;
+    try {
+      recovered = await recoverReplaceDirectory(
+        path.join(instanceDir, STAGING_DIRECTORY),
+        path.join(instanceDir, 'frames'),
+        path.join(instanceDir, RETIRED_DIRECTORY),
+        staging => hasEveryFrame(staging, attributes.numberOfFrames)
+      );
+    } catch (error) {
+      skipped.push({ instanceUid, reason: `could not recover the frames: ${error.message}` });
+      console.warn(`  ${instanceUid}: could not recover the frames: ${error.message}`);
+      process.exitCode = 1;
+      continue;
+    }
     if (recovered) {
       console.warn(`  ${instanceUid}: an interrupted frame swap was found, ${recovered}`);
     }
@@ -197,6 +205,20 @@ async function transcodeSeries({
       console.warn(`  ${instanceUid}: could not read frame 1: ${error.message}`);
       process.exitCode = 1; // CLI-U1: an input that the tool cannot read is not processed
       continue;
+    }
+
+    if (recovered === 'completed') {
+      // The recovered frames can have a different syntax than this run's target (an earlier run
+      // with another --to), so the metadata gets the syntax of frame 1 whatever the target is.
+      await recordTransferSyntax({
+        baseDir,
+        studyUID,
+        seriesUID,
+        instanceUid,
+        reader,
+        targetTransferSyntaxUid: sourceTransferSyntaxUid,
+      });
+      seriesChanged = true;
     }
 
     if (sourceTransferSyntaxUid === targetTransferSyntaxUid) {

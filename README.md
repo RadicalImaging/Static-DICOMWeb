@@ -177,7 +177,8 @@ so the primary rendition stays byte identical whatever it generates. Both are si
 idempotent and resumable: `alternates` skips output that already exists and is not older than
 its source frames unless `--force` is passed, and `transcode` skips instances that are already
 JPEG-LS, so a run interrupted part way through a study completes rather than repeating itself. A
-crash in the middle of a directory swap is repaired on the next run.
+crash in the middle of a swap of `frames/` is repaired by the next `transcode` run, and a crash in
+the middle of a swap of `volumes/` by the next `alternates --zarr` run.
 
 - What the user can do and determine: [Specification: frame renditions and transcode](docs/specs/alternate-renditions.md).
 - The encoder settings, the reduction and the transcode steps:

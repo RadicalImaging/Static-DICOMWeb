@@ -38,6 +38,10 @@ better approach appears. Record the change in this document.
 - **ALT-I-5** The writer does not write a frame whose file exists and has a modification time
   that is not older than the source frame file (`frameFileStat`), unless `force` is given. The
   writer never opens `frames/` for a write (`ALT-U-4`).
+  - The modification time check has limits. Frames restored with older modification times keep
+    stale renditions, a filesystem with a 2 s time resolution can miss a fast change, and a copy
+    that does not keep modification times makes every rendition regenerate. `transcode` rewrites
+    `frames/`, so run `transcode` before `alternates`, or the renditions regenerate twice.
 - **ALT-I-6** `canEncodeGrayscaleFrames` accepts one sample for each pixel, `MONOCHROME1` or
   `MONOCHROME2`, and `BitsAllocated` 8 or 16. Other instances go into the skip list with the
   reason. An error of the codec on an accepted instance puts the instance into the skip list and
@@ -73,8 +77,11 @@ better approach appears. Record the change in this document.
     calls `recoverReplaceDirectory` (`replaceDirectory.mjs`). When `frames/` is missing and
     `frames.transcoding/` holds a non-empty `{n}.mht` for each frame 1..`NumberOfFrames`, the
     function renames `frames.transcoding/` to `frames/`. Otherwise it deletes
-    `frames.transcoding/` and renames `frames.replaced/` back to `frames/`. ALT-I-9 then repairs
-    the metadata (`ALT-U-9`).
+    `frames.transcoding/` and renames `frames.replaced/` back to `frames/`. When the function
+    completes the swap, `transcode` writes the transfer syntax of frame 1 into the instance
+    metadata and refreshes the series metadata, also when frame 1 is not in the target syntax of
+    this run. An error of the recovery puts the instance into the skip list and sets
+    `process.exitCode` to 1 (`ALT-U-9`).
 - **ALT-I-11** After the rename, `transcode` sets `AvailableTransferSyntaxUID` (and the file meta
   `TransferSyntaxUID`, when present) in the instance metadata. Then it calls `seriesSummary` with
   `{ force: true }`, so that the series metadata gets the new transfer syntax (`ALT-U-8`).

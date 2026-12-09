@@ -50,16 +50,21 @@ export function isStoredPerFrame(instanceMetadata) {
 
 /**
  * Size and modification time of the file that holds one frame, as `{size}@{mtimeMs}`, or
- * `absent`. A changed frame file gives a different stamp.
+ * `absent`. A changed frame file gives a different stamp. Takes the parameters of frameFileStat.
  * @returns {Promise<string>}
  */
-export async function frameFileStamp(...args) {
-  const stat = await frameFileStat(...args);
+export async function frameFileStamp(baseDir, studyUID, seriesUID, instanceMetadata, frameNumber) {
+  const stat = await frameFileStat(baseDir, studyUID, seriesUID, instanceMetadata, frameNumber);
   return stat ? `${stat.size}@${stat.mtimeMs}` : 'absent';
 }
 
 /**
  * fs.Stats of the file that holds one frame, or undefined when it is absent.
+ * @param {string} baseDir - Base directory of the DICOMweb structure
+ * @param {string} studyUID - Study Instance UID
+ * @param {string} seriesUID - Series Instance UID
+ * @param {Object} instanceMetadata - Instance metadata
+ * @param {number} [frameNumber=1] - 1-based frame number
  * @returns {Promise<fs.Stats|undefined>}
  */
 export async function frameFileStat(

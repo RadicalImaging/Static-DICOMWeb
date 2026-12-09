@@ -191,8 +191,7 @@ Record the change in this document.
   `RescaleIntercept` is 0. The values must be equal for all frames. `PixelSpacing` comes from
   the same sources (`readPixelSpacing`). It must be present, and equal for all frames within 1%
   of the smaller spacing. The voxel spacing is [column spacing, row spacing, slice spacing].
-  Colour must be
-  `SamplesPerPixel` 3, `PhotometricInterpretation` `RGB`, `BitsAllocated` 8.
+  Colour must be `SamplesPerPixel` 3, `PhotometricInterpretation` `RGB`, `BitsAllocated` 8.
   - The frames at one position sort by `InstanceNumber`, then by frame number, then by SOP
     Instance UID (`byFrameIndex`). Volume `{n}` takes frame `{n}` of each position. For an
     enhanced multi-frame series with one instance, this is the frame number order (`VOL-U-8`).

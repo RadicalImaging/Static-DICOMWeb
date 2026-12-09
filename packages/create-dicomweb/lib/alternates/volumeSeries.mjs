@@ -224,7 +224,9 @@ export async function generateSeriesVolumeStore({
     `${volumesDir}.old`,
     isWholeStore
   );
-  if (recovered) {
+  if (recovered === 'removed') {
+    log('  removed an incomplete volume store that an interrupted run left');
+  } else if (recovered) {
     log(`  an interrupted volume store swap was found, ${recovered}`);
   }
 

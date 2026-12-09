@@ -6,6 +6,8 @@ import { generateSeriesVolumeStore, sourceKey } from '../lib/alternates/volumeSe
 import { loadFrameCodec } from '../lib/alternates/frameCodec.mjs';
 import { generateFrameRenditions } from '../lib/alternates/frameRenditions.mjs';
 import { FileDicomWebReader } from '../lib/instance/FileDicomWebReader.mjs';
+import { seriesSummary } from '../lib/instance/SeriesSummary.mjs';
+import { transcodeMain } from '../lib/commands/transcodeMain.mjs';
 
 const STUDY_UID = '1.2.3';
 const SERIES_UID = '1.2.3.4';
@@ -148,6 +150,42 @@ describe('generateSeriesVolumeStore', () => {
     );
   });
 
+  // User experience: a crash between the two renames of the swap leaves no series without a store
+  it('completes a whole staged store, and rolls back an incomplete one', async () => {
+    const { seriesDir, series } = writeTree(baseDir);
+    await run(series);
+    const volumes = path.join(seriesDir, 'volumes');
+    const staging = `${volumes}.tmp`;
+    const messages = [];
+    const recover = () =>
+      generateSeriesVolumeStore({
+        baseDir,
+        studyUID: STUDY_UID,
+        seriesUID: SERIES_UID,
+        instanceMetadataArray: series,
+        reader: new FileDicomWebReader(baseDir),
+        codec,
+        chunkSize: 8,
+        log: message => messages.push(message),
+      });
+
+    // Case A: the staging holds every volume, and volumes/ is gone
+    fs.renameSync(volumes, staging);
+    await recover();
+    expect(messages[0]).toMatch(/completed/);
+    expect(fs.existsSync(path.join(volumes, '1', 'zarr.json'))).toBe(true);
+    expect(fs.existsSync(staging)).toBe(false);
+
+    // Case B: the staging has no volume group yet, and the old store waits in volumes.old
+    fs.renameSync(volumes, `${volumes}.old`);
+    fs.mkdirSync(staging);
+    messages.length = 0;
+    const result = await recover();
+    expect(messages[0]).toMatch(/rolled back/);
+    expect(result.reason).toMatch(/already generated/);
+    expect(fs.existsSync(staging)).toBe(false);
+  });
+
   // User experience (CLI-U1): a store that no instance points to is an error, and is not complete
   it('fails, and writes no completion marker, when no instance metadata can get the tag', async () => {
     const { seriesDir, series } = writeTree(baseDir);
@@ -158,6 +196,56 @@ describe('generateSeriesVolumeStore', () => {
     await expect(run(series)).rejects.toThrow(/no instance metadata file got the volume URI/);
     expect(fs.existsSync(path.join(seriesDir, 'volumes', '1', 'zarr.json'))).toBe(true);
     expect(fs.existsSync(path.join(seriesDir, 'volumes', 'complete.json'))).toBe(false);
+  });
+});
+
+// User experience: a crash between the two renames of a frames swap leaves no instance without
+// frames, and the metadata names the transfer syntax of the frames that stay
+describe('transcodeMain recovery', () => {
+  let baseDir;
+  beforeEach(() => {
+    baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcode-'));
+  });
+  afterEach(() => fs.rmSync(baseDir, { recursive: true, force: true }));
+
+  it('completes a whole staged swap, and rolls back an incomplete one', async () => {
+    const { seriesDir } = writeTree(baseDir);
+    fs.writeFileSync(
+      path.join(baseDir, 'studies', STUDY_UID, 'series', 'index.json.gz'),
+      zlib.gzipSync(JSON.stringify([{ '0020000E': { vr: 'UI', Value: [SERIES_UID] } }]))
+    );
+    await seriesSummary(baseDir, STUDY_UID, SERIES_UID, { force: true });
+    const instanceDir = index => path.join(seriesDir, 'instances', `${SERIES_UID}.${index}`);
+    const crash = index =>
+      fs.renameSync(
+        path.join(instanceDir(index), 'frames'),
+        path.join(instanceDir(index), 'frames.replaced')
+      );
+
+    // Case A: every frame is staged, from an earlier run with another target (JPEG-LS near-lossless)
+    const OTHER = '1.2.840.10008.1.2.4.81';
+    crash(0);
+    fs.mkdirSync(path.join(instanceDir(0), 'frames.transcoding'));
+    fs.writeFileSync(
+      path.join(instanceDir(0), 'frames.transcoding', '1.mht'),
+      `--b\r\nContent-Type: image/jls;transfer-syntax=${OTHER}\r\n\r\nxx\r\n--b--`
+    );
+    // Case B: frame 1 is missing from the staging
+    crash(1);
+    fs.mkdirSync(path.join(instanceDir(1), 'frames.transcoding'));
+
+    const summary = await transcodeMain(STUDY_UID, { dicomdir: baseDir });
+
+    const [entry] = summary.series;
+    expect(entry.transcoded.map(({ instanceUid }) => instanceUid)).toContain(`${SERIES_UID}.1`);
+    for (const index of [0, 1]) {
+      expect(fs.readdirSync(instanceDir(index)).sort()).toEqual(['frames', 'metadata.gz']);
+    }
+    const seriesMetadata = readGzJson(path.join(seriesDir, 'metadata.gz'));
+    const syntaxOf = uid =>
+      seriesMetadata.find(metadata => metadata['00080018'].Value[0] === uid)['00083002'].Value[0];
+    expect(syntaxOf(`${SERIES_UID}.0`)).toBe(OTHER);
+    expect(syntaxOf(`${SERIES_UID}.1`)).toBe('1.2.840.10008.1.2.4.80');
   });
 });
 

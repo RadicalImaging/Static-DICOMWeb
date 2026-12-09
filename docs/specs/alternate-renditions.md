@@ -70,6 +70,6 @@ implementation requirement cites the user requirements that it satisfies.
 - **ALT-U-9** `transcode` does not change a colour instance, or an instance that is already
   compressed. When `transcode` cannot encode all frames of an instance, the frames of that
   instance stay as they were. When `transcode` stops during the replacement of the frames of an
-  instance (for example, the process crashes), the next run completes the replacement or puts the
-  old frames back. No instance stays without frames. The exit code is 1 when `transcode` cannot read or encode an
-  instance (CLI-U1).
+  instance (for example, the process crashes), the next run of `transcode` completes the
+  replacement or puts the old frames back. No instance stays without frames. The exit code is 1
+  when `transcode` cannot read or encode an instance (CLI-U1).
