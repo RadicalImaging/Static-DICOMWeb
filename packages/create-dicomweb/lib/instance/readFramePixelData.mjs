@@ -1,7 +1,67 @@
+import fs from 'fs';
 import path from 'path';
 import { Tags, readBulkData } from '@radicalimaging/static-wado-util';
 
 const { getValue } = Tags;
+
+/**
+ * Where the pixel data of an instance is: a directory and a name, and whether the name holds one
+ * file for each frame (`{name}/{frame}.mht`). See readFramePixelData for the URI forms.
+ * @returns {{dir: string, name: string, perFrame: boolean}}
+ */
+function frameLocation(baseDir, studyUID, seriesUID, instanceMetadata) {
+  const pixelData = instanceMetadata[Tags.PixelData];
+  if (!pixelData) {
+    throw new Error('No PixelData found in instance metadata');
+  }
+  const bulkDataURI = pixelData.BulkDataURI;
+  if (!bulkDataURI) {
+    throw new Error('No BulkDataURI found in PixelData');
+  }
+
+  const seriesDir = path.join(baseDir, `studies/${studyUID}`, `series/${seriesUID}`);
+  if (bulkDataURI.indexOf('frames') === -1) {
+    return { dir: seriesDir, name: bulkDataURI, perFrame: false };
+  }
+  const isSeriesRelative = bulkDataURI.startsWith('./instances/');
+  if (!isSeriesRelative && !getValue(instanceMetadata, Tags.SOPInstanceUID)) {
+    throw new Error(
+      'No SOPInstanceUID in instance metadata; cannot resolve instance-relative frames path'
+    );
+  }
+  return {
+    dir: isSeriesRelative
+      ? seriesDir
+      : path.join(seriesDir, 'instances', getValue(instanceMetadata, Tags.SOPInstanceUID)),
+    name: isSeriesRelative ? bulkDataURI : './frames',
+    perFrame: true,
+  };
+}
+
+/**
+ * Size and modification time of the file that holds one frame, as `{size}@{mtimeMs}`, or
+ * `absent`. A changed frame file gives a different stamp.
+ * @returns {Promise<string>}
+ */
+export async function frameFileStamp(
+  baseDir,
+  studyUID,
+  seriesUID,
+  instanceMetadata,
+  frameNumber = 1
+) {
+  const { dir, name, perFrame } = frameLocation(baseDir, studyUID, seriesUID, instanceMetadata);
+  const file = path.join(dir, perFrame ? `${name}/${frameNumber}.mht` : name);
+  for (const candidate of [`${file}.gz`, file]) {
+    try {
+      const { size, mtimeMs } = await fs.promises.stat(candidate);
+      return `${size}@${mtimeMs}`;
+    } catch {
+      // try the next name
+    }
+  }
+  return 'absent';
+}
 
 /**
  * Reads one frame's pixel data out of a DICOMweb tree.
@@ -27,34 +87,10 @@ export async function readFramePixelData(
   frameNumber = 1
 ) {
   const pixelData = instanceMetadata[Tags.PixelData];
-
-  if (!pixelData) {
-    throw new Error('No PixelData found in instance metadata');
-  }
-
-  const bulkDataURI = pixelData.BulkDataURI;
-  if (!bulkDataURI) {
-    throw new Error('No BulkDataURI found in PixelData');
-  }
-
-  const seriesDir = path.join(baseDir, `studies/${studyUID}`, `series/${seriesUID}`);
-
-  let bulkData;
-  if (bulkDataURI.indexOf('frames') !== -1) {
-    const isSeriesRelative = bulkDataURI.startsWith('./instances/');
-    if (!isSeriesRelative && !getValue(instanceMetadata, Tags.SOPInstanceUID)) {
-      throw new Error(
-        'No SOPInstanceUID in instance metadata; cannot resolve instance-relative frames path'
-      );
-    }
-    const frameBaseDir = isSeriesRelative
-      ? seriesDir
-      : path.join(seriesDir, 'instances', getValue(instanceMetadata, Tags.SOPInstanceUID));
-    const frameBaseName = isSeriesRelative ? bulkDataURI : './frames';
-    bulkData = await readBulkData(frameBaseDir, frameBaseName, frameNumber);
-  } else {
-    bulkData = await readBulkData(seriesDir, bulkDataURI);
-  }
+  const { dir, name, perFrame } = frameLocation(baseDir, studyUID, seriesUID, instanceMetadata);
+  const bulkData = perFrame
+    ? await readBulkData(dir, name, frameNumber)
+    : await readBulkData(dir, name);
 
   if (!bulkData) {
     throw new Error(`Failed to read bulk data for frame ${frameNumber}`);

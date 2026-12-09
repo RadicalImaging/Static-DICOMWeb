@@ -95,14 +95,20 @@ export function encodeShard(chunks) {
 /**
  * Inner codec chain of a grayscale chunk (z, y, x): the packing, then lossless JPEG-LS.
  * `z-minor` puts row y*Z+z of the 2D image, `plane-major` puts row z*Y+y.
+ * JPEG-LS has no signed samples, so signed data goes into the codestream as its two's complement
+ * bits, and `signed: 'twos-complement'` tells the decoder to read them back as signed.
  * @param {string} order - 'z-minor' or 'plane-major'
+ * @param {boolean} [signed] - The array data type is signed (`int8`, `int16`)
  * @returns {Object[]}
  */
-export function grayscaleCodecs(order) {
+export function grayscaleCodecs(order, signed = false) {
   return [
     ...(order === 'z-minor' ? [{ name: 'transpose', configuration: { order: [1, 0, 2] } }] : []),
     { name: 'reshape', configuration: { shape: [[0, 1], [2]] } },
-    { name: 'jpegls', configuration: { near: 0 } },
+    {
+      name: 'jpegls',
+      configuration: signed ? { near: 0, signed: 'twos-complement' } : { near: 0 },
+    },
   ];
 }
 
@@ -136,7 +142,7 @@ export function colourCodecs() {
  * Array metadata (`{level}/zarr.json`) of one level.
  * @param {Object} params
  * @param {number[]} params.shape - Array shape, (z, y, x) or (c, z, y, x)
- * @param {string} params.dataType - 'uint8' or 'uint16'
+ * @param {string} params.dataType - 'uint8', 'uint16', 'int8' or 'int16'
  * @param {number[]} params.shardShape - Outer chunk (shard) shape
  * @param {number[]} params.chunkShape - Inner chunk shape
  * @param {Object[]} params.codecs - Inner codec chain

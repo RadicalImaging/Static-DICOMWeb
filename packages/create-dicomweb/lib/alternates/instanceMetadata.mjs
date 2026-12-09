@@ -36,6 +36,22 @@ export function setVolumeUri(instanceMetadata, uri) {
 }
 
 /**
+ * Removes the volume URI from an instance's metadata. The private creator stays, because the
+ * block also holds other attributes.
+ * @param {Object} instanceMetadata - Instance metadata, mutated in place
+ * @returns {boolean} - True when the metadata changed
+ */
+export function clearVolumeUri(instanceMetadata) {
+  const creatorTag = findPrivateCreatorTag(instanceMetadata, PRIVATE_CREATOR);
+  const tag = creatorTag && `${creatorTag.slice(0, 4)}${creatorTag.slice(6)}E0`;
+  if (!tag || !(tag in instanceMetadata)) {
+    return false;
+  }
+  delete instanceMetadata[tag];
+  return true;
+}
+
+/**
  * Updates the transfer syntax an instance's frames are stored in.
  *
  * AvailableTransferSyntaxUID (0008,3002) is what this tree records for frame encoding, and it

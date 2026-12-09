@@ -81,26 +81,28 @@ describe('generateSeriesVolumeStore', () => {
   });
   afterEach(() => fs.rmSync(baseDir, { recursive: true, force: true }));
 
+  const run = instanceMetadataArray =>
+    generateSeriesVolumeStore({
+      baseDir,
+      studyUID: STUDY_UID,
+      seriesUID: SERIES_UID,
+      instanceMetadataArray,
+      reader: new FileDicomWebReader(baseDir),
+      codec,
+      chunkSize: 8,
+      log: () => {},
+    });
+  const instanceFile = (seriesDir, index) =>
+    path.join(seriesDir, 'instances', `${SERIES_UID}.${index}`, 'metadata.gz');
+
   it('tags the instances on the first run, and does not rewrite the store on a rerun', async () => {
     const { seriesDir, series } = writeTree(baseDir);
-    const run = () =>
-      generateSeriesVolumeStore({
-        baseDir,
-        studyUID: STUDY_UID,
-        seriesUID: SERIES_UID,
-        instanceMetadataArray: series,
-        reader: new FileDicomWebReader(baseDir),
-        codec,
-        chunkSize: 8,
-        log: () => {},
-      });
 
-    const first = await run();
+    const first = await run(series);
     expect(first.generated).toBe(true);
     const uri = `series/${SERIES_UID}/volumes/1/zarr.json`;
     for (let index = 0; index < SLICES; index++) {
-      const file = path.join(seriesDir, 'instances', `${SERIES_UID}.${index}`, 'metadata.gz');
-      const [instance] = [readGzJson(file)].flat();
+      const [instance] = [readGzJson(instanceFile(seriesDir, index))].flat();
       expect(volumeUri(instance)).toBe(uri);
     }
     const seriesMetadata = readGzJson(path.join(seriesDir, 'metadata.gz'));
@@ -108,9 +110,47 @@ describe('generateSeriesVolumeStore', () => {
 
     const groupFile = path.join(seriesDir, 'volumes', '1', 'zarr.json');
     const before = fs.statSync(groupFile).mtimeMs;
-    const second = await run();
+    const marker = JSON.parse(fs.readFileSync(path.join(seriesDir, 'volumes', 'complete.json')));
+    expect(marker).toMatchObject({ volumeCount: 1, taggedInstances: SLICES });
+    const second = await run(series);
     expect(second.generated).toBe(false);
     expect(second.reason).toMatch(/already generated/);
     expect(fs.statSync(groupFile).mtimeMs).toBe(before);
+
+    // A changed frame file (same SOP Instance UID) makes the store stale
+    const frame = path.join(seriesDir, 'instances', `${SERIES_UID}.3`, 'frames', '1.mht');
+    fs.utimesSync(frame, new Date(), new Date(Date.now() + 60000));
+    expect((await run(series)).generated).toBe(true);
+  });
+
+  // User experience: a series that is no longer eligible loses its old store and the volume URI
+  it('removes the store and the volume URI when the series becomes ineligible', async () => {
+    const { seriesDir, series } = writeTree(baseDir);
+    await run(series);
+    const tagged = readGzJson(path.join(seriesDir, 'metadata.gz'));
+    tagged[5]['00200037'] = { vr: 'DS', Value: [0, 1, 0, 0, 0, 1] };
+
+    const result = await run(tagged);
+
+    expect(result.generated).toBe(false);
+    expect(fs.existsSync(path.join(seriesDir, 'volumes'))).toBe(false);
+    for (let index = 0; index < SLICES; index++) {
+      expect(volumeUri([readGzJson(instanceFile(seriesDir, index))].flat()[0])).toBeUndefined();
+    }
+    expect(readGzJson(path.join(seriesDir, 'metadata.gz')).map(volumeUri)).toEqual(
+      Array(SLICES).fill(undefined)
+    );
+  });
+
+  // User experience (CLI-U1): a store that no instance points to is an error, and is not complete
+  it('fails, and writes no completion marker, when no instance metadata can get the tag', async () => {
+    const { seriesDir, series } = writeTree(baseDir);
+    for (let index = 0; index < SLICES; index++) {
+      fs.rmSync(instanceFile(seriesDir, index));
+    }
+
+    await expect(run(series)).rejects.toThrow(/no instance metadata file got the volume URI/);
+    expect(fs.existsSync(path.join(seriesDir, 'volumes', '1', 'zarr.json'))).toBe(true);
+    expect(fs.existsSync(path.join(seriesDir, 'volumes', 'complete.json'))).toBe(false);
   });
 });

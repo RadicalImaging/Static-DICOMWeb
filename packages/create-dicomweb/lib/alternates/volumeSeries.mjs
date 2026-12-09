@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { Tags } from '@radicalimaging/static-wado-util';
 import { FileDicomWebWriter } from '../instance/FileDicomWebWriter.mjs';
-import { readFrameBytes } from '../instance/readFramePixelData.mjs';
+import { frameFileStamp, readFrameBytes } from '../instance/readFramePixelData.mjs';
 import { seriesSummary } from '../instance/SeriesSummary.mjs';
 import {
   JLS_LOSSLESS_TRANSFER_SYNTAX_UID,
@@ -25,7 +25,13 @@ import {
   shardKey,
 } from './zarrFormat.mjs';
 import { encodeJpegXLLossless } from './jpegxlCodec.mjs';
-import { readInstanceMetadata, setVolumeUri, writeInstanceMetadata } from './instanceMetadata.mjs';
+import {
+  ZARR_VOLUME_URI,
+  clearVolumeUri,
+  readInstanceMetadata,
+  setVolumeUri,
+  writeInstanceMetadata,
+} from './instanceMetadata.mjs';
 
 const { getValue } = Tags;
 
@@ -34,6 +40,12 @@ export const VOLUMES_DIRECTORY = 'volumes';
 
 /** Name of the Zarr metadata file of a group or an array */
 export const ZARR_JSON = 'zarr.json';
+
+/** Marker of a complete store, written last: `volumes/complete.json` */
+export const COMPLETE_JSON = 'complete.json';
+
+/** The writer writes a new store here, then renames it to `volumes/` */
+const STAGING_DIRECTORY = `${VOLUMES_DIRECTORY}.tmp`;
 
 /**
  * Packing order of a grayscale level: `z-minor` when the slice spacing is at most sqrt(2) times
@@ -46,13 +58,16 @@ export function chooseOrder([sx, sy, sz]) {
 }
 
 /**
- * Key of the source data of a series: a SHA-256 of the SOP Instance UID and frame number of each
- * frame. A new or removed instance changes it.
- * @param {Object[]} frames - geometry.frames
+ * Key of the source data of a series: a SHA-256 of the SOP Instance UID, the frame number and the
+ * frame file stamp (size and modification time) of each frame. A new, removed or changed instance
+ * changes it.
+ * @param {Object[]} frames - geometry.frames, each with `fileStamp`
  * @returns {string}
  */
 export function sourceKey(frames) {
-  const entries = frames.map(frame => `${frame.instanceUid}/${frame.frameNumber}`).sort();
+  const entries = frames
+    .map(frame => `${frame.instanceUid}/${frame.frameNumber} ${frame.fileStamp ?? ''}`)
+    .sort();
   return crypto.createHash('sha256').update(entries.join('\n')).digest('hex');
 }
 
@@ -94,6 +109,7 @@ export async function writeVolumeStore({
   }
   const levels = plan.filter(level => level.store);
   const samples = colour ? 3 : 1;
+  const { model, toSampleValues } = storeValueModel(attributes);
   const orderOf = level => (colour ? CHUNK_ORDER_PLANE_MAJOR : chooseOrder(level.spacing));
 
   const encodeChunk = (level, packed) => {
@@ -116,9 +132,9 @@ export async function writeVolumeStore({
     plan,
     frames: volume.frames,
     samples,
-    model: toPixelValueModel(attributes),
+    model,
     ArrayType: colour ? Uint8Array : pixelArrayType(attributes),
-    readPlane,
+    readPlane: async frame => toSampleValues(await readPlane(frame)),
     orderOf,
     encodeChunk,
     writeShard: ({ level, indices, chunks }) =>
@@ -126,8 +142,8 @@ export async function writeVolumeStore({
     onProgress,
   });
 
-  // JPEG-LS has no signed mode: signed samples are stored as their 16 bit pattern
-  const dataType = colour || attributes.bitsAllocated === 8 ? 'uint8' : 'uint16';
+  const signed = !colour && attributes.signed;
+  const dataType = colour ? 'uint8' : `${signed ? 'int' : 'uint'}${attributes.bitsAllocated}`;
   const withChannel = shape => (colour ? [3, ...shape] : shape);
   for (const [index, level] of levels.entries()) {
     const [cx, cy, cz] = level.chunkSize;
@@ -137,7 +153,7 @@ export async function writeVolumeStore({
       dataType,
       shardShape: withChannel([cz * kz, cy * ky, cx * kx]),
       chunkShape: withChannel([cz, cy, cx]),
-      codecs: colour ? colourCodecs() : grayscaleCodecs(orderOf(level)),
+      codecs: colour ? colourCodecs() : grayscaleCodecs(orderOf(level), signed),
     });
     await writeFile(`${index}/${ZARR_JSON}`, toJsonBytes(metadata));
   }
@@ -191,27 +207,46 @@ export async function generateSeriesVolumeStore({
   log,
 }) {
   const seriesPath = reader.getSeriesPath(studyUID, seriesUID);
-  const volumesDir = path.join(baseDir, seriesPath, VOLUMES_DIRECTORY);
+  const seriesDir = path.join(baseDir, seriesPath);
+  const volumesDir = path.join(seriesDir, VOLUMES_DIRECTORY);
+  const instances = { baseDir, studyUID, seriesUID, instanceMetadataArray, reader };
 
   const geometry = buildSeriesGeometry(instanceMetadataArray);
   if (!geometry.eligible) {
+    // A store of an earlier, eligible form of the series no longer agrees with the frames
+    const hadStore = fs.existsSync(volumesDir);
+    await fs.promises.rm(volumesDir, { recursive: true, force: true });
+    const { changed } = await updateInstances({
+      ...instances,
+      select: metadata => getValue(metadata, ZARR_VOLUME_URI) !== undefined,
+      update: clearVolumeUri,
+    });
+    if (hadStore || changed > 0) {
+      await seriesSummary(baseDir, studyUID, seriesUID, { force: true });
+      log(`  removed the volume store and the volume URI of ${changed} instance(s)`);
+    }
     return { generated: false, reason: geometry.reason };
   }
 
+  for (const frame of geometry.frames) {
+    frame.fileStamp = await frameFileStamp(
+      baseDir,
+      studyUID,
+      seriesUID,
+      frame.instanceMetadata,
+      frame.frameNumber
+    );
+  }
   const key = sourceKey(geometry.frames);
-  const existing = await reader.readJsonFile(`${seriesPath}/${VOLUMES_DIRECTORY}/1`, ZARR_JSON);
-  if (existing) {
-    if (existing.attributes?.dicom?.sourceKey === key && !force) {
-      return { generated: false, reason: 'already generated (pass --force to regenerate)' };
-    }
-    if (existing.attributes?.dicom?.sourceKey !== key) {
-      log('  the volume store is stale (the instances changed), regenerating');
-    }
+  const complete = await readJson(path.join(volumesDir, COMPLETE_JSON));
+  if (complete?.sourceKey === key && !force) {
+    return { generated: false, reason: 'already generated (pass --force to regenerate)' };
   }
-  if (fs.existsSync(volumesDir)) {
-    // A regenerated store can have fewer levels or shards, and leftovers would contradict it
-    await fs.promises.rm(volumesDir, { recursive: true, force: true });
+  if (complete && complete.sourceKey !== key) {
+    log('  the volume store is stale (the instances changed), regenerating');
   }
+  const stagingDir = path.join(seriesDir, STAGING_DIRECTORY);
+  await fs.promises.rm(stagingDir, { recursive: true, force: true });
 
   const { attributes, colour } = geometry;
   const ArrayType = colour ? Uint8Array : pixelArrayType(attributes);
@@ -280,7 +315,7 @@ export async function generateSeriesVolumeStore({
   let chunksWritten = 0;
   let levels;
   for (const [index, volume] of geometry.volumes.entries()) {
-    const volumePath = `${VOLUMES_DIRECTORY}/${index + 1}`;
+    const volumePath = `${STAGING_DIRECTORY}/${index + 1}`;
     const writeFile = async (relativePath, data) => {
       const parts = `${volumePath}/${relativePath}`.split('/');
       const filename = parts.pop();
@@ -319,49 +354,119 @@ export async function generateSeriesVolumeStore({
     }
   }
 
+  await replaceDirectory(stagingDir, volumesDir);
+
   const uri = `series/${seriesUID}/${VOLUMES_DIRECTORY}/1/${ZARR_JSON}`;
-  const tagged = await tagInstances({
-    baseDir,
-    studyUID,
-    seriesUID,
-    instanceMetadataArray,
-    reader,
-    uri,
+  const { found: tagged } = await updateInstances({
+    ...instances,
+    update: metadata => setVolumeUri(metadata, uri),
   });
   // Rebuild the series metadata from the instance files. force: the instance set did not change,
   // so without it seriesSummary keeps the old series metadata.
   await seriesSummary(baseDir, studyUID, seriesUID, { force: true });
+  if (tagged === 0) {
+    // CLI-U1: no client can find a store that no instance points to. No marker, so a rerun retries.
+    throw new Error(`no instance metadata file got the volume URI ${uri}`);
+  }
+  await fs.promises.writeFile(
+    path.join(volumesDir, COMPLETE_JSON),
+    toJsonBytes({ sourceKey: key, volumeCount: geometry.volumes.length, taggedInstances: tagged })
+  );
   log(`  wrote ${chunksWritten} chunks, tagged ${tagged} instance(s) with ${uri}`);
 
   return { generated: true, levels, chunksWritten };
 }
 
 /**
- * Adds the volume URI private attribute to every instance of the series.
- * @param {Object} params - Tagging parameters
- * @returns {Promise<number>} - Number of instances whose metadata changed
+ * The value model of the store, and the step that turns a decoded frame into store values. The
+ * store keeps sample values: BitsStored, HighBit and PixelRepresentation are applied once, when
+ * a frame is read, so a signed sample is sign-extended at every level (`int16` -1000, also for
+ * BitsStored 12). The box average then works on the values directly.
+ * @param {Object} attributes - Image attributes
+ * @returns {{model: Object, toSampleValues: (plane: ArrayBufferView) => ArrayBufferView}}
  */
-async function tagInstances({ baseDir, studyUID, seriesUID, instanceMetadataArray, reader, uri }) {
+export function storeValueModel(attributes) {
+  const source = toPixelValueModel(attributes);
+  if (source.isIdentity) {
+    return { model: source, toSampleValues: plane => plane };
+  }
+  const identity = value => value;
+  return {
+    model: { ...source, isIdentity: true, normalize: identity, pack: identity },
+    toSampleValues: plane => {
+      for (let i = 0; i < plane.length; i++) {
+        plane[i] = source.normalize(plane[i]);
+      }
+      return plane;
+    },
+  };
+}
+
+/**
+ * Puts the new store in place of the old one with two renames, so the volume URI of the
+ * instances points to a missing file only between the renames.
+ * @param {string} stagingDir - The new store
+ * @param {string} targetDir - `volumes/`
+ */
+async function replaceDirectory(stagingDir, targetDir) {
+  const retiredDir = `${targetDir}.old`;
+  await fs.promises.rm(retiredDir, { recursive: true, force: true });
+  if (fs.existsSync(targetDir)) {
+    await fs.promises.rename(targetDir, retiredDir);
+  }
+  await fs.promises.rename(stagingDir, targetDir);
+  await fs.promises.rm(retiredDir, { recursive: true, force: true });
+}
+
+/**
+ * Applies `update` to the metadata file of each selected instance of the series.
+ * @param {Object} params - Update parameters
+ * @param {(metadata: Object) => boolean} [params.select] - Picks instances by the series metadata
+ * @param {(metadata: Object) => boolean} params.update - Changes the metadata, true when changed
+ * @returns {Promise<{found: number, changed: number}>} - Instance files read, and files written
+ */
+async function updateInstances({
+  baseDir,
+  studyUID,
+  seriesUID,
+  instanceMetadataArray,
+  reader,
+  select = () => true,
+  update,
+}) {
+  let found = 0;
   let changed = 0;
   for (const seriesLevelMetadata of instanceMetadataArray) {
     const instanceUid = getValue(seriesLevelMetadata, Tags.SOPInstanceUID);
-    if (!instanceUid) {
+    if (!instanceUid || !select(seriesLevelMetadata)) {
       continue;
     }
     // The instance's own file is the source of truth; the series level copy has rewritten
     // BulkDataURIs and would put series relative paths into the instance file if written back.
     const metadata = await readInstanceMetadata(reader, studyUID, seriesUID, instanceUid);
     if (!metadata) {
-      console.warn(`No instance metadata for ${instanceUid}, cannot record the volume URI`);
+      console.warn(`No instance metadata for ${instanceUid}, cannot update the volume URI`);
       continue;
     }
-    if (!setVolumeUri(metadata, uri)) {
-      continue;
+    found += 1;
+    if (update(metadata)) {
+      await writeInstanceMetadata({ baseDir, studyUID, seriesUID, instanceUid, metadata });
+      changed += 1;
     }
-    await writeInstanceMetadata({ baseDir, studyUID, seriesUID, instanceUid, metadata });
-    changed += 1;
   }
-  return changed;
+  return { found, changed };
+}
+
+/**
+ * @param {string} file - JSON file
+ * @returns {Promise<Object|undefined>} - The parsed file, or undefined when absent or not JSON
+ */
+async function readJson(file) {
+  try {
+    return JSON.parse(await fs.promises.readFile(file, 'utf8'));
+  } catch {
+    return undefined;
+  }
 }
 
 /**

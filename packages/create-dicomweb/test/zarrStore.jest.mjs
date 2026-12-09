@@ -38,7 +38,7 @@ function makeVolume(ArrayType, channels, modulo) {
 }
 
 /** Writes a store with the real writer and returns its files */
-async function writeStore({ source, colour, spacing, codec }) {
+async function writeStore({ source, colour, spacing, codec, grayscale = {} }) {
   const [sx, sy, sz] = SIZE;
   const area = sx * sy;
   const frames = Array.from({ length: sz }, (_, z) => ({
@@ -67,6 +67,7 @@ async function writeStore({ source, colour, spacing, codec }) {
             signed: false,
             samplesPerPixel: 1,
             photometricInterpretation: 'MONOCHROME2',
+            ...grayscale,
           },
       colour,
       sizeZ: sz,
@@ -102,7 +103,8 @@ async function readLevel(files, level, decode) {
   const shard = meta.chunk_grid.configuration.chunk_shape;
   const { chunk_shape: chunk, codecs } = meta.codecs[0].configuration;
   const perm = codecs.find(entry => entry.name === 'transpose')?.configuration.order;
-  const out = new (meta.data_type === 'uint8' ? Uint8Array : Uint16Array)(product(shape));
+  const types = { uint8: Uint8Array, uint16: Uint16Array, int16: Int16Array };
+  const out = new types[meta.data_type](product(shape));
   const perShard = shard.map((s, i) => s / chunk[i]);
   const shardGrid = shape.map((s, i) => Math.ceil(s / shard[i]));
   const strides = shape.map((_, i) => product(shape.slice(i + 1)));
@@ -133,7 +135,10 @@ async function readLevel(files, level, decode) {
         (_, i) => Math.floor(n / product(perShard.slice(i + 1))) % perShard[i]
       );
       const origin = inner.map((k, i) => shardIndex[i] * shard[i] + k * chunk[i]);
-      const decoded = await decode(bytes.subarray(Number(offset), Number(offset + nbytes)), imageShape);
+      const decoded = await decode(
+        bytes.subarray(Number(offset), Number(offset + nbytes)),
+        imageShape
+      );
       for (let j = 0; j < product(chunk); j++) {
         const m = chunk.map((_, i) => Math.floor(j / product(chunk.slice(i + 1))) % chunk[i]);
         const at = m.map((v, i) => origin[i] + v);
@@ -178,6 +183,37 @@ describe('volume store', () => {
     const group = JSON.parse(Buffer.from(files.get('zarr.json')).toString());
     const levels = [...files.keys()].filter(key => /^\d+\/zarr\.json$/.test(key));
     expect(group.attributes.ome.multiscales[0].datasets).toHaveLength(levels.length);
+  });
+
+  // API: signed data is int16 with true values at every level, also for BitsStored 12 (VOL-I-3)
+  it('stores signed 12-bit data as int16 values at every level', async () => {
+    const [sx] = SIZE;
+    const values = makeVolume(Int16Array, 1, 4096).map((v, i) => (i % sx < 10 ? -1000 : v - 2048));
+    // The frames hold the 12-bit pattern with no sign extension: -1000 is 3096
+    const source = values.map(v => v & 0xfff);
+    const grayscale = { bitsStored: 12, highBit: 11, pixelRepresentation: 1, signed: true };
+    const files = await writeStore({ source, colour: false, spacing: [1, 1, 1], codec, grayscale });
+    const decode = async (bytes, [rows, columns]) => {
+      const raw = await codec.decodeFrameToBytes(
+        bytes,
+        { rows, columns, bitsAllocated: 16, samplesPerPixel: 1, signed: true },
+        codec.JLS_LOSSLESS_TRANSFER_SYNTAX_UID
+      );
+      return new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+    };
+
+    const level0 = await readLevel(files, 0, decode);
+    const level1 = await readLevel(files, 1, decode);
+
+    expect(level0.meta.data_type).toBe('int16');
+    expect(level0.meta.codecs[0].configuration.codecs.at(-1).configuration).toEqual({
+      near: 0,
+      signed: 'twos-complement',
+    });
+    expect(Array.from(level0.data)).toEqual(Array.from(values));
+    const [, , x1] = level1.meta.shape;
+    const left = Array.from(level1.data).filter((_, i) => i % x1 < 5);
+    expect(new Set(left)).toEqual(new Set([-1000]));
   });
 
   // API: the colour store (c, z, y, x) is lossless through JPEG XL
