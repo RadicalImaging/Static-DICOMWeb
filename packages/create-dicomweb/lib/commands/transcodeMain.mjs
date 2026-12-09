@@ -40,11 +40,10 @@ const TRANSCODE_TARGETS = {
  * @param {string} options.dicomdir - Base directory of the DICOMweb structure
  * @param {string} [options.seriesUid] - Restrict to one series
  * @param {string} [options.to='jls'] - Target encoding
- * @param {boolean} [options.force] - Re-transcode instances already in the target syntax
  * @returns {Promise<Object>} - Summary of what was transcoded and skipped
  */
 export async function transcodeMain(studyUID, options = {}) {
-  const { dicomdir, seriesUid, to = 'jls', force = false } = options;
+  const { dicomdir, seriesUid, to = 'jls' } = options;
 
   if (!dicomdir) {
     throw new Error('dicomdir option is required');
@@ -95,7 +94,6 @@ export async function transcodeMain(studyUID, options = {}) {
         reader,
         codec,
         targetTransferSyntaxUid,
-        force,
       })
     );
   }
@@ -121,7 +119,6 @@ async function transcodeSeries({
   reader,
   codec,
   targetTransferSyntaxUid,
-  force,
 }) {
   const seriesPath = reader.getSeriesPath(studyUID, seriesUID);
   const instanceMetadataArray = await reader.readJsonFile(seriesPath, 'metadata');
@@ -153,10 +150,12 @@ async function transcodeSeries({
       ));
     } catch (error) {
       skipped.push({ instanceUid, reason: `could not read frame 1: ${error.message}` });
+      console.warn(`  ${instanceUid}: could not read frame 1: ${error.message}`);
+      process.exitCode = 1; // CLI-U1: an input that the tool cannot read is not processed
       continue;
     }
 
-    if (sourceTransferSyntaxUid === targetTransferSyntaxUid && !force) {
+    if (sourceTransferSyntaxUid === targetTransferSyntaxUid) {
       skipped.push({ instanceUid, reason: `already ${targetTransferSyntaxUid}` });
       continue;
     }

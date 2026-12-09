@@ -399,13 +399,11 @@ program
   .option('--dicomdir <path>', 'Base directory path where DICOMweb structure is located', '~/dicomweb')
   .option('--series-uid <seriesUID>', 'Specific Series Instance UID to process (if not provided, processes all series in the study)')
   .option('--to <target>', 'Target encoding; only jls is supported', 'jls')
-  .option('--force', 'Re-transcode instances already in the target syntax')
   .action(async (studyUID, options) => {
     updateVerboseLog();
     const transcodeOptions = {
       dicomdir: handleHomeRelative(options.dicomdir),
       to: options.to,
-      force: !!options.force,
     };
     if (options.seriesUid) {
       transcodeOptions.seriesUid = options.seriesUid;

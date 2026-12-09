@@ -232,7 +232,7 @@ relative URI `series/{seriesUID}/volumes/1/zarr.json`.
 ## Transcoding the primary frames
 
 ```bash
-createdicomweb transcode <studyUID> [--dicomdir <path>] [--series-uid <uid>] [--to jls] [--force]
+createdicomweb transcode <studyUID> [--dicomdir <path>] [--series-uid <uid>] [--to jls]
 ```
 
 Rewrites `frames/` from uncompressed (`1.2.840.10008.1.2`, `.1.2.1`, `.1.2.2`, `.1.2.1.99`) to
