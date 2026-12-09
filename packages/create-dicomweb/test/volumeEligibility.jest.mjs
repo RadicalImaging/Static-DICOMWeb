@@ -33,6 +33,7 @@ function instance({
     '00200032': { vr: 'DS', Value: [x, y, z] },
     '00200037': { vr: 'DS', Value: orientation },
     '00083002': { Value: ['1.2.840.10008.1.2.1'] },
+    '7FE00010': { vr: 'OW', BulkDataURI: './frames' },
   };
   if (numberOfFrames !== undefined) {
     metadata['00280008'] = { vr: 'IS', Value: [numberOfFrames] };
@@ -80,6 +81,37 @@ describe('chunk eligibility', () => {
 
     expect(geometry.eligible).toBe(false);
     expect(geometry.reason).toMatch(/third index is temporal/);
+  });
+
+  it('rejects a series whose instances differ in PixelRepresentation', () => {
+    const instances = stack(20);
+    instances[5]['00280103'].Value = [1];
+    const geometry = buildSeriesGeometry(instances);
+
+    expect(geometry.eligible).toBe(false);
+    expect(geometry.reason).toMatch(/pixelRepresentation differs/);
+  });
+
+  it('rejects a multi-frame instance that is not stored per frame', () => {
+    const multiframe = instance({ z: 0, index: 1, numberOfFrames: 20 });
+    multiframe['7FE00010'].BulkDataURI = '../../bulkdata/ab/cd';
+    const geometry = buildSeriesGeometry([multiframe]);
+
+    expect(geometry.eligible).toBe(false);
+    expect(geometry.reason).toMatch(/not stored per frame/);
+  });
+
+  it('groups co-located frames whose positions differ only by rounding', () => {
+    const instances = [];
+    for (let z = 0; z < 20; z++) {
+      instances.push(instance({ z: z * 10, index: 2 * z }));
+      instances.push(instance({ z: z * 10 + 0.0001, index: 2 * z + 1 }));
+    }
+    const geometry = buildSeriesGeometry(instances);
+
+    expect(geometry.eligible).toBe(true);
+    expect(geometry.sizeZ).toBe(20);
+    expect(geometry.nonSpatialSize).toBe(2);
   });
 
   it('rejects irregular slice spacing', () => {

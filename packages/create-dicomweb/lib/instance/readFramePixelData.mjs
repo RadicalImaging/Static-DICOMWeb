@@ -20,7 +20,7 @@ function frameLocation(baseDir, studyUID, seriesUID, instanceMetadata) {
   }
 
   const seriesDir = path.join(baseDir, `studies/${studyUID}`, `series/${seriesUID}`);
-  if (bulkDataURI.indexOf('frames') === -1) {
+  if (!isStoredPerFrame(instanceMetadata)) {
     return { dir: seriesDir, name: bulkDataURI, perFrame: false };
   }
   const isSeriesRelative = bulkDataURI.startsWith('./instances/');
@@ -36,6 +36,16 @@ function frameLocation(baseDir, studyUID, seriesUID, instanceMetadata) {
     name: isSeriesRelative ? bulkDataURI : './frames',
     perFrame: true,
   };
+}
+
+/**
+ * Tells whether the pixel data of an instance is stored as one file for each frame, and not as
+ * one bulkdata file for all of the frames.
+ * @param {Object} instanceMetadata - Instance metadata
+ * @returns {boolean}
+ */
+export function isStoredPerFrame(instanceMetadata) {
+  return instanceMetadata[Tags.PixelData]?.BulkDataURI?.includes('frames') === true;
 }
 
 /**
@@ -109,6 +119,9 @@ export async function readFramePixelData(
 
 /**
  * Reads one frame as a Uint8Array of the bytes as stored (codestream or native pixels).
+ *
+ * A multi-frame instance must be stored per frame: one bulkdata file holds every frame, and this
+ * function does not slice it, so it refuses the read and does not return the wrong frame.
  * @param {string} baseDir - Base directory for the DICOMweb structure
  * @param {string} studyUID - Study Instance UID
  * @param {string} seriesUID - Series Instance UID
@@ -123,6 +136,10 @@ export async function readFrameBytes(
   instanceMetadata,
   frameNumber = 1
 ) {
+  const numberOfFrames = Number(getValue(instanceMetadata, Tags.NumberOfFrames) ?? 1);
+  if (numberOfFrames > 1 && !isStoredPerFrame(instanceMetadata)) {
+    throw new Error('multi-frame pixel data is not stored per frame');
+  }
   const { binaryData, transferSyntaxUid } = await readFramePixelData(
     baseDir,
     studyUID,

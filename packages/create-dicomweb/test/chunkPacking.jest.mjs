@@ -83,6 +83,15 @@ describe('planLevels', () => {
     expect(levels[2].chunks).toEqual([1, 1, 1]);
   });
 
+  it('stops the factor of an axis once that axis is one voxel', () => {
+    const levels = planLevels([2048, 2048, 16], 64);
+    const d32 = levels.at(-1);
+
+    expect(levels.map(level => level.size[2])).toEqual([16, 8, 4, 2, 1, 1]);
+    expect(d32.factors).toEqual([32, 32, 16]);
+    expect(d32.spacing[2]).toBe(16);
+  });
+
   it('plans nothing for a volume smaller than one chunk on every axis', () => {
     expect(planLevels([32, 32, 20], 64)).toEqual([]);
   });

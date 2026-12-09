@@ -333,8 +333,8 @@ function parseChunkSize(value) {
   if (value === undefined) {
     return undefined;
   }
-  const parsed = parseInt(value, 10);
-  if (Number.isNaN(parsed) || parsed < 2 || parsed % 2 !== 0) {
+  const parsed = Number(value);
+  if (!/^\d+$/.test(value) || parsed < 2 || parsed % 2 !== 0) {
     console.error(`Invalid --zarr-chunk-size value: ${value} (must be a positive even integer)`);
     process.exit(1);
   }

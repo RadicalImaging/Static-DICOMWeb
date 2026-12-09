@@ -1,7 +1,7 @@
 import { v4 as uuid } from 'uuid';
 import { Tags, uids, boxAverage } from '@radicalimaging/static-wado-util';
 import { FileDicomWebWriter } from '../instance/FileDicomWebWriter.mjs';
-import { readFrameBytes } from '../instance/readFramePixelData.mjs';
+import { isStoredPerFrame, readFrameBytes } from '../instance/readFramePixelData.mjs';
 import {
   HTJ2K_LOSSLESS_RPCL_TRANSFER_SYNTAX_UID,
   HTJ2K_LOSSY_TRANSFER_SYNTAX_UID,
@@ -187,6 +187,13 @@ export async function generateFrameRenditions({
     const encodable = canEncodeGrayscaleFrames(attributes);
     if (!encodable.ok) {
       skippedInstances.push({ instanceUid, reason: encodable.reason });
+      continue;
+    }
+    if (attributes.numberOfFrames > 1 && !isStoredPerFrame(instanceMetadata)) {
+      skippedInstances.push({
+        instanceUid,
+        reason: 'multi-frame pixel data is not stored per frame',
+      });
       continue;
     }
 

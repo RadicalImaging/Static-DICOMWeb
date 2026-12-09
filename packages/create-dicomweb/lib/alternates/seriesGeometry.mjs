@@ -1,7 +1,23 @@
 import { Tags } from '@radicalimaging/static-wado-util';
 import { canEncodeVolume, getImageAttributes } from './imageAttributes.mjs';
+import { isStoredPerFrame } from '../instance/readFramePixelData.mjs';
 
 const { getValue, getList } = Tags;
+
+/** Image attributes that every instance of a volume must share */
+const PIXEL_ATTRIBUTES = [
+  'rows',
+  'columns',
+  'bitsAllocated',
+  'bitsStored',
+  'highBit',
+  'samplesPerPixel',
+  'planarConfiguration',
+  'pixelRepresentation',
+  'photometricInterpretation',
+  'pixelPaddingValue',
+  'pixelPaddingRangeLimit',
+];
 
 /** Minimum spatial slices worth a volume store; below this the whole series is a cheap fetch */
 export const MIN_VOLUME_SLICES = 16;
@@ -76,6 +92,17 @@ export function buildSeriesGeometry(instanceMetadataArray) {
   const encodable = canEncodeVolume(attributes);
   if (!encodable.ok) {
     return ineligible(encodable.reason, base);
+  }
+  // The decode, the value model and the store data type all come from the first instance
+  for (const instanceMetadata of instanceMetadataArray) {
+    const other = getImageAttributes(instanceMetadata);
+    const differs = PIXEL_ATTRIBUTES.find(name => other[name] !== attributes[name]);
+    if (differs) {
+      return ineligible(`${differs} differs between instances`, base);
+    }
+    if (other.numberOfFrames > 1 && !isStoredPerFrame(instanceMetadata)) {
+      return ineligible('a multi-frame instance is not stored per frame', base);
+    }
   }
   if (frames.length < 2) {
     return ineligible('single frame series', base);
@@ -358,9 +385,9 @@ function formatTagPointer(pointer) {
 /**
  * Groups frames by spatial position along the normal, ordered by increasing distance.
  *
- * The grouping tolerance is derived from the smallest gap present rather than fixed, so a
- * sub-millimetre stack is not collapsed into one group and a 10mm stack does not split on
- * floating point noise in the stored decimal strings.
+ * The grouping tolerance is derived from the smallest real gap present rather than fixed, so a
+ * sub-millimetre stack is not collapsed into one group. A gap at or below SPACING_TOLERANCE_MM
+ * is rounding in the stored decimal strings (`10.0000` against `10.0001`), not a slice step.
  *
  * @param {FrameRef[]} frames - Frames with distance set
  * @returns {Array<{distance: number, frames: FrameRef[]}>}
@@ -370,11 +397,13 @@ function groupByDistance(frames) {
   let smallestGap = Infinity;
   for (let i = 1; i < sorted.length; i++) {
     const gap = sorted[i].distance - sorted[i - 1].distance;
-    if (gap > 1e-6 && gap < smallestGap) {
+    if (gap > SPACING_TOLERANCE_MM && gap < smallestGap) {
       smallestGap = gap;
     }
   }
-  const tolerance = Number.isFinite(smallestGap) ? smallestGap / 4 : 1e-3;
+  const tolerance = Number.isFinite(smallestGap)
+    ? Math.max(SPACING_TOLERANCE_MM, smallestGap / 4)
+    : SPACING_TOLERANCE_MM;
 
   const groups = [];
   for (const frame of sorted) {

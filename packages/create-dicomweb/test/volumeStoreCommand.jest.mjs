@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
-import { generateSeriesVolumeStore } from '../lib/alternates/volumeSeries.mjs';
+import { generateSeriesVolumeStore, sourceKey } from '../lib/alternates/volumeSeries.mjs';
 import { loadFrameCodec } from '../lib/alternates/frameCodec.mjs';
 import { FileDicomWebReader } from '../lib/instance/FileDicomWebReader.mjs';
 
@@ -94,6 +94,11 @@ describe('generateSeriesVolumeStore', () => {
     });
   const instanceFile = (seriesDir, index) =>
     path.join(seriesDir, 'instances', `${SERIES_UID}.${index}`, 'metadata.gz');
+
+  it('gives a different source key for a different chunk size', () => {
+    const frames = [{ instanceUid: '1.2.3', frameNumber: 1, fileStamp: '10@1' }];
+    expect(sourceKey(frames, 32)).not.toBe(sourceKey(frames, 64));
+  });
 
   it('tags the instances on the first run, and does not rewrite the store on a rerun', async () => {
     const { seriesDir, series } = writeTree(baseDir);

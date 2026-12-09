@@ -58,17 +58,23 @@ export function chooseOrder([sx, sy, sz]) {
   return sz <= Math.SQRT2 * Math.max(sx, sy) ? CHUNK_ORDER_Z_MINOR : CHUNK_ORDER_PLANE_MAJOR;
 }
 
+/** Version of the store layout; a change to the layout changes it, so old stores regenerate */
+const STORE_FORMAT_VERSION = 1;
+
 /**
- * Key of the source data of a series: a SHA-256 of the SOP Instance UID, the frame number and the
- * frame file stamp (size and modification time) of each frame. A new, removed or changed instance
- * changes it.
+ * Key of the source data and the settings of a store: a SHA-256 of the store format version, the
+ * chunk size, and the SOP Instance UID, the frame number and the frame file stamp (size and
+ * modification time) of each frame. A new, removed or changed instance, or a different chunk
+ * size, changes it.
  * @param {Object[]} frames - geometry.frames, each with `fileStamp`
+ * @param {number} [chunkSize=64] - Inner chunk edge length
  * @returns {string}
  */
-export function sourceKey(frames) {
+export function sourceKey(frames, chunkSize = DEFAULT_CHUNK_SIZE) {
   const entries = frames
     .map(frame => `${frame.instanceUid}/${frame.frameNumber} ${frame.fileStamp ?? ''}`)
     .sort();
+  entries.unshift(`format ${STORE_FORMAT_VERSION} chunk ${chunkSize}`);
   return crypto.createHash('sha256').update(entries.join('\n')).digest('hex');
 }
 
@@ -238,7 +244,7 @@ export async function generateSeriesVolumeStore({
       frame.frameNumber
     );
   }
-  const key = sourceKey(geometry.frames);
+  const key = sourceKey(geometry.frames, chunkSize);
   const complete = await readJson(path.join(volumesDir, COMPLETE_JSON));
   if (complete?.sourceKey === key && !force) {
     return { generated: false, reason: 'already generated (pass --force to regenerate)' };

@@ -291,11 +291,24 @@ async function measureSeries({
   const instanceUids = instanceMetadataArray
     .map(metadata => getValue(metadata, Tags.SOPInstanceUID))
     .filter(Boolean);
-  const totalFrames = instanceMetadataArray.reduce(
-    (sum, metadata) => sum + getImageAttributes(metadata).numberOfFrames,
-    0
-  );
+  const instanceAttributes = instanceMetadataArray.map(getImageAttributes);
+  const totalFrames = instanceAttributes.reduce((sum, entry) => sum + entry.numberOfFrames, 0);
   const { rows, columns, samplesPerPixel, bitsAllocated } = attributes;
+  // Summed per instance, because a series can mix image sizes (a localiser and the acquisition)
+  const seriesUncompressedBytes = entry =>
+    instanceAttributes.reduce((sum, instance) => {
+      const size = entry ? renditionDimensions(instance, entry) : instance;
+      return (
+        sum +
+        uncompressedBytes({
+          rows: size.rows,
+          columns: size.columns,
+          frames: instance.numberOfFrames,
+          bitsAllocated: instance.bitsAllocated,
+          samplesPerPixel: instance.samplesPerPixel,
+        })
+      );
+    }, 0);
 
   const renditions = [];
 
@@ -304,13 +317,7 @@ async function measureSeries({
     rendition({
       name: 'frames',
       bytes: framesBytes,
-      uncompressedBytes: uncompressedBytes({
-        rows,
-        columns,
-        frames: totalFrames,
-        bitsAllocated,
-        samplesPerPixel,
-      }),
+      uncompressedBytes: seriesUncompressedBytes(),
       dimensions: `${columns}x${rows}x${totalFrames}`,
     })
   );
@@ -324,13 +331,7 @@ async function measureSeries({
       rendition({
         name: entry.name,
         bytes,
-        uncompressedBytes: uncompressedBytes({
-          rows: size.rows,
-          columns: size.columns,
-          frames: totalFrames,
-          bitsAllocated,
-          samplesPerPixel,
-        }),
+        uncompressedBytes: seriesUncompressedBytes(entry),
         dimensions: `${size.columns}x${size.rows}x${totalFrames}`,
         lossy: entry.lossy,
       })

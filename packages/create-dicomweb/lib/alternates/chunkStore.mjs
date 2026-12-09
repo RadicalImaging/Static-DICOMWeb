@@ -178,7 +178,15 @@ export function planLevels(size, options = {}, legacyMaxFactor) {
       halve: [...halve],
     });
 
-    halve = halvingAxes(sampleSpacing);
+    // An axis already at one voxel stays at one, so its factor and spacing must not double either
+    const halvable = dims.map(value => value > 1);
+    halve = halvingAxes(sampleSpacing).map((value, axis) => value && halvable[axis]);
+    if (!halve.some(Boolean)) {
+      halve = halvable;
+    }
+    if (!halve.some(Boolean)) {
+      break;
+    }
     dims = dims.map((value, axis) => (halve[axis] ? halveSize(value) : value));
     sampleSpacing = sampleSpacing.map((value, axis) => (halve[axis] ? value * 2 : value));
     factors = factors.map((value, axis) => (halve[axis] ? value * 2 : value));

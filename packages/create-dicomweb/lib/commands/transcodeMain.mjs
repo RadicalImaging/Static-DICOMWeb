@@ -4,7 +4,7 @@ import { v4 as uuid } from 'uuid';
 import { Tags, uids } from '@radicalimaging/static-wado-util';
 import { FileDicomWebReader } from '../instance/FileDicomWebReader.mjs';
 import { FileDicomWebWriter } from '../instance/FileDicomWebWriter.mjs';
-import { readFrameBytes } from '../instance/readFramePixelData.mjs';
+import { isStoredPerFrame, readFrameBytes } from '../instance/readFramePixelData.mjs';
 import { seriesSummary } from '../instance/SeriesSummary.mjs';
 import {
   JLS_LOSSLESS_TRANSFER_SYNTAX_UID,
@@ -130,6 +130,7 @@ async function transcodeSeries({
 
   const transcoded = [];
   const skipped = [];
+  let seriesChanged = false;
 
   for (const seriesLevelMetadata of instanceMetadataArray) {
     const instanceUid = getValue(seriesLevelMetadata, Tags.SOPInstanceUID);
@@ -137,6 +138,12 @@ async function transcodeSeries({
       continue;
     }
     const attributes = getImageAttributes(seriesLevelMetadata);
+
+    // The BulkDataURI of a bulkdata instance would still point at the uncompressed pixels
+    if (!isStoredPerFrame(seriesLevelMetadata)) {
+      skipped.push({ instanceUid, reason: 'pixel data is not stored per frame' });
+      continue;
+    }
 
     // The multipart header on frame 1 is the authority on how the frames were actually
     // written; the metadata's claim can lag behind a previous transcode.
@@ -157,7 +164,26 @@ async function transcodeSeries({
     }
 
     if (sourceTransferSyntaxUid === targetTransferSyntaxUid) {
-      skipped.push({ instanceUid, reason: `already ${targetTransferSyntaxUid}` });
+      // An interrupted run can leave the new frames in place and the old transfer syntax in
+      // the instance or the series metadata, so the metadata is checked and repaired here.
+      const repaired = await recordTransferSyntax({
+        baseDir,
+        studyUID,
+        seriesUID,
+        instanceUid,
+        reader,
+        targetTransferSyntaxUid,
+      });
+      if (
+        repaired ||
+        getValue(seriesLevelMetadata, Tags.AvailableTransferSyntaxUID) !== targetTransferSyntaxUid
+      ) {
+        seriesChanged = true;
+      }
+      skipped.push({
+        instanceUid,
+        reason: `already ${targetTransferSyntaxUid}${repaired ? ', metadata repaired' : ''}`,
+      });
       continue;
     }
 
@@ -194,7 +220,7 @@ async function transcodeSeries({
     }
   }
 
-  if (transcoded.length > 0) {
+  if (transcoded.length > 0 || seriesChanged) {
     await seriesSummary(baseDir, studyUID, seriesUID, { force: true });
   }
 
@@ -283,20 +309,43 @@ async function transcodeInstance({
     throw error;
   }
 
-  const metadata = await readInstanceMetadata(reader, studyUID, seriesUID, instanceUid);
-  if (metadata) {
-    if (setFrameTransferSyntax(metadata, targetTransferSyntaxUid)) {
-      await writeInstanceMetadata({ baseDir, studyUID, seriesUID, instanceUid, metadata });
-    }
-  } else {
-    console.warn(
-      `Transcoded ${instanceUid} but could not read its metadata to record the new transfer syntax`
-    );
-  }
+  await recordTransferSyntax({
+    baseDir,
+    studyUID,
+    seriesUID,
+    instanceUid,
+    reader,
+    targetTransferSyntaxUid,
+  });
 
   console.verbose(
     `transcoded ${instanceUid} from ${sourceTransferSyntaxUid} to ${targetTransferSyntaxUid}`
   );
 
   return { frames: attributes.numberOfFrames, sourceBytes, targetBytes };
+}
+
+/**
+ * Writes the transfer syntax of the frames into the instance metadata, when it differs.
+ * @param {Object} params - Instance parameters
+ * @returns {Promise<boolean>} - True when the metadata changed
+ */
+async function recordTransferSyntax({
+  baseDir,
+  studyUID,
+  seriesUID,
+  instanceUid,
+  reader,
+  targetTransferSyntaxUid,
+}) {
+  const metadata = await readInstanceMetadata(reader, studyUID, seriesUID, instanceUid);
+  if (!metadata) {
+    console.warn(`Could not read the metadata of ${instanceUid} to record its transfer syntax`);
+    return false;
+  }
+  if (!setFrameTransferSyntax(metadata, targetTransferSyntaxUid)) {
+    return false;
+  }
+  await writeInstanceMetadata({ baseDir, studyUID, seriesUID, instanceUid, metadata });
+  return true;
 }
