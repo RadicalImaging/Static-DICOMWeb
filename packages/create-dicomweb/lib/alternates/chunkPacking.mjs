@@ -3,24 +3,24 @@
  * through-plane axis on the vertical direction of the JPEG-LS MED predictor. Zarr chain:
  * `transpose [1,0,2]`, then `reshape [[0,1],[2]]`.
  */
-export const BRICK_ORDER_Z_MINOR = 'z-minor';
+export const CHUNK_ORDER_Z_MINOR = 'z-minor';
 
 /**
  * Rows are `z * chunkY + y`, so the above neighbour is (x, y-1, z). Better for thick slices.
  * Zarr chain: `reshape [[0,1],[2]]`.
  */
-export const BRICK_ORDER_PLANE_MAJOR = 'plane-major';
+export const CHUNK_ORDER_PLANE_MAJOR = 'plane-major';
 
 /**
  * Row index of (y, z) in the packed 2D image of a chunk.
- * @param {string} order - BRICK_ORDER_Z_MINOR or BRICK_ORDER_PLANE_MAJOR
+ * @param {string} order - CHUNK_ORDER_Z_MINOR or CHUNK_ORDER_PLANE_MAJOR
  * @param {number} y - Y within the chunk
  * @param {number} z - Z within the chunk
  * @param {number[]} chunk - Chunk shape [x, y, z]
  * @returns {number}
  */
-export function brickRowIndex(order, y, z, chunk) {
-  return order === BRICK_ORDER_PLANE_MAJOR ? z * chunk[1] + y : y * chunk[2] + z;
+export function chunkRowIndex(order, y, z, chunk) {
+  return order === CHUNK_ORDER_PLANE_MAJOR ? z * chunk[1] + y : y * chunk[2] + z;
 }
 
 /**
@@ -71,7 +71,7 @@ export function packChunk({
     const planeOff = z * area * samples;
     for (let y = 0; y < ey; y++) {
       const srcOff = planeOff + (y0 + y) * slabColumns + x0;
-      const destOff = brickRowIndex(order, y, z, chunk) * cx * samples;
+      const destOff = chunkRowIndex(order, y, z, chunk) * cx * samples;
       if (samples === 1) {
         out.set(slab.subarray(srcOff, srcOff + ex), destOff);
         continue;

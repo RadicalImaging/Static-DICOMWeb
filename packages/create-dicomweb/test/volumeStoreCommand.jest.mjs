@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
-import { generateSeriesVolumeStore } from '../lib/alternates/brickSeries.mjs';
+import { generateSeriesVolumeStore } from '../lib/alternates/volumeSeries.mjs';
 import { loadFrameCodec } from '../lib/alternates/frameCodec.mjs';
 import { FileDicomWebReader } from '../lib/instance/FileDicomWebReader.mjs';
 
@@ -91,7 +91,7 @@ describe('generateSeriesVolumeStore', () => {
         instanceMetadataArray: series,
         reader: new FileDicomWebReader(baseDir),
         codec,
-        brickSize: 8,
+        chunkSize: 8,
         log: () => {},
       });
 

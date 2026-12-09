@@ -4,7 +4,7 @@ import { canEncodeVolume, getImageAttributes } from './imageAttributes.mjs';
 const { getValue, getList } = Tags;
 
 /** Minimum spatial slices worth a volume store; below this the whole series is a cheap fetch */
-export const MIN_BRICK_SLICES = 16;
+export const MIN_VOLUME_SLICES = 16;
 
 /**
  * Fraction of the median slice spacing that a single gap may deviate by before the stack is
@@ -115,8 +115,11 @@ export function buildSeriesGeometry(instanceMetadataArray) {
       base
     );
   }
-  if (groups.length < MIN_BRICK_SLICES) {
-    return ineligible(`only ${groups.length} spatial slices, fewer than ${MIN_BRICK_SLICES}`, base);
+  if (groups.length < MIN_VOLUME_SLICES) {
+    return ineligible(
+      `only ${groups.length} spatial slices, fewer than ${MIN_VOLUME_SLICES}`,
+      base
+    );
   }
 
   const nonSpatialSize = groups[0].frames.length;

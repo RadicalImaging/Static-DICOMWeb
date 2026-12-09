@@ -1,14 +1,14 @@
-import { halvingAxes, levelName, planLevels } from '../lib/alternates/brickStore.mjs';
+import { halvingAxes, levelName, planLevels } from '../lib/alternates/chunkStore.mjs';
 
 // API: the shard rule of the implementation document (VOL-I-5), with its worked example
 describe('shard shape', () => {
   it('gives 55 files for a 2464 x 512 x 512 near-isotropic CT', () => {
     const levels = planLevels([512, 512, 2464], { spacing: [1, 1, 1] });
     const shards = levels.map(level =>
-      level.bricks.reduce((n, count, axis) => n * Math.ceil(count / level.shardBricks[axis]), 1)
+      level.chunks.reduce((n, count, axis) => n * Math.ceil(count / level.shardChunks[axis]), 1)
     );
 
-    expect(levels.map(level => level.shardBricks)).toEqual([
+    expect(levels.map(level => level.shardChunks)).toEqual([
       [8, 8, 1],
       [4, 4, 4],
       [2, 2, 10],
@@ -52,20 +52,20 @@ describe('levelName', () => {
 });
 
 describe('planLevels', () => {
-  it('halves every spatial axis and stops below the brick size', () => {
+  it('halves every spatial axis and stops below the chunk size', () => {
     const levels = planLevels([512, 512, 2048], 64);
 
     expect(levels.map(level => level.name)).toEqual(['d1', 'd2', 'd4', 'd8', 'd16', 'd32']);
     expect(levels[0].size).toEqual([512, 512, 2048]);
-    expect(levels[0].bricks).toEqual([8, 8, 32]);
+    expect(levels[0].chunks).toEqual([8, 8, 32]);
     expect(levels[5].size).toEqual([16, 16, 64]);
-    expect(levels[5].bricks).toEqual([1, 1, 1]);
+    expect(levels[5].chunks).toEqual([1, 1, 1]);
   });
 
   it('stores every level of a uniform pyramid, since none is oversized relative to d1', () => {
     // A uniformly halved level is exactly 1/8 of the one above, which is the storage limit, so
     // consulting the spacing must not silently drop levels on isotropic data
-    const levels = planLevels([512, 512, 2048], { brickSize: 64, spacing: [0.7, 0.7, 0.7] });
+    const levels = planLevels([512, 512, 2048], { chunkSize: 64, spacing: [0.7, 0.7, 0.7] });
 
     expect(levels.map(level => level.name)).toEqual(['d1', 'd2', 'd4', 'd8', 'd16', 'd32']);
     expect(levels.every(level => level.store)).toBe(true);
@@ -77,20 +77,20 @@ describe('planLevels', () => {
     expect(levels.map(level => level.name)).toEqual(['d1', 'd2', 'd4']);
     expect(levels[1].size).toEqual([64, 64, 151]);
     expect(levels[2].size).toEqual([32, 32, 76]);
-    // 32x32x76 is 78k voxels, inside the single-brick budget, so it is one object rather than the
+    // 32x32x76 is 78k voxels, inside the single-chunk budget, so it is one object rather than the
     // two a 64-cube pitch would have split it into
-    expect(levels[2].brickSize).toEqual([32, 32, 76]);
-    expect(levels[2].bricks).toEqual([1, 1, 1]);
+    expect(levels[2].chunkSize).toEqual([32, 32, 76]);
+    expect(levels[2].chunks).toEqual([1, 1, 1]);
   });
 
-  it('plans nothing for a volume smaller than one brick on every axis', () => {
+  it('plans nothing for a volume smaller than one chunk on every axis', () => {
     expect(planLevels([32, 32, 20], 64)).toEqual([]);
   });
 
   describe('anisotropic spacing', () => {
     // The Juno CT: 512x512x174 at 0.9765625mm in-plane, 5mm slices, so 5.1:1 anisotropic
     const juno = () =>
-      planLevels([512, 512, 174], { brickSize: 64, spacing: [0.9765625, 0.9765625, 5] });
+      planLevels([512, 512, 174], { chunkSize: 64, spacing: [0.9765625, 0.9765625, 5] });
 
     it('brings the fine axes in first, so coarse levels are physically cubic', () => {
       expect(juno().map(level => level.name)).toEqual(['d1', 'd2_2_1', 'd4_4_1', 'd8_8_2']);
@@ -106,8 +106,8 @@ describe('planLevels', () => {
       const coarsest = juno().at(-1);
 
       expect(coarsest.size).toEqual([64, 64, 87]);
-      expect(coarsest.brickSize).toEqual([64, 64, 87]);
-      expect(coarsest.bricks).toEqual([1, 1, 1]);
+      expect(coarsest.chunkSize).toEqual([64, 64, 87]);
+      expect(coarsest.chunks).toEqual([1, 1, 1]);
     });
 
     it('drops the first in-plane-only level, which costs a quarter of d1 for one rung', () => {

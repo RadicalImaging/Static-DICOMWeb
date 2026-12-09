@@ -3,7 +3,7 @@ import {
   isUncompressedGrayscale,
   isUncompressedTransferSyntax,
 } from '../lib/alternates/imageAttributes.mjs';
-import { MIN_BRICK_SLICES, buildSeriesGeometry } from '../lib/alternates/seriesGeometry.mjs';
+import { MIN_VOLUME_SLICES, buildSeriesGeometry } from '../lib/alternates/seriesGeometry.mjs';
 
 /**
  * Builds instance metadata for one axial slice at a given z, as DICOM JSON.
@@ -53,7 +53,7 @@ function stack(count, spacing = 1, overrides = {}) {
   );
 }
 
-describe('brick eligibility', () => {
+describe('chunk eligibility', () => {
   it('accepts a regular grayscale axial stack', () => {
     const geometry = buildSeriesGeometry(stack(20));
 
@@ -130,8 +130,8 @@ describe('brick eligibility', () => {
     expect(geometry.reason).toMatch(/not grayscale/);
   });
 
-  it(`rejects fewer than ${MIN_BRICK_SLICES} slices`, () => {
-    const geometry = buildSeriesGeometry(stack(MIN_BRICK_SLICES - 1));
+  it(`rejects fewer than ${MIN_VOLUME_SLICES} slices`, () => {
+    const geometry = buildSeriesGeometry(stack(MIN_VOLUME_SLICES - 1));
 
     expect(geometry.eligible).toBe(false);
     expect(geometry.reason).toMatch(/fewer than/);

@@ -1,8 +1,8 @@
 # Implementation: Zarr volume store
 
 Status: draft. The pull request #130 adds the code in
-`packages/create-dicomweb/lib/alternates/` (`brickSeries.mjs`, `brickStore.mjs`,
-`brickPacking.mjs`, `zarrFormat.mjs`, `jpegxlCodec.mjs`, `seriesGeometry.mjs`) and in
+`packages/create-dicomweb/lib/alternates/` (`volumeSeries.mjs`, `chunkStore.mjs`,
+`chunkPacking.mjs`, `zarrFormat.mjs`, `jpegxlCodec.mjs`, `seriesGeometry.mjs`) and in
 `packages/static-wado-webserver/lib/controllers/server/byteRangeRequest.mjs`.
 
 This document applies the user requirements of
@@ -76,7 +76,7 @@ Record the change in this document.
   - Example, a near-isotropic CT of 2464 x 512 x 512 voxels (z, y, x): level 0 has shards of
     64 x 512 x 512 (39 files). Level 1 (1232 x 256 x 256) has shards of 256 x 256 x 256
     (5 files). Level 2 (616 x 128 x 128) and each coarser level is one file. With 7 `zarr.json`
-    files, the store has 55 files. A test checks this example (`brickPacking.jest.mjs`).
+    files, the store has 55 files. A test checks this example (`chunkPacking.jest.mjs`).
 - **VOL-I-6** The inner chunk is 64 x 64 x 64 (`--zarr-chunk-size` changes it), clamped to the
   level. A level of at most 2 x 64^3 voxels is one inner chunk with the shape of the level.
   Zarr uses a regular chunk grid, so an edge chunk has the full chunk shape. The writer puts the
@@ -161,8 +161,8 @@ Record the change in this document.
   The writer writes the store. A small reader in the test parses each shard index, checks the
   CRC32C, decodes each inner chunk, undoes the chain, and compares level 0 voxel for voxel with
   the source, edge chunks included (`VOL-I-6`, `VOL-I-7`, `VOL-I-8`).
-- `brickPacking.jest.mjs`: the level plan (`VOL-I-4`) and the shard example (`VOL-I-5`).
-- `brickEligibility.jest.mjs`: the eligibility rules, with the rescale rule (`VOL-I-12`).
+- `chunkPacking.jest.mjs`: the level plan (`VOL-I-4`) and the shard example (`VOL-I-5`).
+- `volumeEligibility.jest.mjs`: the eligibility rules, with the rescale rule (`VOL-I-12`).
 - `byteRangeRequest.jest.mjs` (web server): a suffix range of a shard and the `416` ranges
   (`VOL-I-14`), and the paths that leave the root (`VOL-I-15`).
 - `volumeStoreCommand.jest.mjs`: the first run tags each instance and the series metadata, and a

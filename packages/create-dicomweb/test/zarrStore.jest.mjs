@@ -1,4 +1,4 @@
-import { writeVolumeStore } from '../lib/alternates/brickSeries.mjs';
+import { writeVolumeStore } from '../lib/alternates/volumeSeries.mjs';
 import { crc32c } from '../lib/alternates/zarrFormat.mjs';
 import { loadJpegXL } from '../lib/alternates/jpegxlCodec.mjs';
 import { loadFrameCodec } from '../lib/alternates/frameCodec.mjs';
@@ -75,7 +75,7 @@ async function writeStore({ source, colour, spacing, codec }) {
     },
     volume: { frames },
     dicom: { SeriesInstanceUID: '1.2.3' },
-    brickSize: CHUNK,
+    chunkSize: CHUNK,
     // The plane of frame z, planar for colour: all of channel 0, then 1, then 2
     readPlane: async ({ z }) => {
       const channels = colour ? 3 : 1;

@@ -1,9 +1,9 @@
 import { boxAverageStep, halveSize } from './boxFilter3d.mjs';
-import { packChunk } from './brickPacking.mjs';
+import { packChunk } from './chunkPacking.mjs';
 import { FILL_VALUE, shardChunks } from './zarrFormat.mjs';
 
-/** Inner chunk (brick) edge length. 64 balances off-axis bytes against request count. */
-export const DEFAULT_BRICK_SIZE = 64;
+/** Inner chunk (chunk) edge length. 64 balances off-axis bytes against request count. */
+export const DEFAULT_CHUNK_SIZE = 64;
 
 /** Coarsest level generated, as a downsample factor on the most reduced axis */
 export const MAX_LEVEL_FACTOR = 32;
@@ -19,8 +19,8 @@ export const MAX_LEVEL_FACTOR = 32;
 const ISOTROPY_TOLERANCE = Math.SQRT2;
 
 /**
- * Voxel count at or below which a level is stored as a single brick, as a multiple of
- * brickSize^3.
+ * Voxel count at or below which a level is stored as a single chunk, as a multiple of
+ * chunkSize^3.
  *
  * The point of a coarse level is that one request produces something displayable in every
  * orientation, and a level of this size is that request. Two cubes' worth rather than one so a
@@ -28,7 +28,7 @@ const ISOTROPY_TOLERANCE = Math.SQRT2;
  * driven ladder produces on anisotropic data - still lands in one object instead of being split
  * into two for the sake of a shape that means nothing at this resolution.
  */
-const SINGLE_BRICK_CUBES = 2;
+const SINGLE_CHUNK_CUBES = 2;
 
 /**
  * Least total reduction, as the product of the per-axis factors, that a level other than d1 must
@@ -49,13 +49,13 @@ const MIN_STORED_REDUCTION = 8;
 
 /**
  * One level of the pyramid.
- * @typedef {Object} BrickLevel
+ * @typedef {Object} ChunkLevel
  * @property {string} name - `d1`, `d2`, or `d8_8_2` when the axes reduce by different factors
  * @property {number[]} factors - [fx, fy, fz] downsample factors relative to d1
  * @property {number[]} size - [x, y, z] true extent
- * @property {number[]} brickSize - [bx, by, bz] brick pitch at this level
- * @property {number[]} bricks - [kx, ky, kz] brick counts
- * @property {number[]} shardBricks - [sx, sy, sz] bricks per shard
+ * @property {number[]} chunkSize - [bx, by, bz] chunk pitch at this level
+ * @property {number[]} chunks - [kx, ky, kz] chunk counts
+ * @property {number[]} shardChunks - [sx, sy, sz] chunks per shard
  * @property {number[]} spacing - [sx, sy, sz] sample spacing at this level, mm
  * @property {boolean} store - False when the level exists only to feed coarser ones
  * @property {boolean[]} halve - Axes halved by the step that produced this level
@@ -94,38 +94,38 @@ export function halvingAxes(spacing) {
 }
 
 /**
- * Brick pitch for a level: the default cube, except that a level small enough to be worth one
- * request is given a brick the shape of the level so that it is exactly one object.
+ * Chunk pitch for a level: the default cube, except that a level small enough to be worth one
+ * request is given a chunk the shape of the level so that it is exactly one object.
  *
  * Clamping to the level's own extent matters for the axes that have already collapsed - a
- * 32x32x2000 level should not carry 64-wide bricks that are half padding.
+ * 32x32x2000 level should not carry 64-wide chunks that are half padding.
  *
  * @param {number[]} dims - [x, y, z] of the level
- * @param {number} brickSize - Default brick edge length
- * @param {number} singleBrickVoxels - Voxel count at or below which the level is one brick
+ * @param {number} chunkSize - Default chunk edge length
+ * @param {number} singleChunkVoxels - Voxel count at or below which the level is one chunk
  * @returns {number[]} - [bx, by, bz]
  */
-export function levelBrickSize(dims, brickSize, singleBrickVoxels) {
-  if (dims[0] * dims[1] * dims[2] <= singleBrickVoxels) {
+export function levelChunkSize(dims, chunkSize, singleChunkVoxels) {
+  if (dims[0] * dims[1] * dims[2] <= singleChunkVoxels) {
     return [...dims];
   }
-  return dims.map(size => Math.min(brickSize, size));
+  return dims.map(size => Math.min(chunkSize, size));
 }
 
-/** Number of bricks needed to cover `dims` at `brickSize`. */
-function brickGridFor(dims, brickSize) {
+/** Number of chunks needed to cover `dims` at `chunkSize`. */
+function chunkGridFor(dims, chunkSize) {
   return [
-    Math.ceil(dims[0] / brickSize[0]),
-    Math.ceil(dims[1] / brickSize[1]),
-    Math.ceil(dims[2] / brickSize[2]),
+    Math.ceil(dims[0] / chunkSize[0]),
+    Math.ceil(dims[1] / chunkSize[1]),
+    Math.ceil(dims[2] / chunkSize[2]),
   ];
 }
 
 /**
  * Plans the pyramid for a volume.
  *
- * A level is generated while its own largest spatial dimension still reaches the brick size:
- * once the whole level fits inside one brick along every axis, a coarser level would say nothing
+ * A level is generated while its own largest spatial dimension still reaches the chunk size:
+ * once the whole level fits inside one chunk along every axis, a coarser level would say nothing
  * the level above did not.
  *
  * Which axes each step reduces comes from the sample spacing rather than from a single factor.
@@ -134,23 +134,23 @@ function brickGridFor(dims, brickSize) {
  * in first, so the coarse levels are physically rather than numerically cubic.
  *
  * @param {number[]} size - [x, y, z] of the full resolution volume
- * @param {Object|number} [options] - Options, or the brick size for the legacy positional form
+ * @param {Object|number} [options] - Options, or the chunk size for the legacy positional form
  * @param {number[]} [options.spacing] - [sx, sy, sz] sample spacing in mm at full resolution
- * @param {number} [options.brickSize=64] - Default brick edge length
+ * @param {number} [options.chunkSize=64] - Default chunk edge length
  * @param {number} [options.maxFactor=32] - Coarsest downsample factor to generate
- * @param {number} [options.singleBrickVoxels] - Voxel count at or below which a level is one brick
+ * @param {number} [options.singleChunkVoxels] - Voxel count at or below which a level is one chunk
  * @param {number} [options.minStoredReduction=8] - Least factor product a stored level must reach
  * @param {number} [legacyMaxFactor] - maxFactor, for the legacy positional form
- * @returns {BrickLevel[]} - Levels from d1 outwards, possibly empty
+ * @returns {ChunkLevel[]} - Levels from d1 outwards, possibly empty
  */
 export function planLevels(size, options = {}, legacyMaxFactor) {
   const opts =
-    typeof options === 'number' ? { brickSize: options, maxFactor: legacyMaxFactor } : options;
+    typeof options === 'number' ? { chunkSize: options, maxFactor: legacyMaxFactor } : options;
   const {
     spacing,
-    brickSize = DEFAULT_BRICK_SIZE,
+    chunkSize = DEFAULT_CHUNK_SIZE,
     maxFactor = MAX_LEVEL_FACTOR,
-    singleBrickVoxels = SINGLE_BRICK_CUBES * brickSize ** 3,
+    singleChunkVoxels = SINGLE_CHUNK_CUBES * chunkSize ** 3,
     minStoredReduction = MIN_STORED_REDUCTION,
   } = opts;
 
@@ -161,16 +161,16 @@ export function planLevels(size, options = {}, legacyMaxFactor) {
   let factors = [1, 1, 1];
   let halve = [false, false, false];
 
-  while (Math.max(...dims) >= brickSize && Math.max(...factors) <= maxFactor) {
-    const pitch = levelBrickSize(dims, brickSize, singleBrickVoxels);
+  while (Math.max(...dims) >= chunkSize && Math.max(...factors) <= maxFactor) {
+    const pitch = levelChunkSize(dims, chunkSize, singleChunkVoxels);
     const reduction = factors[0] * factors[1] * factors[2];
     levels.push({
       name: levelName(factors),
       factors: [...factors],
       size: [...dims],
-      brickSize: pitch,
-      bricks: brickGridFor(dims, pitch),
-      shardBricks: shardChunks(brickGridFor(dims, pitch), pitch),
+      chunkSize: pitch,
+      chunks: chunkGridFor(dims, pitch),
+      shardChunks: shardChunks(chunkGridFor(dims, pitch), pitch),
       spacing: [...sampleSpacing],
       // d1 is the point of the store and is always kept; beyond it, a level too close in size to
       // d1 is not paying for itself.
@@ -190,7 +190,7 @@ export function planLevels(size, options = {}, legacyMaxFactor) {
 /**
  * Accepts x-y planes of one pyramid level, emits its shards, and feeds the level below.
  *
- * Planes arrive one at a time and are held in a slab of the level's brick depth; when the slab
+ * Planes arrive one at a time and are held in a slab of the level's chunk depth; when the slab
  * fills, every shard at that z index is packed, encoded and written, and the slab is reused.
  * That is what keeps a 2048 slice series from having to be resident: the peak is one slab per
  * level, and the slabs shrink by 4x or 8x per level depending on which axes that step reduces,
@@ -206,21 +206,21 @@ export function planLevels(size, options = {}, legacyMaxFactor) {
 class LevelSink {
   /**
    * @param {Object} params - Sink parameters
-   * @param {BrickLevel} params.level - The level this sink writes
+   * @param {ChunkLevel} params.level - The level this sink writes
    * @param {boolean[]} params.nextHalve - Axes the step into the next level halves
    * @param {number} params.samples - Samples per pixel
    * @param {Object} params.model - PixelValueModel for the samples
    * @param {Function} params.ArrayType - Typed array constructor for the samples
-   * @param {Function} params.encodeBrick - (level, ky, kx, slab) => Promise<Uint8Array>
-   * @param {Function} params.writeShard - ({level, indices, bricks}) => Promise<void>
+   * @param {Function} params.encodeChunk - (level, ky, kx, slab) => Promise<Uint8Array>
+   * @param {Function} params.writeShard - ({level, indices, chunks}) => Promise<void>
    * @param {LevelSink|null} params.next - Sink for the next coarser level
    */
-  constructor({ level, nextHalve, samples, model, ArrayType, encodeBrick, writeShard, next }) {
+  constructor({ level, nextHalve, samples, model, ArrayType, encodeChunk, writeShard, next }) {
     this.level = level;
     this.samples = samples;
     this.model = model;
     this.ArrayType = ArrayType;
-    this.encodeBrick = encodeBrick;
+    this.encodeChunk = encodeChunk;
     this.writeShard = writeShard;
     this.next = next ?? null;
 
@@ -228,12 +228,12 @@ class LevelSink {
     this.sizeX = sizeX;
     this.sizeY = sizeY;
     this.area = sizeX * sizeY;
-    this.brickDepth = level.brickSize[2];
+    this.chunkDepth = level.chunkSize[2];
     this.planeLength = this.area * samples;
-    this.slab = new ArrayType(this.planeLength * this.brickDepth);
+    this.slab = new ArrayType(this.planeLength * this.chunkDepth);
     this.slabDepth = 0;
     this.kz = 0;
-    this.bricksWritten = 0;
+    this.chunksWritten = 0;
     /** Views into the slab awaiting their partner in a z-halving reduction */
     this.pairPlanes = [];
     /** Copy of an unpaired plane displaced by a slab flush */
@@ -263,7 +263,7 @@ class LevelSink {
     if (this.pairPlanes.length === this.planesPerReduction) {
       await this._reducePending();
     }
-    if (this.slabDepth === this.brickDepth) {
+    if (this.slabDepth === this.chunkDepth) {
       await this._flushSlab();
     }
   }
@@ -318,17 +318,17 @@ class LevelSink {
   }
 
   /**
-   * Encodes every brick of the current z index and writes them as shards.
+   * Encodes every chunk of the current z index and writes them as shards.
    * @returns {Promise<void>}
    * @private
    */
   async _flushSlab() {
     const { level } = this;
-    const [nkx, nky, nkz] = level.bricks;
-    const [skx, sky, skz] = level.shardBricks;
+    const [nkx, nky, nkz] = level.chunks;
+    const [skx, sky, skz] = level.shardChunks;
 
     if (level.store) {
-      if (this.slabDepth < this.brickDepth) {
+      if (this.slabDepth < this.chunkDepth) {
         // The last slab of the level: the planes past the end are outside the volume
         this.slab.fill(FILL_VALUE, this.slabDepth * this.planeLength);
       }
@@ -339,7 +339,7 @@ class LevelSink {
         depth: this.slabDepth,
       };
       const iz = this.kz % skz;
-      // A shard can span several slabs; its encoded bricks wait here until its last slab
+      // A shard can span several slabs; its encoded chunks wait here until its last slab
       this.pendingShards ??= new Map();
       for (let sy = 0; sy < Math.ceil(nky / sky); sy++) {
         for (let sx = 0; sx < Math.ceil(nkx / skx); sx++) {
@@ -347,20 +347,20 @@ class LevelSink {
           if (!this.pendingShards.has(key)) {
             this.pendingShards.set(key, new Array(skx * sky * skz).fill(null));
           }
-          const bricks = this.pendingShards.get(key);
+          const chunks = this.pendingShards.get(key);
           for (let iy = 0; iy < sky; iy++) {
             for (let ix = 0; ix < skx; ix++) {
               const ky = sy * sky + iy;
               const kx = sx * skx + ix;
               if (ky < nky && kx < nkx) {
-                bricks[(iz * sky + iy) * skx + ix] = await this.encodeBrick(level, ky, kx, slab);
-                this.bricksWritten += 1;
+                chunks[(iz * sky + iy) * skx + ix] = await this.encodeChunk(level, ky, kx, slab);
+                this.chunksWritten += 1;
               }
             }
           }
           if (iz === skz - 1 || this.kz === nkz - 1) {
             const sz = Math.floor(this.kz / skz);
-            await this.writeShard({ level, indices: [sz, sy, sx], bricks });
+            await this.writeShard({ level, indices: [sz, sy, sx], chunks });
             this.pendingShards.delete(key);
           }
         }
@@ -384,19 +384,19 @@ class LevelSink {
  * Generates the pyramid of one volume and writes it as shards.
  *
  * @param {Object} params - Generation parameters
- * @param {BrickLevel[]} params.plan - From planLevels
+ * @param {ChunkLevel[]} params.plan - From planLevels
  * @param {Object[]} params.frames - The frames of the volume, by increasing z
  * @param {number} [params.samples=1] - Samples per pixel
  * @param {Object} params.model - PixelValueModel for the samples
  * @param {Function} params.ArrayType - Typed array constructor for the samples
  * @param {(frame: Object) => Promise<ArrayBufferView>} params.readPlane - One frame as a planar plane
- * @param {(level: BrickLevel) => string} params.orderOf - Packing order of a level
- * @param {(level: BrickLevel, packed: ArrayBufferView) => Promise<Uint8Array>} params.encodeBrick
- * @param {(shard: {level: BrickLevel, indices: number[], bricks: Array<Uint8Array|null>}) => Promise<void>} params.writeShard
+ * @param {(level: ChunkLevel) => string} params.orderOf - Packing order of a level
+ * @param {(level: ChunkLevel, packed: ArrayBufferView) => Promise<Uint8Array>} params.encodeChunk
+ * @param {(shard: {level: ChunkLevel, indices: number[], chunks: Array<Uint8Array|null>}) => Promise<void>} params.writeShard
  * @param {(message: string) => void} [params.onProgress] - Called as each level 0 slab completes
- * @returns {Promise<number>} - Bricks written
+ * @returns {Promise<number>} - Chunks written
  */
-export async function generateBrickStore({
+export async function generateChunkStore({
   plan,
   frames,
   samples = 1,
@@ -404,13 +404,13 @@ export async function generateBrickStore({
   ArrayType,
   readPlane,
   orderOf,
-  encodeBrick,
+  encodeChunk,
   writeShard,
   onProgress,
 }) {
   const packBuffers = new Map();
   const encodeAt = (level, ky, kx, slab) => {
-    const [cx, cy, cz] = level.brickSize;
+    const [cx, cy, cz] = level.chunkSize;
     if (!packBuffers.has(level)) {
       packBuffers.set(level, new ArrayType(cx * cy * cz * samples));
     }
@@ -421,13 +421,13 @@ export async function generateBrickStore({
       depth: slab.depth,
       x0: kx * cx,
       y0: ky * cy,
-      chunk: level.brickSize,
+      chunk: level.chunkSize,
       samples,
       order: orderOf(level),
       out: packBuffers.get(level),
       fill: FILL_VALUE,
     });
-    return encodeBrick(level, packed);
+    return encodeChunk(level, packed);
   };
 
   let next = null;
@@ -441,32 +441,32 @@ export async function generateBrickStore({
       samples,
       model,
       ArrayType,
-      encodeBrick: encodeAt,
+      encodeChunk: encodeAt,
       writeShard,
       next,
     });
     sinks.unshift(next);
   }
 
-  const brickDepth = plan[0].brickSize[2];
+  const chunkDepth = plan[0].chunkSize[2];
   for (let z = 0; z < frames.length; z++) {
     await sinks[0].addPlane(await readPlane(frames[z]));
-    if (onProgress && (z + 1) % brickDepth === 0) {
+    if (onProgress && (z + 1) % chunkDepth === 0) {
       onProgress(`level 0 z ${z + 1}/${frames.length}`);
     }
   }
   await sinks[0].finish();
 
   // The array metadata promises these counts, so check the sinks against the plan
-  let bricksWritten = 0;
+  let chunksWritten = 0;
   plan.forEach((level, i) => {
-    const expected = level.store ? level.bricks[0] * level.bricks[1] * level.bricks[2] : 0;
-    if (sinks[i].bricksWritten !== expected) {
+    const expected = level.store ? level.chunks[0] * level.chunks[1] * level.chunks[2] : 0;
+    if (sinks[i].chunksWritten !== expected) {
       throw new Error(
-        `level ${level.name} wrote ${sinks[i].bricksWritten} bricks, plan says ${expected}`
+        `level ${level.name} wrote ${sinks[i].chunksWritten} chunks, plan says ${expected}`
       );
     }
-    bricksWritten += expected;
+    chunksWritten += expected;
   });
-  return bricksWritten;
+  return chunksWritten;
 }

@@ -13,8 +13,8 @@ import {
   viewPixelBytes,
 } from './imageAttributes.mjs';
 import { buildSeriesGeometry } from './seriesGeometry.mjs';
-import { DEFAULT_BRICK_SIZE, generateBrickStore, planLevels } from './brickStore.mjs';
-import { BRICK_ORDER_PLANE_MAJOR, BRICK_ORDER_Z_MINOR } from './brickPacking.mjs';
+import { DEFAULT_CHUNK_SIZE, generateChunkStore, planLevels } from './chunkStore.mjs';
+import { CHUNK_ORDER_PLANE_MAJOR, CHUNK_ORDER_Z_MINOR } from './chunkPacking.mjs';
 import {
   JPEGXL_EFFORT,
   arrayMetadata,
@@ -42,7 +42,7 @@ export const ZARR_JSON = 'zarr.json';
  * @returns {string}
  */
 export function chooseOrder([sx, sy, sz]) {
-  return sz <= Math.SQRT2 * Math.max(sx, sy) ? BRICK_ORDER_Z_MINOR : BRICK_ORDER_PLANE_MAJOR;
+  return sz <= Math.SQRT2 * Math.max(sx, sy) ? CHUNK_ORDER_Z_MINOR : CHUNK_ORDER_PLANE_MAJOR;
 }
 
 /**
@@ -64,18 +64,18 @@ export function sourceKey(frames) {
  * @param {Object} params.geometry - SeriesGeometry
  * @param {Object} params.volume - One entry of geometry.volumes
  * @param {Object} params.dicom - Series level fields of `attributes.dicom`
- * @param {number} [params.brickSize=64] - Inner chunk edge length
+ * @param {number} [params.chunkSize=64] - Inner chunk edge length
  * @param {(frame: Object) => Promise<ArrayBufferView>} params.readPlane - One frame, planar
  * @param {Object} params.codec - { encodeFrameFromPixelData }
  * @param {(relativePath: string, data: Uint8Array) => Promise<void>} params.writeFile
  * @param {(message: string) => void} [params.onProgress]
- * @returns {Promise<{levels: Object[], plan: Object[], bricksWritten: number}>}
+ * @returns {Promise<{levels: Object[], plan: Object[], chunksWritten: number}>}
  */
 export async function writeVolumeStore({
   geometry,
   volume,
   dicom,
-  brickSize = DEFAULT_BRICK_SIZE,
+  chunkSize = DEFAULT_CHUNK_SIZE,
   readPlane,
   codec,
   writeFile,
@@ -84,20 +84,20 @@ export async function writeVolumeStore({
   const { attributes, colour } = geometry;
   const spacing = geometry.voxelSpacing;
   const plan = planLevels([attributes.columns, attributes.rows, geometry.sizeZ], {
-    brickSize,
+    chunkSize,
     spacing,
   });
   if (plan.length === 0) {
     throw new Error(
-      `volume ${attributes.columns}x${attributes.rows}x${geometry.sizeZ} is smaller than one ${brickSize}³ chunk on every axis`
+      `volume ${attributes.columns}x${attributes.rows}x${geometry.sizeZ} is smaller than one ${chunkSize}³ chunk on every axis`
     );
   }
   const levels = plan.filter(level => level.store);
   const samples = colour ? 3 : 1;
-  const orderOf = level => (colour ? BRICK_ORDER_PLANE_MAJOR : chooseOrder(level.spacing));
+  const orderOf = level => (colour ? CHUNK_ORDER_PLANE_MAJOR : chooseOrder(level.spacing));
 
-  const encodeBrick = (level, packed) => {
-    const [cx, cy, cz] = level.brickSize;
+  const encodeChunk = (level, packed) => {
+    const [cx, cy, cz] = level.chunkSize;
     if (colour) {
       return encodeJpegXLLossless(
         packed,
@@ -112,7 +112,7 @@ export async function writeVolumeStore({
     );
   };
 
-  const bricksWritten = await generateBrickStore({
+  const chunksWritten = await generateChunkStore({
     plan,
     frames: volume.frames,
     samples,
@@ -120,9 +120,9 @@ export async function writeVolumeStore({
     ArrayType: colour ? Uint8Array : pixelArrayType(attributes),
     readPlane,
     orderOf,
-    encodeBrick,
-    writeShard: ({ level, indices, bricks }) =>
-      writeFile(shardKey(levels.indexOf(level), indices, colour), encodeShard(bricks)),
+    encodeChunk,
+    writeShard: ({ level, indices, chunks }) =>
+      writeFile(shardKey(levels.indexOf(level), indices, colour), encodeShard(chunks)),
     onProgress,
   });
 
@@ -130,8 +130,8 @@ export async function writeVolumeStore({
   const dataType = colour || attributes.bitsAllocated === 8 ? 'uint8' : 'uint16';
   const withChannel = shape => (colour ? [3, ...shape] : shape);
   for (const [index, level] of levels.entries()) {
-    const [cx, cy, cz] = level.brickSize;
-    const [kx, ky, kz] = level.shardBricks;
+    const [cx, cy, cz] = level.chunkSize;
+    const [kx, ky, kz] = level.shardChunks;
     const metadata = arrayMetadata({
       shape: withChannel([level.size[2], level.size[1], level.size[0]]),
       dataType,
@@ -157,7 +157,7 @@ export async function writeVolumeStore({
     },
   });
   await writeFile(ZARR_JSON, toJsonBytes(group));
-  return { levels, plan, bricksWritten };
+  return { levels, plan, chunksWritten };
 }
 
 /**
@@ -174,10 +174,10 @@ export async function writeVolumeStore({
  * @param {Object[]} params.instanceMetadataArray - Series metadata
  * @param {Object} params.reader - FileDicomWebReader
  * @param {Object} params.codec - { decodeFrameToBytes, encodeFrameFromPixelData, isUncompressedTransferSyntax }
- * @param {number} [params.brickSize=64] - Inner chunk edge length
+ * @param {number} [params.chunkSize=64] - Inner chunk edge length
  * @param {boolean} [params.force] - Regenerate even when a current store exists
  * @param {(message: string) => void} params.log - Progress logger
- * @returns {Promise<{generated: boolean, reason?: string, levels?: Object[], bricksWritten?: number}>}
+ * @returns {Promise<{generated: boolean, reason?: string, levels?: Object[], chunksWritten?: number}>}
  */
 export async function generateSeriesVolumeStore({
   baseDir,
@@ -186,7 +186,7 @@ export async function generateSeriesVolumeStore({
   instanceMetadataArray,
   reader,
   codec,
-  brickSize = DEFAULT_BRICK_SIZE,
+  chunkSize = DEFAULT_CHUNK_SIZE,
   force = false,
   log,
 }) {
@@ -273,11 +273,11 @@ export async function generateSeriesVolumeStore({
   log(
     `  volume store ${attributes.columns}x${attributes.rows}x${geometry.sizeZ}` +
       `${geometry.volumes.length > 1 ? ` x ${geometry.volumes.length} volumes` : ''}` +
-      ` ${colour ? 'RGB, JPEG XL' : 'JPEG-LS'}, chunk ${brickSize}` +
+      ` ${colour ? 'RGB, JPEG XL' : 'JPEG-LS'}, chunk ${chunkSize}` +
       ` (spacing ${geometry.voxelSpacing.map(value => value.toFixed(3)).join('/')} mm)`
   );
 
-  let bricksWritten = 0;
+  let chunksWritten = 0;
   let levels;
   for (const [index, volume] of geometry.volumes.entries()) {
     const volumePath = `${VOLUMES_DIRECTORY}/${index + 1}`;
@@ -300,19 +300,19 @@ export async function generateSeriesVolumeStore({
       geometry,
       volume,
       dicom: { ...dicom, volume: index + 1 },
-      brickSize,
+      chunkSize,
       readPlane,
       codec,
       writeFile,
       onProgress: message => log(`    ${message}`),
     });
-    bricksWritten += result.bricksWritten;
+    chunksWritten += result.chunksWritten;
     levels = result.levels;
     if (index === 0) {
       for (const level of result.plan) {
         log(
-          `    ${level.name}: ${level.size.join('x')} chunk ${level.brickSize.join('x')}` +
-            ` shard ${level.shardBricks.join('x')} chunks` +
+          `    ${level.name}: ${level.size.join('x')} chunk ${level.chunkSize.join('x')}` +
+            ` shard ${level.shardChunks.join('x')} chunks` +
             (level.store ? '' : ' (computed only, not stored - too close in size to level 0)')
         );
       }
@@ -331,9 +331,9 @@ export async function generateSeriesVolumeStore({
   // Rebuild the series metadata from the instance files. force: the instance set did not change,
   // so without it seriesSummary keeps the old series metadata.
   await seriesSummary(baseDir, studyUID, seriesUID, { force: true });
-  log(`  wrote ${bricksWritten} chunks, tagged ${tagged} instance(s) with ${uri}`);
+  log(`  wrote ${chunksWritten} chunks, tagged ${tagged} instance(s) with ${uri}`);
 
-  return { generated: true, levels, bricksWritten };
+  return { generated: true, levels, chunksWritten };
 }
 
 /**

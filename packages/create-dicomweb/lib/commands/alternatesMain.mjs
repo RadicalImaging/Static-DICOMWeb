@@ -11,8 +11,8 @@ import {
   renditionDimensions,
   resolveRenditions,
 } from '../alternates/frameRenditions.mjs';
-import { VOLUMES_DIRECTORY, generateSeriesVolumeStore } from '../alternates/brickSeries.mjs';
-import { DEFAULT_BRICK_SIZE } from '../alternates/brickStore.mjs';
+import { VOLUMES_DIRECTORY, generateSeriesVolumeStore } from '../alternates/volumeSeries.mjs';
+import { DEFAULT_CHUNK_SIZE } from '../alternates/chunkStore.mjs';
 import {
   directorySize,
   formatSummary,
@@ -54,7 +54,7 @@ export async function alternatesMain(studyUID, options = {}) {
     htj2kLossy = false,
     zarr = false,
     force = false,
-    chunkSize = DEFAULT_BRICK_SIZE,
+    chunkSize = DEFAULT_CHUNK_SIZE,
     json = false,
   } = options;
 
@@ -240,7 +240,7 @@ async function processSeries({
       instanceMetadataArray,
       reader,
       codec,
-      brickSize: chunkSize,
+      chunkSize,
       force,
       log,
     });
@@ -356,7 +356,7 @@ async function measureSeries({
       levels.push({
         name: String(index),
         size: level.size,
-        bricks: level.bricks,
+        chunks: level.chunks,
         bytes: levelBytes,
         uncompressedBytes: levelUncompressed,
         ratio: levelBytes > 0 ? levelUncompressed / levelBytes : null,
