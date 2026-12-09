@@ -61,6 +61,9 @@ createdicomweb transcode <studyUID> --to jls
 Colour and already compressed instances are skipped. Frames are staged and moved into place only
 once the whole instance has encoded, so a failure leaves the original frames intact.
 
+`transcode` rewrites `frames/`, and the alternate renditions then regenerate. Run `transcode`
+before `alternates`, so that the renditions are generated only once.
+
 ## Converting Static DICOMweb to Part 10
 
 Static DICOMweb files can be converted back into Part 10, provided:

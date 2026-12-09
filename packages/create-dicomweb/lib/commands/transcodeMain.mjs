@@ -207,24 +207,32 @@ async function transcodeSeries({
       continue;
     }
 
+    let recoveryRepaired = false;
     if (recovered === 'completed') {
       // The recovered frames can have a different syntax than this run's target (an earlier run
       // with another --to), so the metadata gets the syntax of frame 1 whatever the target is.
-      await recordTransferSyntax({
-        baseDir,
-        studyUID,
-        seriesUID,
-        instanceUid,
-        reader,
-        targetTransferSyntaxUid: sourceTransferSyntaxUid,
-      });
+      try {
+        recoveryRepaired = await recordTransferSyntax({
+          baseDir,
+          studyUID,
+          seriesUID,
+          instanceUid,
+          reader,
+          targetTransferSyntaxUid: sourceTransferSyntaxUid,
+        });
+      } catch (error) {
+        skipped.push({ instanceUid, reason: `could not repair the metadata: ${error.message}` });
+        console.warn(`  ${instanceUid}: could not repair the metadata: ${error.message}`);
+        process.exitCode = 1;
+        continue;
+      }
       seriesChanged = true;
     }
 
     if (sourceTransferSyntaxUid === targetTransferSyntaxUid) {
       // An interrupted run can leave the new frames in place and the old transfer syntax in
       // the instance or the series metadata, so the metadata is checked and repaired here.
-      const repaired = await recordTransferSyntax({
+      let repaired = await recordTransferSyntax({
         baseDir,
         studyUID,
         seriesUID,
@@ -232,6 +240,7 @@ async function transcodeSeries({
         reader,
         targetTransferSyntaxUid,
       });
+      repaired ||= recoveryRepaired;
       if (
         repaired ||
         getValue(seriesLevelMetadata, Tags.AvailableTransferSyntaxUID) !== targetTransferSyntaxUid

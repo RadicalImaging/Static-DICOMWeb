@@ -40,8 +40,8 @@ better approach appears. Record the change in this document.
   writer never opens `frames/` for a write (`ALT-U-4`).
   - The modification time check has limits. Frames restored with older modification times keep
     stale renditions, a filesystem with a 2 s time resolution can miss a fast change, and a copy
-    that does not keep modification times makes every rendition regenerate. `transcode` rewrites
-    `frames/`, so run `transcode` before `alternates`, or the renditions regenerate twice.
+    that does not keep modification times can make renditions regenerate. `transcode` rewrites
+    `frames/`, so the frames get new modification times and the renditions regenerate.
 - **ALT-I-6** `canEncodeGrayscaleFrames` accepts one sample for each pixel, `MONOCHROME1` or
   `MONOCHROME2`, and `BitsAllocated` 8 or 16. Other instances go into the skip list with the
   reason. An error of the codec on an accepted instance puts the instance into the skip list and
