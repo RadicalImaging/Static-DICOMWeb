@@ -53,7 +53,16 @@ export function isStoredPerFrame(instanceMetadata) {
  * `absent`. A changed frame file gives a different stamp.
  * @returns {Promise<string>}
  */
-export async function frameFileStamp(
+export async function frameFileStamp(...args) {
+  const stat = await frameFileStat(...args);
+  return stat ? `${stat.size}@${stat.mtimeMs}` : 'absent';
+}
+
+/**
+ * fs.Stats of the file that holds one frame, or undefined when it is absent.
+ * @returns {Promise<fs.Stats|undefined>}
+ */
+export async function frameFileStat(
   baseDir,
   studyUID,
   seriesUID,
@@ -64,13 +73,12 @@ export async function frameFileStamp(
   const file = path.join(dir, perFrame ? `${name}/${frameNumber}.mht` : name);
   for (const candidate of [`${file}.gz`, file]) {
     try {
-      const { size, mtimeMs } = await fs.promises.stat(candidate);
-      return `${size}@${mtimeMs}`;
+      return await fs.promises.stat(candidate);
     } catch {
       // try the next name
     }
   }
-  return 'absent';
+  return undefined;
 }
 
 /**

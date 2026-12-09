@@ -42,6 +42,7 @@ requirement cites the user requirements that it satisfies.
     the slices;
   - a series with a different number of frames at different positions;
   - a series with a different `RescaleSlope` or `RescaleIntercept` between frames;
+  - a series with no `PixelSpacing`, or with a different `PixelSpacing` between frames;
   - a palette colour series, a YBR colour series, and a series with other sample sizes.
 - **VOL-U-6** The store gives the user the position of each voxel in the patient. The user can
   find the spacing in mm of each level, the offset of each coarser level, the patient position and

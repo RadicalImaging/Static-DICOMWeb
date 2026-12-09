@@ -174,9 +174,10 @@ addressed by study UID rather than by source directory:
 
 Neither one touches the `create` operation, and `alternates` never writes or deletes `frames/`,
 so the primary rendition stays byte identical whatever it generates. Both are single threaded,
-idempotent and resumable: `alternates` skips output that already exists unless `--force` is
-passed, and `transcode` skips instances that are already JPEG-LS, so a run interrupted part way
-through a study completes rather than repeating itself.
+idempotent and resumable: `alternates` skips output that already exists and is not older than
+its source frames unless `--force` is passed, and `transcode` skips instances that are already
+JPEG-LS, so a run interrupted part way through a study completes rather than repeating itself. A
+crash in the middle of a directory swap is repaired on the next run.
 
 - What the user can do and determine: [Specification: frame renditions and transcode](docs/specs/alternate-renditions.md).
 - The encoder settings, the reduction and the transcode steps:
@@ -216,6 +217,7 @@ series was ineligible.
 `alternates` finishes with a per-series and per-study summary measured from bytes actually on
 disk. Each rendition's compression ratio is computed against the raw voxel count of **its own**
 dimensions, so a quarter resolution thumbnail is not credited with a 16x ratio it did not earn.
+A series whose instances differ in size reports its dimensions as `mixed`.
 The volume store additionally reports its size as a percentage of `frames/`.
 
 `--json` emits the same figures as a single JSON document on stdout, with the human readable

@@ -4,6 +4,7 @@ import path from 'path';
 import zlib from 'zlib';
 import { generateSeriesVolumeStore, sourceKey } from '../lib/alternates/volumeSeries.mjs';
 import { loadFrameCodec } from '../lib/alternates/frameCodec.mjs';
+import { generateFrameRenditions } from '../lib/alternates/frameRenditions.mjs';
 import { FileDicomWebReader } from '../lib/instance/FileDicomWebReader.mjs';
 
 const STUDY_UID = '1.2.3';
@@ -157,5 +158,43 @@ describe('generateSeriesVolumeStore', () => {
     await expect(run(series)).rejects.toThrow(/no instance metadata file got the volume URI/);
     expect(fs.existsSync(path.join(seriesDir, 'volumes', '1', 'zarr.json'))).toBe(true);
     expect(fs.existsSync(path.join(seriesDir, 'volumes', 'complete.json'))).toBe(false);
+  });
+});
+
+// User experience: a rewritten source frame gets a new rendition, and an unchanged one does not
+describe('generateFrameRenditions', () => {
+  let baseDir;
+  let codec;
+  beforeAll(async () => {
+    codec = await loadFrameCodec();
+  });
+  beforeEach(() => {
+    baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'renditions-'));
+  });
+  afterEach(() => fs.rmSync(baseDir, { recursive: true, force: true }));
+
+  it('writes the rendition again when the frames of an instance change', async () => {
+    const { seriesDir, series } = writeTree(baseDir);
+    const run = () =>
+      generateFrameRenditions({
+        baseDir,
+        studyUID: STUDY_UID,
+        seriesUID: SERIES_UID,
+        instanceMetadataArray: series,
+        reader: new FileDicomWebReader(baseDir),
+        codec,
+        renditions: ['jls'],
+        force: false,
+        log: () => {},
+      });
+
+    expect((await run()).written.jls).toBe(SLICES);
+    expect((await run()).written.jls).toBe(0);
+
+    const frame = path.join(seriesDir, 'instances', `${SERIES_UID}.3`, 'frames', '1.mht');
+    fs.utimesSync(frame, new Date(), new Date(Date.now() + 60000));
+    const rerun = await run();
+    expect(rerun.written.jls).toBe(1);
+    expect(rerun.skipped.jls).toBe(SLICES - 1);
   });
 });

@@ -48,8 +48,9 @@ Record the change in this document.
   - The store keeps sample values. The writer applies `BitsStored`, `HighBit` and
     `PixelRepresentation` when it reads a frame (`storeValueModel` in `volumeSeries.mjs`). Thus
     a signed sample is sign-extended: `BitsStored` 12 data of -1000 is `int16` -1000 at every
-    level. A reader does not apply these attributes again. `attributes.dicom` keeps the values
-    of the frames (`VOL-U-4`, `VOL-U-7`, `VOL-U-9`).
+    level. A reader does not apply these attributes again. `attributes.dicom` describes the
+    stored values: `BitsStored` of the frames, and `HighBit` = `BitsStored` - 1
+    (`VOL-U-4`, `VOL-U-7`, `VOL-U-9`).
 
 ### Levels
 
@@ -151,13 +152,21 @@ Record the change in this document.
     VOL-I-11 thus point to a missing file only between the two renames. When the second rename
     fails, the writer renames `volumes.old/` back to `volumes/`, and the command fails. The
     `transcode` command uses the same swap for `frames/`.
+  - A crash between the two renames leaves no `volumes/`. Before the eligibility check, the
+    writer calls `recoverReplaceDirectory`. When `volumes/` is missing and `volumes.tmp/` holds
+    the group `zarr.json` of each of the `volumeCount` volumes that `1/zarr.json` declares, the
+    writer renames `volumes.tmp/` to `volumes/`. Otherwise it deletes `volumes.tmp/` and renames
+    `volumes.old/` back. A completed store has no `complete.json`, so the writer then writes the
+    store again and tags the instances.
   - After the tags and `seriesSummary`, the writer writes `volumes/complete.json`:
     `{ sourceKey, volumeCount, taggedInstances }`. This file marks a complete store.
 - **VOL-I-10** `sourceKey` is the SHA-256 (hex) of the sorted lines
   `{SOPInstanceUID}/{frame} {size}@{mtimeMs}` of all frames of the series. `{size}` and
   `{mtimeMs}` come from a `stat` of the file that holds the frame (`frameFileStamp`). A `stat` is
   cheaper than a hash of the instance metadata, and the instance metadata changes when VOL-I-11
-  writes the tag. The command skips the series only when `volumes/complete.json` has the same
+  writes the tag. The first line is `format {STORE_FORMAT_VERSION} chunk {chunkSize}`, so a
+  change of the store format (version 2: `HighBit` of the stored values) or of the chunk size
+  makes the key different. The command skips the series only when `volumes/complete.json` has the same
   key, unless `--force` is given. The command replaces a store with a different key, or with no
   marker (`VOL-U-3`, `VOL-U-13`).
   - A store covers the whole series. A later change will store the series with federated
@@ -179,7 +188,10 @@ Record the change in this document.
 - **VOL-I-12** `buildSeriesGeometry` applies `VOL-U-5`. It reads the position, the orientation
   and the rescale values of each frame (from the per-frame functional groups, then the shared
   functional groups, then the instance). An absent `RescaleSlope` is 1 and an absent
-  `RescaleIntercept` is 0. The values must be equal for all frames. Colour must be
+  `RescaleIntercept` is 0. The values must be equal for all frames. `PixelSpacing` comes from
+  the same sources (`readPixelSpacing`). It must be present, and equal for all frames within 1%
+  of the smaller spacing. The voxel spacing is [column spacing, row spacing, slice spacing].
+  Colour must be
   `SamplesPerPixel` 3, `PhotometricInterpretation` `RGB`, `BitsAllocated` 8.
   - The frames at one position sort by `InstanceNumber`, then by frame number, then by SOP
     Instance UID (`byFrameIndex`). Volume `{n}` takes frame `{n}` of each position. For an
@@ -213,14 +225,18 @@ Record the change in this document.
   `VOL-I-8`). The signed test checks `int16`, the `signed` field, and -1000 at level 0 and
   level 1 (`VOL-I-3`, `VOL-I-16`).
 - `chunkPacking.jest.mjs`: the level plan (`VOL-I-4`) and the shard example (`VOL-I-5`).
-- `volumeEligibility.jest.mjs`: the eligibility rules, with the rescale rule (`VOL-I-12`).
+- `volumeEligibility.jest.mjs`: the eligibility rules, with the rescale rule and the
+  `PixelSpacing` rule, also from the per-frame functional groups (`VOL-I-12`).
+- `replaceDirectory.jest.mjs`: the swap, the rollback of a failed swap, and the recovery after a
+  crash between the two renames (`VOL-I-9`, `ALT-I-10`).
 - `byteRangeRequest.jest.mjs` (web server): a suffix range of a shard and the `416` ranges
   (`VOL-I-14`), and the paths that leave the root (`VOL-I-15`). Each path test writes the file
   that the path names without the check, so each test fails when the check is removed.
 - `volumeStoreCommand.jest.mjs`: the first run tags each instance and the series metadata and
   writes `complete.json`, a rerun does not rewrite the store, and a changed frame file makes the
   store stale. A series that becomes ineligible loses the store and the tags. A tree with no
-  instance metadata fails and gets no marker (`VOL-I-9`, `VOL-I-10`, `VOL-I-11`).
+  instance metadata fails and gets no marker (`VOL-I-9`, `VOL-I-10`, `VOL-I-11`). The same
+  file tests that a changed frame file gets a new `jls/` frame (`ALT-I-5`).
 - Outside CI: a Python script opens a store with zarr-python 3.4.2, reads each level, and compares
   each level with the source frames and with a box average that the script computes. Its `jpegls`
   codec reads the `signed` field.

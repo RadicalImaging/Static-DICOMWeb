@@ -293,7 +293,7 @@ async function measureSeries({
     .filter(Boolean);
   const instanceAttributes = instanceMetadataArray.map(getImageAttributes);
   const totalFrames = instanceAttributes.reduce((sum, entry) => sum + entry.numberOfFrames, 0);
-  const { rows, columns, samplesPerPixel, bitsAllocated } = attributes;
+  const { samplesPerPixel, bitsAllocated } = attributes;
   // Summed per instance, because a series can mix image sizes (a localiser and the acquisition)
   const seriesUncompressedBytes = entry =>
     instanceAttributes.reduce((sum, instance) => {
@@ -309,6 +309,16 @@ async function measureSeries({
         })
       );
     }, 0);
+  // `{columns}x{rows}x{frames}`, or `mixed` when the instances differ in size
+  const seriesDimensions = entry => {
+    const sizes = new Set(
+      instanceAttributes.map(instance => {
+        const size = entry ? renditionDimensions(instance, entry) : instance;
+        return `${size.columns}x${size.rows}`;
+      })
+    );
+    return sizes.size === 1 ? `${[...sizes][0]}x${totalFrames}` : 'mixed';
+  };
 
   const renditions = [];
 
@@ -318,7 +328,7 @@ async function measureSeries({
       name: 'frames',
       bytes: framesBytes,
       uncompressedBytes: seriesUncompressedBytes(),
-      dimensions: `${columns}x${rows}x${totalFrames}`,
+      dimensions: seriesDimensions(),
     })
   );
 
@@ -326,13 +336,12 @@ async function measureSeries({
   // credited with the 16x ratio that comparing it against full resolution voxels would give it.
   for (const entry of resolveRenditions(renditionNames)) {
     const bytes = await instanceRenditionSize(seriesDir, instanceUids, entry.name);
-    const size = renditionDimensions(attributes, entry);
     renditions.push(
       rendition({
         name: entry.name,
         bytes,
         uncompressedBytes: seriesUncompressedBytes(entry),
-        dimensions: `${size.columns}x${size.rows}x${totalFrames}`,
+        dimensions: seriesDimensions(entry),
         lossy: entry.lossy,
       })
     );
@@ -383,7 +392,7 @@ async function measureSeries({
   return {
     seriesInstanceUID: seriesUID,
     modality,
-    dimensions: `${columns}x${rows}x${totalFrames}`,
+    dimensions: seriesDimensions(),
     instances: instanceUids.length,
     frames: totalFrames,
     bitsAllocated: attributes.bitsAllocated,

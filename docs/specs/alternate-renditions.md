@@ -40,8 +40,10 @@ implementation requirement cites the user requirements that it satisfies.
 - **ALT-U-3** The lossless renditions hold the same stored values as `frames/`. The
   `htj2kLossy/` rendition is not lossless. A user must not use `htj2kLossy/` for a diagnosis that
   needs the exact values.
-- **ALT-U-4** The command does not change `frames/`. A rendition that exists is not written
-  again, unless the user gives `--force`.
+- **ALT-U-4** The command does not change `frames/`. A rendition frame that exists is not
+  written again, unless the user gives `--force`, or unless the frame in `frames/` changed after
+  the command wrote the rendition frame. A rendition thus does not show old pixels after a new
+  upload of an instance.
 - **ALT-U-5** The renditions are for grayscale frames only. The command logs each instance that
   it cannot encode, and the reason, and continues. Such an instance does not change the exit
   code. The exit code is 1 when the command cannot write a rendition of an instance that it can
@@ -67,5 +69,7 @@ implementation requirement cites the user requirements that it satisfies.
   of the series.
 - **ALT-U-9** `transcode` does not change a colour instance, or an instance that is already
   compressed. When `transcode` cannot encode all frames of an instance, the frames of that
-  instance stay as they were. The exit code is 1 when `transcode` cannot read or encode an
+  instance stay as they were. When `transcode` stops during the replacement of the frames of an
+  instance (for example, the process crashes), the next run completes the replacement or puts the
+  old frames back. No instance stays without frames. The exit code is 1 when `transcode` cannot read or encode an
   instance (CLI-U1).

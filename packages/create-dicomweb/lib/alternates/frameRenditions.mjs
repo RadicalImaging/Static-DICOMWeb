@@ -1,7 +1,13 @@
+import fs from 'fs';
+import path from 'path';
 import { v4 as uuid } from 'uuid';
 import { Tags, uids, boxAverage } from '@radicalimaging/static-wado-util';
 import { FileDicomWebWriter } from '../instance/FileDicomWebWriter.mjs';
-import { isStoredPerFrame, readFrameBytes } from '../instance/readFramePixelData.mjs';
+import {
+  frameFileStat,
+  isStoredPerFrame,
+  readFrameBytes,
+} from '../instance/readFramePixelData.mjs';
 import {
   HTJ2K_LOSSLESS_RPCL_TRANSFER_SYNTAX_UID,
   HTJ2K_LOSSY_TRANSFER_SYNTAX_UID,
@@ -137,8 +143,9 @@ async function writeRenditionFrame(writer, renditionName, frameNumber, transferS
  *
  * Each frame is read and decoded once however many renditions are wanted, since decoding
  * dominates the cost, and each distinct reduction is computed once and shared by the renditions
- * that encode at that size. Frames whose output already exists are left alone unless `force` is
- * set, so a run interrupted part way through a series completes rather than repeating itself.
+ * that encode at that size. Frames whose output exists and is not older than the source frame
+ * file are left alone unless `force` is set, so a run interrupted part way through a series
+ * completes rather than repeating itself, and a rewritten source frame gets a new rendition.
  *
  * @param {Object} params - Generation parameters
  * @param {string} params.baseDir - Base directory for the DICOMweb structure
@@ -264,9 +271,22 @@ export async function generateFrameRenditions({
      */
     async function writeInstanceRenditions() {
       for (let frameNumber = 1; frameNumber <= attributes.numberOfFrames; frameNumber++) {
+        const source = await frameFileStat(
+          baseDir,
+          studyUID,
+          seriesUID,
+          instanceMetadata,
+          frameNumber
+        );
         const needed = [];
         for (const target of targets) {
-          if (!force && frameExists(reader, instancePath, target.rendition.name, frameNumber)) {
+          const file = path.join(
+            baseDir,
+            instancePath,
+            target.rendition.name,
+            `${frameNumber}.mht`
+          );
+          if (!force && (await isCurrent(file, source))) {
             skipped[target.rendition.name] += 1;
             continue;
           }
@@ -336,13 +356,14 @@ export async function generateFrameRenditions({
 }
 
 /**
- * Tells whether a rendition frame has already been written.
- * @param {Object} reader - FileDicomWebReader
- * @param {string} instancePath - Relative instance path
- * @param {string} renditionName - Rendition directory
- * @param {number} frameNumber - 1-based frame number
- * @returns {boolean}
+ * Tells whether a rendition frame is current: it exists, and it is not older than the source
+ * frame file. A rewrite of `frames/` (a re-sent instance with the same SOP Instance UID, or a
+ * transcode) gives the source a newer modification time, so the rendition is written again.
+ * @param {string} file - Rendition frame file
+ * @param {fs.Stats|undefined} source - Stats of the source frame file
+ * @returns {Promise<boolean>}
  */
-function frameExists(reader, instancePath, renditionName, frameNumber) {
-  return !!reader.fileExists(`${instancePath}/${renditionName}`, `${frameNumber}.mht`);
+async function isCurrent(file, source) {
+  const stat = await fs.promises.stat(file).catch(() => undefined);
+  return !!stat && (!source || stat.mtimeMs >= source.mtimeMs);
 }

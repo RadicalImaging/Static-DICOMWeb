@@ -20,9 +20,31 @@ import {
   writeInstanceMetadata,
 } from '../alternates/instanceMetadata.mjs';
 import { loadFrameCodec } from '../alternates/frameCodec.mjs';
-import { replaceDirectory } from '../alternates/replaceDirectory.mjs';
+import { recoverReplaceDirectory, replaceDirectory } from '../alternates/replaceDirectory.mjs';
 
 const { getValue } = Tags;
+
+/** The new frames are written here, then renamed to `frames/` */
+const STAGING_DIRECTORY = 'frames.transcoding';
+
+/** The old frames wait here during the swap */
+const RETIRED_DIRECTORY = 'frames.replaced';
+
+/**
+ * Tells whether a frames directory holds a non-empty `{n}.mht` for every frame 1..numberOfFrames.
+ * @param {string} dir - Frames directory
+ * @param {number} numberOfFrames - NumberOfFrames of the instance
+ * @returns {Promise<boolean>}
+ */
+async function hasEveryFrame(dir, numberOfFrames) {
+  for (let frameNumber = 1; frameNumber <= numberOfFrames; frameNumber++) {
+    const stat = await fs.promises.stat(path.join(dir, `${frameNumber}.mht`)).catch(() => null);
+    if (!stat?.size) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** Targets `--to` accepts, mapped to their transfer syntax */
 const TRANSCODE_TARGETS = {
@@ -145,6 +167,20 @@ async function transcodeSeries({
       continue;
     }
 
+    const instanceDir = path.join(
+      baseDir,
+      reader.getInstancePath(studyUID, seriesUID, instanceUid)
+    );
+    const recovered = await recoverReplaceDirectory(
+      path.join(instanceDir, STAGING_DIRECTORY),
+      path.join(instanceDir, 'frames'),
+      path.join(instanceDir, RETIRED_DIRECTORY),
+      staging => hasEveryFrame(staging, attributes.numberOfFrames)
+    );
+    if (recovered) {
+      console.warn(`  ${instanceUid}: an interrupted frame swap was found, ${recovered}`);
+    }
+
     // The multipart header on frame 1 is the authority on how the frames were actually
     // written; the metadata's claim can lag behind a previous transcode.
     let sourceTransferSyntaxUid;
@@ -247,7 +283,7 @@ async function transcodeInstance({
   const instancePath = reader.getInstancePath(studyUID, seriesUID, instanceUid);
   const instanceDir = path.join(baseDir, instancePath);
   const framesDir = path.join(instanceDir, 'frames');
-  const stagingDir = path.join(instanceDir, 'frames.transcoding');
+  const stagingDir = path.join(instanceDir, STAGING_DIRECTORY);
 
   // A leftover staging directory means a previous attempt died; it is ours, so it goes.
   await fs.promises.rm(stagingDir, { recursive: true, force: true });
@@ -286,7 +322,7 @@ async function transcodeInstance({
       targetBytes += encoded.byteLength;
 
       const streamInfo = await writer.openInstanceStream(`${frameNumber}.mht`, {
-        path: 'frames.transcoding',
+        path: STAGING_DIRECTORY,
         gzip: false,
         multipart: true,
         boundary: `BOUNDARY_${uuid()}`,
@@ -303,7 +339,7 @@ async function transcodeInstance({
 
     // Every frame encoded and flushed. Only now does the original get replaced, and by a
     // rename rather than a truncate, so the old frames exist right up to the swap.
-    await replaceDirectory(stagingDir, framesDir, path.join(instanceDir, 'frames.replaced'));
+    await replaceDirectory(stagingDir, framesDir, path.join(instanceDir, RETIRED_DIRECTORY));
   } catch (error) {
     await fs.promises.rm(stagingDir, { recursive: true, force: true });
     throw error;

@@ -32,7 +32,7 @@ import {
   setVolumeUri,
   writeInstanceMetadata,
 } from './instanceMetadata.mjs';
-import { replaceDirectory } from './replaceDirectory.mjs';
+import { recoverReplaceDirectory, replaceDirectory } from './replaceDirectory.mjs';
 
 const { getValue } = Tags;
 
@@ -59,7 +59,7 @@ export function chooseOrder([sx, sy, sz]) {
 }
 
 /** Version of the store layout; a change to the layout changes it, so old stores regenerate */
-const STORE_FORMAT_VERSION = 1;
+const STORE_FORMAT_VERSION = 2;
 
 /**
  * Key of the source data and the settings of a store: a SHA-256 of the store format version, the
@@ -218,6 +218,16 @@ export async function generateSeriesVolumeStore({
   const volumesDir = path.join(seriesDir, VOLUMES_DIRECTORY);
   const instances = { baseDir, studyUID, seriesUID, instanceMetadataArray, reader };
 
+  const recovered = await recoverReplaceDirectory(
+    path.join(seriesDir, STAGING_DIRECTORY),
+    volumesDir,
+    `${volumesDir}.old`,
+    isWholeStore
+  );
+  if (recovered) {
+    log(`  an interrupted volume store swap was found, ${recovered}`);
+  }
+
   const geometry = buildSeriesGeometry(instanceMetadataArray);
   if (!geometry.eligible) {
     // A store of an earlier, eligible form of the series no longer agrees with the frames
@@ -305,8 +315,9 @@ export async function generateSeriesVolumeStore({
     RescaleIntercept: geometry.rescale.intercept,
     PhotometricInterpretation: attributes.photometricInterpretation,
     BitsAllocated: attributes.bitsAllocated,
+    // The store holds values that storeValueModel already shifted and sign-extended
     BitsStored: attributes.bitsStored,
-    HighBit: attributes.highBit,
+    HighBit: attributes.bitsStored - 1,
     PixelRepresentation: attributes.pixelRepresentation,
     sourceKey: key,
     volumeCount: geometry.volumes.length,
@@ -446,6 +457,27 @@ async function updateInstances({
     }
   }
   return { found, changed };
+}
+
+/**
+ * Tells whether a staged store holds every volume. The writer writes the volumes in order, and
+ * the group `zarr.json` of a volume last, so a group file for each of the `volumeCount` volumes
+ * that volume 1 declares proves that every shard is written. complete.json is not part of a
+ * staged store: it is written after the swap.
+ * @param {string} dir - Store directory
+ * @returns {Promise<boolean>}
+ */
+async function isWholeStore(dir) {
+  const count = (await readJson(path.join(dir, '1', ZARR_JSON)))?.attributes?.dicom?.volumeCount;
+  if (!(count > 0)) {
+    return false;
+  }
+  for (let volume = 2; volume <= count; volume++) {
+    if (!fs.existsSync(path.join(dir, String(volume), ZARR_JSON))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { replaceDirectory } from '../lib/alternates/replaceDirectory.mjs';
+import { recoverReplaceDirectory, replaceDirectory } from '../lib/alternates/replaceDirectory.mjs';
 
 /**
  * The user experience must have this (VOL-I-9): a failed swap keeps the old store, so the
@@ -40,5 +40,25 @@ describe('replaceDirectory', () => {
     });
     await expect(replaceDirectory(staging, target)).rejects.toMatchObject({ code: 'EPERM' });
     expect(fs.readFileSync(path.join(target, 'zarr.json'), 'utf8')).toBe('old');
+  });
+
+  // User experience: a crash between the two renames does not leave the target missing for good
+  describe('recovery after a crash between the two renames', () => {
+    const retired = () => `${target}.old`;
+    beforeEach(() => fs.renameSync(target, retired()));
+
+    it('completes the swap when the staging is complete', async () => {
+      const result = await recoverReplaceDirectory(staging, target, retired(), async () => true);
+      expect(result).toBe('completed');
+      expect(fs.readFileSync(path.join(target, 'zarr.json'), 'utf8')).toBe('new');
+      expect(fs.existsSync(staging) || fs.existsSync(retired())).toBe(false);
+    });
+
+    it('rolls back to the old directory when the staging is not complete', async () => {
+      const result = await recoverReplaceDirectory(staging, target, retired(), async () => false);
+      expect(result).toBe('rolled back');
+      expect(fs.readFileSync(path.join(target, 'zarr.json'), 'utf8')).toBe('old');
+      expect(fs.existsSync(staging) || fs.existsSync(retired())).toBe(false);
+    });
   });
 });

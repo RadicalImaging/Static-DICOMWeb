@@ -1,5 +1,5 @@
 import { Tags } from '@radicalimaging/static-wado-util';
-import { canEncodeVolume, getImageAttributes } from './imageAttributes.mjs';
+import { canEncodeVolume, getImageAttributes, readPixelSpacing } from './imageAttributes.mjs';
 import { isStoredPerFrame } from '../instance/readFramePixelData.mjs';
 
 const { getValue, getList } = Tags;
@@ -51,6 +51,7 @@ const ORIENTATION_TOLERANCE = 1e-4;
  * @property {number} frameNumber - 1-based frame number within the instance
  * @property {number[]|undefined} position - ImagePositionPatient
  * @property {number} distance - Position projected onto the slice normal
+ * @property {number[]|undefined} pixelSpacing - PixelSpacing [row, column] of this frame
  */
 
 /**
@@ -111,6 +112,21 @@ export function buildSeriesGeometry(instanceMetadataArray) {
   const [slope, intercept] = frames[0].rescale;
   if (frames.some(frame => frame.rescale[0] !== slope || frame.rescale[1] !== intercept)) {
     return ineligible('RescaleSlope or RescaleIntercept differs between frames', base);
+  }
+  // The OME scale needs a real in-plane spacing, and one spacing must fit every slice
+  const { pixelSpacing } = frames[0];
+  if (!pixelSpacing) {
+    return ineligible('no PixelSpacing, cannot scale the volume in-plane', base);
+  }
+  const pixelSpacingTolerance = SPACING_TOLERANCE_FRACTION * Math.min(...pixelSpacing);
+  if (
+    frames.some(
+      frame =>
+        !frame.pixelSpacing ||
+        !vectorsClose(frame.pixelSpacing, pixelSpacing, pixelSpacingTolerance)
+    )
+  ) {
+    return ineligible('PixelSpacing differs between frames', base);
   }
 
   const orientation = firstOrientation(frames);
@@ -213,33 +229,13 @@ export function buildSeriesGeometry(instanceMetadataArray) {
     totalFrames: frames.length,
     sizeZ: groups.length,
     spacing,
-    voxelSpacing: voxelSpacingOf(attributes, spacing),
+    // PixelSpacing is [row, column] spacing, so y before x; the store's axes are x, y, z
+    voxelSpacing: [pixelSpacing[1], pixelSpacing[0], spacing],
     nonSpatialSize,
     volumes,
     axes,
     dimensionIndexPointers: readDimensionIndexPointers(instanceMetadataArray[0]),
   };
-}
-
-/**
- * Sample spacing along the volume's own [x, y, z], in mm.
- *
- * DICOM PixelSpacing is [row spacing, column spacing], so it is y before x; the store's axes are
- * x, y, z, and getting that transposition wrong would put the anisotropy on the wrong axis and
- * reduce the wrong one. Absent PixelSpacing the in-plane spacing is taken to equal the slice
- * spacing, which makes the pyramid uniform - the same plan as before spacing was consulted, and
- * the right fallback because guessing anisotropy from nothing would be worse than not reducing.
- *
- * @param {Object} attributes - Image attributes, for pixelSpacing
- * @param {number} spacing - Median slice spacing in mm
- * @returns {number[]} - [sx, sy, sz]
- */
-function voxelSpacingOf(attributes, spacing) {
-  const pixelSpacing = attributes?.pixelSpacing;
-  if (!pixelSpacing) {
-    return [spacing, spacing, spacing];
-  }
-  return [pixelSpacing[1], pixelSpacing[0], spacing];
 }
 
 /**
@@ -264,6 +260,7 @@ function enumerateFrames(instanceMetadataArray) {
         position: framePosition(instanceMetadata, functionalGroup, shared),
         orientation: frameOrientation(instanceMetadata, functionalGroup, shared),
         rescale: frameRescale(instanceMetadata, functionalGroup, shared),
+        pixelSpacing: readPixelSpacing(instanceMetadata, frameIndex),
         distance: 0,
       });
     }

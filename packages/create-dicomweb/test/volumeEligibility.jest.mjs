@@ -27,6 +27,7 @@ function instance({
     '00280004': { vr: 'CS', Value: [photometricInterpretation] },
     '00280010': { vr: 'US', Value: [64] },
     '00280011': { vr: 'US', Value: [64] },
+    '00280030': { vr: 'DS', Value: [1, 1] },
     '00280100': { vr: 'US', Value: [16] },
     '00280101': { vr: 'US', Value: [16] },
     '00280103': { vr: 'US', Value: [0] },
@@ -193,6 +194,39 @@ describe('chunk eligibility', () => {
     expect(geometry.volumes).toHaveLength(2);
     const timeAxis = geometry.axes.find(axis => axis.name === 't');
     expect(timeAxis).toEqual({ name: 't', type: 'time', size: 2, subsample: false });
+  });
+
+  // API: an enhanced multi-frame object keeps PixelSpacing in its per-frame functional groups
+  it('reads PixelSpacing from the per-frame functional groups', () => {
+    const measures = { '00289110': { vr: 'SQ', Value: [{ '00280030': { Value: [0.5, 0.6] } }] } };
+    const enhanced = {
+      ...instance({ z: 0, index: 1, numberOfFrames: 20 }),
+      '7FE00010': { vr: 'OW', BulkDataURI: './frames' },
+      52009230: {
+        vr: 'SQ',
+        Value: Array.from({ length: 20 }, (_, z) => ({
+          ...measures,
+          '00209113': { vr: 'SQ', Value: [{ '00200032': { Value: [0, 0, z * 3] } }] },
+        })),
+      },
+    };
+    delete enhanced['00280030'];
+    const geometry = buildSeriesGeometry([enhanced]);
+
+    expect(geometry.eligible).toBe(true);
+    expect(geometry.voxelSpacing).toEqual([0.6, 0.5, 3]);
+  });
+
+  // User experience: two reconstructions with one matrix but different fields of view
+  it('rejects a series whose PixelSpacing differs between instances', () => {
+    const instances = stack(20);
+    for (const metadata of instances.slice(10)) {
+      metadata['00280030'] = { vr: 'DS', Value: [0.8, 0.8] };
+    }
+    const geometry = buildSeriesGeometry(instances);
+
+    expect(geometry.eligible).toBe(false);
+    expect(geometry.reason).toMatch(/PixelSpacing differs/);
   });
 
   it('rejects ragged non-spatial sampling', () => {

@@ -35,7 +35,8 @@ better approach appears. Record the change in this document.
   `multipart/related` part header as `frames/` and the transfer syntax of the rendition
   (`ALT-U-2`). The web server routes `jls/`, `jlsThumbnail/`, `htj2k/`, `htj2kLossy/` (and the
   old name `lossy/`) of an instance to the frame handler of `frames/`.
-- **ALT-I-5** The writer does not write a frame whose file exists, unless `force` is given. The
+- **ALT-I-5** The writer does not write a frame whose file exists and has a modification time
+  that is not older than the source frame file (`frameFileStat`), unless `force` is given. The
   writer never opens `frames/` for a write (`ALT-U-4`).
 - **ALT-I-6** `canEncodeGrayscaleFrames` accepts one sample for each pixel, `MONOCHROME1` or
   `MONOCHROME2`, and `BitsAllocated` 8 or 16. Other instances go into the skip list with the
@@ -68,6 +69,12 @@ better approach appears. Record the change in this document.
   `frames.transcoding/` to `frames/`, and deletes `frames.replaced/`. An error before the rename
   leaves `frames/` as it was, and sets `process.exitCode` to 1. A failed second rename puts the
   old frames back (`ALT-U-9`).
+  - A crash between the two renames leaves no `frames/`. Before `transcode` reads frame 1, it
+    calls `recoverReplaceDirectory` (`replaceDirectory.mjs`). When `frames/` is missing and
+    `frames.transcoding/` holds a non-empty `{n}.mht` for each frame 1..`NumberOfFrames`, the
+    function renames `frames.transcoding/` to `frames/`. Otherwise it deletes
+    `frames.transcoding/` and renames `frames.replaced/` back to `frames/`. ALT-I-9 then repairs
+    the metadata (`ALT-U-9`).
 - **ALT-I-11** After the rename, `transcode` sets `AvailableTransferSyntaxUID` (and the file meta
   `TransferSyntaxUID`, when present) in the instance metadata. Then it calls `seriesSummary` with
   `{ force: true }`, so that the series metadata gets the new transfer syntax (`ALT-U-8`).

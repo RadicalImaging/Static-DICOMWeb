@@ -125,16 +125,22 @@ export function getImageAttributes(instanceMetadata) {
 }
 
 /**
- * PixelSpacing, from the instance or from its shared PixelMeasuresSequence.
+ * PixelSpacing of one frame: from the PixelMeasuresSequence of its per-frame functional group,
+ * else of the shared functional group, else from the instance.
  * @param {Object} instanceMetadata - DICOM JSON instance metadata
+ * @param {number} [frameIndex=0] - 0-based frame index
  * @returns {number[]|undefined} - [rowSpacing, columnSpacing]
  */
-function readPixelSpacing(instanceMetadata) {
-  const shared = getList(instanceMetadata, Tags.SharedFunctionalGroupsSequence)?.[0];
-  const measures = shared ? getList(shared, Tags.PixelMeasuresSequence)?.[0] : undefined;
+export function readPixelSpacing(instanceMetadata, frameIndex = 0) {
+  const measuresOf = group => (group ? getList(group, Tags.PixelMeasuresSequence)?.[0] : undefined);
+  const perFrame = measuresOf(
+    getList(instanceMetadata, Tags.PerFrameFunctionalGroupsSequence)?.[frameIndex]
+  );
+  const shared = measuresOf(getList(instanceMetadata, Tags.SharedFunctionalGroupsSequence)?.[0]);
   const raw =
-    getValue(instanceMetadata, Tags.PixelSpacing) ??
-    (measures ? getValue(measures, Tags.PixelSpacing) : undefined);
+    (perFrame ? getValue(perFrame, Tags.PixelSpacing) : undefined) ??
+    (shared ? getValue(shared, Tags.PixelSpacing) : undefined) ??
+    getValue(instanceMetadata, Tags.PixelSpacing);
 
   if (raw === undefined || raw === null || raw === '') {
     return undefined;
