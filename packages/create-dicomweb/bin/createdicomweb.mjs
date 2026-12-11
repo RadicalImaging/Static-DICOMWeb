@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { createRequire } from 'module';
 import { Command } from 'commander';
-import { storeInstanceFiles, seriesMain, studyMain, createMain, stowMain, thumbnailMain, indexMain } from '../lib/index.mjs';
+import { storeInstanceFiles, seriesMain, studyMain, createMain, stowMain, thumbnailMain, indexMain, part10Main, alternatesMain, transcodeMain } from '../lib/index.mjs';
 import {
   handleHomeRelative,
   createVerboseLog,
@@ -316,6 +316,106 @@ program
     
     if (await thumbnailMain(studyUID, thumbnailOptions)) {
       process.exitCode = 1;
+    }
+  });
+
+/**
+ * Parses the --zarr-chunk-size option into a positive even integer.
+ *
+ * Even is required so a chunk's z extent divides the way a halving reduction consumes planes;
+ * the pyramid handles an odd trailing slab, but there is no reason to ask it to for the pitch
+ * itself, and rejecting it here beats failing deep inside the sink chain.
+ *
+ * @param {string|undefined} value - Raw option value
+ * @returns {number|undefined} - Parsed chunk size, or undefined when not specified
+ */
+function parseChunkSize(value) {
+  if (value === undefined) {
+    return undefined;
+  }
+  const parsed = Number(value);
+  if (!/^\d+$/.test(value) || parsed < 2 || parsed % 2 !== 0) {
+    console.error(`Invalid --zarr-chunk-size value: ${value} (must be a positive even integer)`);
+    process.exit(1);
+  }
+  return parsed;
+}
+
+program
+  .command('alternates')
+  .description('Generate alternate renditions (jls, jlsThumbnail, htj2k, htj2kLossy) and a Zarr volume store beside an existing frames/ store')
+  .argument('<studyUID>', 'Study Instance UID')
+  .option('--dicomdir <path>', 'Base directory path where DICOMweb structure is located', '~/dicomweb')
+  .option('--series-uid <seriesUID>', 'Specific Series Instance UID to process (if not provided, processes all series in the study)')
+  .option('--jls', 'Generate jls/ - a full resolution JPEG-LS lossless rendition of every frame')
+  .option('--jls-thumbnail', 'Generate jlsThumbnail/ - a quarter resolution JPEG-LS rendition of every frame')
+  .option('--htj2k', 'Generate htj2k/ - a full resolution lossless HTJ2K rendition of every frame')
+  .option('--htj2k-lossy', 'Generate htj2kLossy/ - a full resolution lossy HTJ2K rendition of every frame')
+  .option('--zarr', 'Generate volumes/1/ - a lossless OME-Zarr 0.5 multiscale volume store of the series (JPEG-LS for grayscale, JPEG XL for RGB)')
+  .option('--zarr-chunk-size <N>', 'Inner chunk edge length of the volume store (default: 64)')
+  .option('--force', 'Regenerate output even when it already exists')
+  .option('--json', 'Emit the size/compression report as JSON on stdout (progress goes to stderr)')
+  .action(async (studyUID, options) => {
+    updateVerboseLog();
+    const alternatesOptions = {
+      dicomdir: handleHomeRelative(options.dicomdir),
+      jls: !!options.jls,
+      jlsThumbnail: !!options.jlsThumbnail,
+      htj2k: !!options.htj2k,
+      htj2kLossy: !!options.htj2kLossy,
+      zarr: !!options.zarr,
+      force: !!options.force,
+      json: !!options.json,
+    };
+    if (options.seriesUid) {
+      alternatesOptions.seriesUid = options.seriesUid;
+    }
+    const chunkSize = parseChunkSize(options.zarrChunkSize);
+    if (chunkSize !== undefined) {
+      alternatesOptions.chunkSize = chunkSize;
+    }
+    try {
+      const result = await alternatesMain(studyUID, alternatesOptions);
+      // Ineligible series are a normal outcome and exit 0; a series that errored is not.
+      if (result.failures.length > 0) {
+        process.exitCode = 1;
+      }
+    } catch (error) {
+      // Codec failures surface as numeric exception codes rather than Errors, so print the
+      // value itself when there is no message, and the stack only when it is worth reading -
+      // a rejected option does not need a trace.
+      console.error(`alternates failed: ${error?.message ?? error}`);
+      if (error?.stack && program.opts().verbose) {
+        console.error(error.stack);
+      }
+      process.exit(1);
+    }
+  });
+
+program
+  .command('transcode')
+  .description('Rewrite primary frames/ from uncompressed to JPEG-LS lossless (grayscale only)')
+  .argument('<studyUID>', 'Study Instance UID')
+  .option('--dicomdir <path>', 'Base directory path where DICOMweb structure is located', '~/dicomweb')
+  .option('--series-uid <seriesUID>', 'Specific Series Instance UID to process (if not provided, processes all series in the study)')
+  .option('--to <target>', 'Target encoding; only jls is supported', 'jls')
+  .action(async (studyUID, options) => {
+    updateVerboseLog();
+    const transcodeOptions = {
+      dicomdir: handleHomeRelative(options.dicomdir),
+      to: options.to,
+    };
+    if (options.seriesUid) {
+      transcodeOptions.seriesUid = options.seriesUid;
+    }
+    try {
+      await transcodeMain(studyUID, transcodeOptions);
+    } catch (error) {
+      console.error(`transcode failed: ${error?.message ?? error}`);
+      if (error?.stack && program.opts().verbose) {
+        console.error(error.stack);
+      }
+      process.exit(1);
     }
   });
 

@@ -300,6 +300,9 @@ importers:
 
   packages/create-dicomweb:
     dependencies:
+      '@cornerstonejs/codec-libjxl':
+        specifier: 1.2.0
+        version: 1.2.0
       '@radicalimaging/cs3d':
         specifier: '>=1.11.4'
         version: link:../cs3d
@@ -439,6 +442,9 @@ importers:
 
   packages/static-wado-creator:
     dependencies:
+      '@cornerstonejs/dicom-codec':
+        specifier: 1.1.6
+        version: 1.1.6
       '@dcmjs-org/core':
         specifier: 1.1.0
         version: 1.1.0

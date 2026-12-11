@@ -13,6 +13,14 @@ export { seriesSummary, seriesFilesExist } from './instance/SeriesSummary.mjs';
 export { studyFilesExist } from './instance/StudySummary.mjs';
 export { indexSummary } from './instance/IndexSummary.mjs';
 export { instanceFromStream } from './instance/instanceFromStream.mjs';
+export { readFramePixelData, readFrameBytes } from './instance/readFramePixelData.mjs';
+export * from './alternates/imageAttributes.mjs';
+export * from './alternates/boxFilter3d.mjs';
+export * from './alternates/chunkPacking.mjs';
+export * from './alternates/chunkStore.mjs';
+export * from './alternates/zarrFormat.mjs';
+export { generateSeriesVolumeStore, writeVolumeStore } from './alternates/volumeSeries.mjs';
+export { buildSeriesGeometry, MIN_VOLUME_SLICES } from './alternates/seriesGeometry.mjs';
 export {
   generationTracker,
   createGenerationTracker,

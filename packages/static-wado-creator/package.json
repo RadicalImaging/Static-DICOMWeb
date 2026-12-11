@@ -65,6 +65,7 @@
     "verbose": true
   },
   "dependencies": {
+    "@cornerstonejs/dicom-codec": "1.1.6",
     "@dcmjs-org/core": "1.1.0",
     "@radicalimaging/cs3d": ">=1.11.4",
     "@radicalimaging/static-wado-util": ">=1.11.4",

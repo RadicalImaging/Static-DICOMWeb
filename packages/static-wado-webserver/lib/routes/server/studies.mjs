@@ -26,7 +26,10 @@ import {
   indexingStaticController,
   nonIndexingStaticController,
 } from '../../controllers/server/staticControllers.mjs';
-import byteRangeRequest from '../../controllers/server/byteRangeRequest.mjs';
+import byteRangeRequest, {
+  resolveUnderRoot,
+  volumeFileRequest,
+} from '../../controllers/server/byteRangeRequest.mjs';
 import renderedMap from '../../controllers/server/renderedMap.mjs';
 import createMissingThumbnail from '../../controllers/server/createMissingThumbnail.mjs';
 import part10Controller from '../../controllers/server/part10Controller.mjs';
@@ -69,6 +72,11 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
   }
 
   routerExpress.use('/', (req, res, next) => {
+    // A file route must not reach outside the DICOMweb root
+    if (!resolveUnderRoot(dir, req.path)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
     req.staticWadoPath = req.path;
 
     if (hashStudyUidPath) {
@@ -139,8 +147,11 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
     [
       '/:ae/studies/:studyUID/series/:seriesUID/instances/:instanceUID/frames/:frames',
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/frames/:frames',
+      // `lossy` is the old name of the `htj2kLossy` rendition. Both are routed so a
+      // store written before the rename still serves.
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/lossy/:frames',
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/htj2k/:frames',
+      '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/htj2kLossy/:frames',
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/htj2kThumbnail/:frames',
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/jls/:frames',
       '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/jlsThumbnail/:frames',
@@ -150,6 +161,11 @@ export default function setRoutes(routerExpress, params, dir, hashStudyUidPath) 
   routerExpress.get(
     '/studies/:studyUID/series/:seriesUID/instances/:instanceUID/frames',
     multipartIndexMap
+  );
+  // The Zarr volume store: zarr.json and shards, served as plain files with Range support
+  routerExpress.get(
+    '/studies/:studyUID/series/:seriesUID/volumes/{*path}',
+    volumeFileRequest(params)
   );
 
   routerExpress.get(
