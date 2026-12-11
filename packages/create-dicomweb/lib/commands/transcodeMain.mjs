@@ -207,23 +207,17 @@ async function transcodeSeries({
       continue;
     }
 
+    const metadataParams = { baseDir, studyUID, seriesUID, instanceUid, reader };
     let recoveryRepaired = false;
     if (recovered === 'completed') {
       // The recovered frames can have a different syntax than this run's target (an earlier run
       // with another --to), so the metadata gets the syntax of frame 1 whatever the target is.
-      try {
-        recoveryRepaired = await recordTransferSyntax({
-          baseDir,
-          studyUID,
-          seriesUID,
-          instanceUid,
-          reader,
-          targetTransferSyntaxUid: sourceTransferSyntaxUid,
-        });
-      } catch (error) {
-        skipped.push({ instanceUid, reason: `could not repair the metadata: ${error.message}` });
-        console.warn(`  ${instanceUid}: could not repair the metadata: ${error.message}`);
-        process.exitCode = 1;
+      recoveryRepaired = await recordTransferSyntaxOrSkip(
+        { ...metadataParams, targetTransferSyntaxUid: sourceTransferSyntaxUid },
+        skipped,
+        'could not repair the metadata'
+      );
+      if (recoveryRepaired === null) {
         continue;
       }
       seriesChanged = true;
@@ -232,14 +226,14 @@ async function transcodeSeries({
     if (sourceTransferSyntaxUid === targetTransferSyntaxUid) {
       // An interrupted run can leave the new frames in place and the old transfer syntax in
       // the instance or the series metadata, so the metadata is checked and repaired here.
-      let repaired = await recordTransferSyntax({
-        baseDir,
-        studyUID,
-        seriesUID,
-        instanceUid,
-        reader,
-        targetTransferSyntaxUid,
-      });
+      let repaired = await recordTransferSyntaxOrSkip(
+        { ...metadataParams, targetTransferSyntaxUid },
+        skipped,
+        'could not repair the metadata'
+      );
+      if (repaired === null) {
+        continue;
+      }
       repaired ||= recoveryRepaired;
       if (
         repaired ||
@@ -260,8 +254,9 @@ async function transcodeSeries({
       continue;
     }
 
+    let result;
     try {
-      const result = await transcodeInstance({
+      result = await transcodeInstance({
         baseDir,
         studyUID,
         seriesUID,
@@ -273,10 +268,6 @@ async function transcodeSeries({
         sourceTransferSyntaxUid,
         targetTransferSyntaxUid,
       });
-      transcoded.push({ instanceUid, ...result });
-      console.noQuiet(
-        `  transcoded ${instanceUid}: ${result.frames} frame(s), ${result.sourceBytes} -> ${result.targetBytes} bytes`
-      );
     } catch (error) {
       skipped.push({
         instanceUid,
@@ -284,7 +275,22 @@ async function transcodeSeries({
       });
       console.warn(`  ${instanceUid}: ${error.message}`);
       process.exitCode = 1; // CLI-U1: a failed input gives a non-zero exit code
+      continue;
     }
+    // The frames are already swapped, so the series metadata is rebuilt even when this fails
+    seriesChanged = true;
+    const recorded = await recordTransferSyntaxOrSkip(
+      { ...metadataParams, targetTransferSyntaxUid },
+      skipped,
+      'frames transcoded, but could not write the metadata'
+    );
+    if (recorded === null) {
+      continue;
+    }
+    transcoded.push({ instanceUid, ...result });
+    console.noQuiet(
+      `  transcoded ${instanceUid}: ${result.frames} frame(s), ${result.sourceBytes} -> ${result.targetBytes} bytes`
+    );
   }
 
   if (transcoded.length > 0 || seriesChanged) {
@@ -376,20 +382,30 @@ async function transcodeInstance({
     throw error;
   }
 
-  await recordTransferSyntax({
-    baseDir,
-    studyUID,
-    seriesUID,
-    instanceUid,
-    reader,
-    targetTransferSyntaxUid,
-  });
-
   console.verbose(
     `transcoded ${instanceUid} from ${sourceTransferSyntaxUid} to ${targetTransferSyntaxUid}`
   );
 
   return { frames: attributes.numberOfFrames, sourceBytes, targetBytes };
+}
+
+/**
+ * Runs recordTransferSyntax, and keeps a failure with its instance: the instance goes to
+ * `skipped`, the exit code becomes 1, and the other instances continue.
+ * @param {Object} params - recordTransferSyntax parameters
+ * @param {Object[]} skipped - Skipped instances of the series
+ * @param {string} message - Text of the failure
+ * @returns {Promise<boolean|null>} - True when the metadata changed, null when the write failed
+ */
+async function recordTransferSyntaxOrSkip(params, skipped, message) {
+  try {
+    return await recordTransferSyntax(params);
+  } catch (error) {
+    skipped.push({ instanceUid: params.instanceUid, reason: `${message}: ${error.message}` });
+    console.warn(`  ${params.instanceUid}: ${message}: ${error.message}`);
+    process.exitCode = 1; // CLI-U1: a failed input gives a non-zero exit code
+    return null;
+  }
 }
 
 /**

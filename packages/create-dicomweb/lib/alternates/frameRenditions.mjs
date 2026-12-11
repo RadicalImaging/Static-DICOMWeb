@@ -139,6 +139,23 @@ async function writeRenditionFrame(writer, renditionName, frameNumber, transferS
 }
 
 /**
+ * Tells whether generateFrameRenditions encodes the frames of an instance.
+ * @param {Object} instanceMetadata - Instance metadata
+ * @param {Object} attributes - getImageAttributes of the instance
+ * @returns {{ok: boolean, reason?: string}}
+ */
+export function renditionEligibility(instanceMetadata, attributes) {
+  const encodable = canEncodeGrayscaleFrames(attributes);
+  if (!encodable.ok) {
+    return encodable;
+  }
+  if (attributes.numberOfFrames > 1 && !isStoredPerFrame(instanceMetadata)) {
+    return { ok: false, reason: 'multi-frame pixel data is not stored per frame' };
+  }
+  return { ok: true };
+}
+
+/**
  * Generates the requested per-frame renditions for one series.
  *
  * Each frame is read and decoded once however many renditions are wanted, since decoding
@@ -191,16 +208,9 @@ export async function generateFrameRenditions({
     const instanceUid = getValue(instanceMetadata, Tags.SOPInstanceUID);
     const attributes = getImageAttributes(instanceMetadata);
 
-    const encodable = canEncodeGrayscaleFrames(attributes);
-    if (!encodable.ok) {
-      skippedInstances.push({ instanceUid, reason: encodable.reason });
-      continue;
-    }
-    if (attributes.numberOfFrames > 1 && !isStoredPerFrame(instanceMetadata)) {
-      skippedInstances.push({
-        instanceUid,
-        reason: 'multi-frame pixel data is not stored per frame',
-      });
+    const eligibility = renditionEligibility(instanceMetadata, attributes);
+    if (!eligibility.ok) {
+      skippedInstances.push({ instanceUid, reason: eligibility.reason });
       continue;
     }
 

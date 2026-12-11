@@ -42,10 +42,13 @@ implementation requirement cites the user requirements that it satisfies.
   needs the exact values.
 - **ALT-U-4** The command does not change `frames/`. A rendition frame that exists is not
   written again, unless the user gives `--force`, or unless the frame in `frames/` changed after
-  the command wrote the rendition frame. The pixel data of an instance does not change, but a
-  recode of the instance (for example `transcode`) rewrites `frames/`, and the next run then
-  writes the rendition again. The command does not detect a change that keeps an older file
-  time, for example a restore from a backup. Use `--force` after such a change.
+  the command wrote the rendition frame. The pixel data of an instance must not change. A second
+  store of an instance with different pixel data is an error. Each rewrite of `frames/` makes the
+  next run write the renditions again. A recode of the instance (for example `transcode`)
+  rewrites `frames/`. A second store of the same instance also rewrites `frames/`. When the new
+  copy of an instance has fewer frames, the frames after the new frame count stay in `frames/`
+  and in the renditions. The command does not detect a change that keeps an older file time, for
+  example a restore from a backup. Use `--force` after such a change.
 - **ALT-U-5** The renditions are for grayscale frames only. The command logs each instance that
   it cannot encode, and the reason, and continues. Such an instance does not change the exit
   code. The exit code is 1 when the command cannot write a rendition of an instance that it can

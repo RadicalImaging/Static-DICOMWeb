@@ -8,6 +8,8 @@ import { generateFrameRenditions } from '../lib/alternates/frameRenditions.mjs';
 import { FileDicomWebReader } from '../lib/instance/FileDicomWebReader.mjs';
 import { seriesSummary } from '../lib/instance/SeriesSummary.mjs';
 import { transcodeMain } from '../lib/commands/transcodeMain.mjs';
+import { alternatesMain } from '../lib/commands/alternatesMain.mjs';
+import * as instanceMetadata from '../lib/alternates/instanceMetadata.mjs';
 
 const STUDY_UID = '1.2.3';
 const SERIES_UID = '1.2.3.4';
@@ -246,6 +248,96 @@ describe('transcodeMain recovery', () => {
       seriesMetadata.find(metadata => metadata['00080018'].Value[0] === uid)['00083002'].Value[0];
     expect(syntaxOf(`${SERIES_UID}.0`)).toBe(OTHER);
     expect(syntaxOf(`${SERIES_UID}.1`)).toBe('1.2.840.10008.1.2.4.80');
+  });
+});
+
+/** Writes the series index and the series metadata, as `create` leaves them */
+async function indexTree(baseDir) {
+  fs.writeFileSync(
+    path.join(baseDir, 'studies', STUDY_UID, 'series', 'index.json.gz'),
+    zlib.gzipSync(JSON.stringify([{ '0020000E': { vr: 'UI', Value: [SERIES_UID] } }]))
+  );
+  await seriesSummary(baseDir, STUDY_UID, SERIES_UID, { force: true });
+}
+
+// User experience (CLI-U1): a failed metadata write stops only its own instance, and a rerun
+// repairs the metadata of the frames that were swapped
+describe('transcodeMain metadata failure', () => {
+  let baseDir;
+  beforeEach(() => {
+    baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcode-'));
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    process.exitCode = undefined;
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  });
+
+  it('reports the instance, continues with the others, and repairs it on the next run', async () => {
+    const { seriesDir } = writeTree(baseDir);
+    await indexTree(baseDir);
+    const failing = `${SERIES_UID}.2`;
+    const write = instanceMetadata.writeInstanceMetadata;
+    const spy = jest
+      .spyOn(instanceMetadata, 'writeInstanceMetadata')
+      .mockImplementation(async params => {
+        if (params.instanceUid === failing) throw new Error('disk full');
+        return write(params);
+      });
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const [first] = (await transcodeMain(STUDY_UID, { dicomdir: baseDir })).series;
+    expect(first.transcoded).toHaveLength(SLICES - 1);
+    expect(first.skipped).toEqual([
+      { instanceUid: failing, reason: expect.stringMatching(/could not write the metadata/) },
+    ]);
+    expect(process.exitCode).toBe(1);
+
+    spy.mockRestore();
+    const [second] = (await transcodeMain(STUDY_UID, { dicomdir: baseDir })).series;
+    expect(second.skipped.find(entry => entry.instanceUid === failing).reason).toMatch(
+      /metadata repaired/
+    );
+    const seriesMetadata = readGzJson(path.join(seriesDir, 'metadata.gz'));
+    expect(seriesMetadata.map(metadata => metadata['00083002'].Value[0])).toEqual(
+      Array(SLICES).fill('1.2.840.10008.1.2.4.80')
+    );
+  });
+});
+
+// User experience: an instance without a rendition does not change the ratio of the rendition
+describe('alternatesMain ratios', () => {
+  let baseDir;
+  beforeEach(() => {
+    baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alternates-'));
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  });
+
+  it('counts only the grayscale instances in the jls ratio', async () => {
+    const { seriesDir } = writeTree(baseDir);
+    const rgb = {
+      ...instanceJson(5),
+      '00280002': { vr: 'US', Value: [3] },
+      '00280004': { vr: 'CS', Value: ['RGB'] },
+      '00280100': { vr: 'US', Value: [8] },
+      '00280101': { vr: 'US', Value: [8] },
+      '00280102': { vr: 'US', Value: [7] },
+    };
+    fs.writeFileSync(
+      path.join(seriesDir, 'instances', `${SERIES_UID}.5`, 'metadata.gz'),
+      zlib.gzipSync(JSON.stringify([rgb]))
+    );
+    await indexTree(baseDir);
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+
+    const [report] = (await alternatesMain(STUDY_UID, { dicomdir: baseDir, jls: true })).series;
+
+    const jls = report.renditions.find(entry => entry.name === 'jls');
+    expect(jls.uncompressedBytes).toBe((SLICES - 1) * SIZE * SIZE * 2);
+    expect(jls.dimensions).toBe(`${SIZE}x${SIZE}x${SLICES - 1}`);
   });
 });
 

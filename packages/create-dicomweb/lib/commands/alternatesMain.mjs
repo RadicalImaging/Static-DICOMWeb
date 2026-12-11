@@ -9,6 +9,7 @@ import {
   JLS_THUMBNAIL_RENDITION,
   generateFrameRenditions,
   renditionDimensions,
+  renditionEligibility,
   resolveRenditions,
 } from '../alternates/frameRenditions.mjs';
 import { VOLUMES_DIRECTORY, generateSeriesVolumeStore } from '../alternates/volumeSeries.mjs';
@@ -292,11 +293,16 @@ async function measureSeries({
     .map(metadata => getValue(metadata, Tags.SOPInstanceUID))
     .filter(Boolean);
   const instanceAttributes = instanceMetadataArray.map(getImageAttributes);
-  const totalFrames = instanceAttributes.reduce((sum, entry) => sum + entry.numberOfFrames, 0);
+  // A rendition holds only the instances that generateFrameRenditions encodes
+  const renditionAttributes = instanceAttributes.filter(
+    (instance, index) => renditionEligibility(instanceMetadataArray[index], instance).ok
+  );
+  const frameCount = list => list.reduce((sum, entry) => sum + entry.numberOfFrames, 0);
+  const totalFrames = frameCount(instanceAttributes);
   const { samplesPerPixel, bitsAllocated } = attributes;
   // Summed per instance, because a series can mix image sizes (a localiser and the acquisition)
   const seriesUncompressedBytes = entry =>
-    instanceAttributes.reduce((sum, instance) => {
+    (entry ? renditionAttributes : instanceAttributes).reduce((sum, instance) => {
       const size = entry ? renditionDimensions(instance, entry) : instance;
       return (
         sum +
@@ -311,13 +317,14 @@ async function measureSeries({
     }, 0);
   // `{columns}x{rows}x{frames}`, or `mixed` when the instances differ in size
   const seriesDimensions = entry => {
+    const list = entry ? renditionAttributes : instanceAttributes;
     const sizes = new Set(
-      instanceAttributes.map(instance => {
+      list.map(instance => {
         const size = entry ? renditionDimensions(instance, entry) : instance;
         return `${size.columns}x${size.rows}`;
       })
     );
-    return sizes.size === 1 ? `${[...sizes][0]}x${totalFrames}` : 'mixed';
+    return sizes.size === 1 ? `${[...sizes][0]}x${frameCount(list)}` : 'mixed';
   };
 
   const renditions = [];
