@@ -544,8 +544,11 @@ throws, came with #141 (SQR-I3). This item depends on them, and does not change 
    cut part fails with `failureReason` C000, and `waitForListeners` sends the request to
    `completePostController`. Each other Dicer error (a folded first header line, or a header
    above 64 KB) comes while the body arrives. The pipe from the request to Dicer then stops,
-   so the later parts are lost, and the request gets `400` (`abort`). Each part gets a no-op
-   `error` listener when it arrives, because Dicer can emit the part error before
+   so the later parts are lost, and the request gets `400` (`abort`). `abort` reads and drops
+   the rest of the body, and does not destroy the request before the `400`. A destroy, or a
+   close while the client still sends, resets the connection, and the client then gets
+   `ECONNRESET` or, under bun, an empty `200` (test 49 sends the body over HTTP). Each part
+   gets a no-op `error` listener when it arrives, because Dicer can emit the part error before
    `errorHandler` is attached. `abort` sends no response after `next()`, because
    `completePostController` then owns the response. A part above `limits.parts` counts as
    complete when it ends, so the request does not wait for it.
@@ -599,6 +602,11 @@ throws, came with #141 (SQR-I3). This item depends on them, and does not change 
       `503` of SQR-I10), `stowFiles` destroys the request. Thus the file of the body closes at
       once, and not after `keepAliveTimeout` of the server. A retry does not keep the files
       of the earlier body open.
+    - Under bun, `stowFiles` sends `Connection: close`. Bun 1.3 puts the socket of a
+      destroyed request back in its keep-alive pool. The next group then goes out on that
+      socket, the server reads it as the rest of the old body, and the group gets `400` with
+      no retry. Under node, `stowFiles` does not send `Connection: close`: a node server then
+      closes the socket after the early `503`, and the client gets `ECONNRESET`.
     - A file that the command cannot open or read destroys the request. Examples are
       `EACCES`, and a file that a different process deleted after the scan. `runOneStow` counts
       the group as failed, with no retry. Before, such a file stopped the command with an
@@ -643,8 +651,9 @@ throws, came with #141 (SQR-I3). This item depends on them, and does not change 
     `keepAliveTimeout`, as after the `503` of SQR-I10. `stopRequest` does nothing after
     `abort` or after `next()`.
 
-    A probe on Node.js 24.20.0 (Windows 11, loopback, a body that does not end) gave these
-    results:
+    Under bun, the server reads the rest of the body, and does not close the connection
+    (SQR-I10). A probe on Node.js 24.20.0 (Windows 11, loopback, a body that does not end)
+    gave these results:
     - The client got the `503` after about 1 s, while it sent the body. The back-pressure
       wait of 100 ms (`backpressureWaitMs`) causes most of this time.
     - The server closed the connection about 6 s later. The client request then got
@@ -708,8 +717,14 @@ the tests.
     read.
   - The server closed the connection after `keepAliveTimeout` (5 s). The client `req` then
     emitted `close`, with no `error`.
+
+  The production runtime is bun (the bins, and the Docker image `oven/bun:1.3.13`). Under
+  bun 1.3.5, the server reads the rest of the body after the response, and keeps the
+  connection open. A request after a body of 200 KB on the same connection got its own
+  response (probe in the re-review of #146).
 - While the count is above 0, `StatusMonitor` shows a job of type `stowStalled`, with the
-  count (`stalled`) and the limit (`maxStalled`).
+  count (`stalled`) and the limit (`maxStalled`). The count goes down only when each counted
+  promise settles. A write that never closes stays in the count until the server restarts.
 
 The count holds only these promises:
 
@@ -923,9 +938,10 @@ These user-facing results also change:
   a STOW-RS client.
 - The server param `maxStalledStowListeners` (default 8) limits the stalled instances of
   SQR-D20. At the limit, a new STOW-RS request gets `503` with `Retry-After: 60` at once.
-  The server does not store its instances. It stops the read of the body, and closes the
-  connection after `keepAliveTimeout` (5 s). A client that reads the response only after it
-  sent the whole body can get a connection reset, and not the `503`. One upload with 8 or
+  The server does not store its instances. Under Node.js, it stops the read of the body, and
+  closes the connection after `keepAliveTimeout` (5 s). A client that reads the response
+  only after it sent the whole body can then get a connection reset, and not the `503`.
+  Under bun, the server reads the rest of the body (SQR-I10). One upload with 8 or
   more instances can reach the limit. Set `0` to turn the limit off.
 - The `stow` command of the CLI retries a connection reset (`ECONNRESET`, `EPIPE`) of a
   group, up to 3 times, and then counts the group as failed. Before this change, the
@@ -1037,9 +1053,22 @@ This section is not a requirement of the code.
   `Retry-After`. An example is `504` from nginx, whose default `proxy_read_timeout` is 60 s.
   The client can then send the upload again while the server still works on the first
   upload.
+- A proxy in front of the server needs these settings for `POST /studies`. The examples are
+  for nginx, and nobody tested them with this server:
+  - Turn off the buffering of the request body (`proxy_request_buffering off`). nginx
+    buffers the body by default. A buffering proxy sends the body to the server only after
+    the client sent all of it. Thus the client gets the `503` of SQR-D20 and the response of
+    the early stop of SQR-D21 only after it sent the whole body.
+  - Set the response timeout above 16 minutes, for example `proxy_read_timeout 20m`. For
+    nginx, this timeout starts after the proxy sent the request body. A proxy with one
+    timeout for the whole request needs the transfer time of the largest upload plus 16
+    minutes.
+  - Set the body limit above the largest upload, for example `client_max_body_size 0`. The
+    nginx default is 1 MB.
 - The server param `maxStalledStowListeners` (default 8) sets the limit of SQR-D20. The
   limit counts instances, so one upload with 8 or more instances can reach it. The default
-  is for a storage that does not get uploads of high volume.
+  is for a storage that does not get uploads of high volume. A change of the param needs a
+  restart, because `getStalledStowListeners` reads it one time.
 - The server params `maxRunningJobs` (default 2), `requestJobSlots` (default 1) and
   `maxQueuedJobs` (default 20) set the limits of SQR-D12 and SQR-D14.
 - With the base design, run one node. Or route all requests for one study to one node, for
@@ -1173,7 +1202,8 @@ The user experience must have this:
     (SQR-U5, SQR-D20).
 61. `stowFiles` sends a body of 8 MB to a server that answers `503` before it reads the body.
     The file of the body closes within 2 s, and not at the close of the connection after
-    `keepAliveTimeout` (SQR-U5, SQR-D20).
+    `keepAliveTimeout` (SQR-U5, SQR-D20). Under node, the request has no
+    `Connection: close` (item 14).
 62. The `stow` command sends each file alone, and cannot open one file (`EACCES`). That file
     counts as failed, the server stores the other file, and the command does not stop
     (SQR-U5).
@@ -1227,8 +1257,16 @@ The API must do this:
 14. A build of series A reads its data, and an upload then stores an instance in series B of
     the same study. The build of A commits. A study build that started before the upload
     does not commit (SQR-D6).
-15. Send a series query for a study that does not exist. The response has status 404, the
-    job manager starts no job, and the server creates no directory (SQR-D11, SQR-D12).
+15. Send a study query, a series query by SeriesInstanceUID, and a series list request for a
+    study that does not exist. The two queries answer 200 with an empty list (`PRX-USR-6`), the
+    series list answers 404, the job manager starts no job, and the server creates no directory
+    (SQR-D11, SQR-D12). With `createIndexOnDemand: false` or `hashStudyUidPath`, each
+    response has status 404, because the data can exist with no summary file. With a
+    `proxyAe` configuration, the routes of `setRoutes` (with `findMove` stubbed) give 404 for
+    the study query, and send the series query and the series list to the fallback route of
+    the remote AE, which answers 200 with the C-FIND results. A study query with a list of
+    UIDs or a repeated key, and a series query for a series directory with no readable data,
+    also have status 404.
 16. Build a series whose instance metadata is corrupt. A second call reads no data.
     After an upload into the series, the next call builds the series (SQR-D3).
 23. A series with no instances starts no build, and a build stores no series `metadata` for

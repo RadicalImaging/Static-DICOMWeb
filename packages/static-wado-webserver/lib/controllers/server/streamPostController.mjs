@@ -10,6 +10,7 @@ import { instanceFromStream } from '@radicalimaging/create-dicomweb';
 import { SagaBusMessaging } from './SagaBusMessaging.mjs';
 import { ensureSeriesLevel, ensureStudyLevel } from './indexOnDemandController.mjs';
 import { getBuildJobManager } from '../../util/buildJobManager.mjs';
+import { DICOM_JSON } from '../../adapters/requestAdapters.mjs';
 import { getStalledStowListeners } from '../../util/stalledStowListeners.mjs';
 
 import { multipartStream } from './multipartStream.mjs';
@@ -550,10 +551,7 @@ export const completePostController = async (req, res, next) => {
         .send(xml);
     } else {
       // Format as DICOM JSON (use dataset directly - it's already a single object)
-      res
-        .status(statusCode)
-        .setHeader('Content-Type', 'application/dicom+json; charset=utf-8')
-        .json(datasetResponse);
+      res.status(statusCode).setHeader('Content-Type', DICOM_JSON).json(datasetResponse);
     }
   } catch (err) {
     // This should rarely happen now, but keep it safe

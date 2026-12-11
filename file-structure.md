@@ -30,9 +30,15 @@ The following paths are typically available:
       * `index.json.gz` contains a DICOMweb query at the series level for the study
       * `<seriesUID>` is the root of the series specific data
         * `metadata.gz` contains a compressed JSON representation of the metadata
+        * `volumes/<n>/` may be present and contain a lossless OME-Zarr 0.5 volume store (see [docs/implementation/volume-store.md](docs/implementation/volume-store.md))
+          * `zarr.json` is the group metadata (multiscales and the DICOM geometry); written last, so its presence means the store is complete
+          * `<level>/zarr.json` is the array metadata of one level
+          * `<level>/c/<z>/<y>/<x>` (or `<level>/c/0/<z>/<y>/<x>` for colour) is one shard
         * `instances/<sopUID>` is the root of the instance specific data
           * `frames/<frameNo>` contains the image bulkdata for the given frame
           * `frames/<frameNo>.gz` contains an uncompressed image frame if the image was not recompressed
+          * `jls/<frameNo>.mht`, `htj2k/<frameNo>.mht`, `htj2kLossy/<frameNo>.mht` may be present and contain full resolution alternate renditions of the frame
+          * `jlsThumbnail/<frameNo>.mht` may be present and contain a quarter resolution JPEG-LS rendition of the frame
           * `thumbnail` contains a JPEG thumbnail for the image
           * `rendered/<frameNo>` may be present and contain a PNG image rendered using dcm2jpg
 * `deduplicated/` is the root of the eventual consistency data set, used for concurrent updates

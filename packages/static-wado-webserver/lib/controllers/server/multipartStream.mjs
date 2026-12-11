@@ -62,9 +62,10 @@ async function settlesWithin(promise, timeoutMs, abortPromise) {
  * When opts.stalledListeners is full, a new request gets 503 with Retry-After at once, before
  * the middleware reads its body (SQR-D20). The response has no `Connection: close`, because
  * a close while the client still sends the body resets the connection, and the client gets
- * ECONNRESET and not the 503. After the response, Node.js (24.20.0) stops the read of the body
- * after some 64 to 128 KB, and closes the connection after the keepAliveTimeout of the server
- * (5 s). A client that reads the response while it sends the body thus gets the 503.
+ * ECONNRESET and not the 503. The middleware does not parse the body. The runtime decides how
+ * much of the body it reads, and when it closes the connection (SQR-I10): Node.js 24 stops
+ * after some 64 to 128 KB and closes after keepAliveTimeout (5 s); bun reads the rest of the
+ * body. A client that reads the response while it sends the body thus gets the 503.
  *
  * When opts.stopOnError gives a reason for the error of a listener (on the server: the storage
  * cannot be written, SQR-D21), the request stops at once. The middleware stops the read of the
@@ -117,12 +118,12 @@ export function multipartStream(opts) {
       boundary = parsed.parameters?.boundary;
     } catch (err) {
       const e = Object.assign(new Error('Invalid Content-Type header'), { cause: err });
-      res.status(400).send(e.message);
+      res.status(400).type('text/plain').send(e.message);
       return;
     }
 
     if (!boundary) {
-      res.status(400).send('Multipart request missing boundary parameter');
+      res.status(400).type('text/plain').send('Multipart request missing boundary parameter');
       return;
     }
 
@@ -130,7 +131,10 @@ export function multipartStream(opts) {
       console.warn('[multipartStream] Too many stalled STOW listeners, the request is refused');
       res.setHeader('Retry-After', String(stalledListeners.retryAfterSeconds));
       // No Connection: close (see the doc comment), so the client gets the 503
-      res.status(503).send('Service Unavailable: too many stalled uploads, retry later');
+      res
+        .status(503)
+        .type('text/plain')
+        .send('Service Unavailable: too many stalled uploads, retry later');
       return;
     }
 
@@ -230,15 +234,21 @@ export function multipartStream(opts) {
         req.unpipe(dicer);
       } catch {}
       try {
-        req.destroy?.(err);
-      } catch {}
-      try {
         dicer.removeAllListeners();
       } catch {}
 
-      // After next(), completePostController owns the response
+      // After next(), completePostController owns the response. A destroy or a close while the
+      // client still sends resets the connection, so drop the rest of the body instead.
       if (!res.headersSent && !nextCalled) {
-        res.status(400).send(err?.message ?? String(err));
+        req.resume?.();
+        res
+          .status(400)
+          .type('text/plain')
+          .send(err?.message ?? String(err));
+      } else {
+        try {
+          req.destroy?.(err);
+        } catch {}
       }
     };
 
@@ -691,7 +701,10 @@ export function multipartStream(opts) {
               if (onRequestAbort) onRequestAbort(req, err);
               if (!res.headersSent) {
                 res.setHeader('Retry-After', String(RETRY_AFTER_SECONDS));
-                res.status(503).send(`Service Unavailable: ${err.message}, retry later`);
+                res
+                  .status(503)
+                  .type('text/plain')
+                  .send(`Service Unavailable: ${err.message}, retry later`);
               }
               return;
             }

@@ -358,6 +358,49 @@ Storage format:
   file only for a request form that the edge maps to that key (`PRX-IMP-2`). For a series,
   the forms are `studies/<s>/series/<x>` and `studies/<s>/series?SeriesInstanceUID=<x>`, with
   no other filter. Every other series query passes through.
+- **PRX-IMP-39** (`PRX-USR-22`) Response headers:
+  - Stored files: `fileToContentType` gives `application/dicom+json` to the DICOM JSON files
+    of the layout: `index.json`, `series-singleton.json`, and `metadata` (with or without
+    `.gz`). Another `.json` file keeps `application/json`. The proxy (`storeJson`),
+    `s3-deploy`, and the static handler of the web server use the function, so every answer of
+    a compressed stored file has the same type. An uncompressed file of the web server keeps
+    the type of `send`, for example `application/json` for `index.json`. One exception is
+    older than this rule: the web server answers a compressed `bulkdata` file as
+    `multipart/related`, and `fileToContentType` gives `application/octet-stream` to a
+    `bulkdata` file with no `.mht`.
+  - The static handler of the web server (`gzipHeaders`) sets the type only when no earlier
+    handler set a type. It gives the path relative to the static root, so that the name of the
+    root folder cannot change the type. The client (viewer) files use `mime.contentType` of the
+    name without `.gz`.
+  - An object that an older release stored keeps `application/json`. `s3-deploy` skips an
+    object of the same size, so a new deploy does not change the type of that object. This is
+    a known limit. To retype an object, a `CopyObject` with `MetadataDirective: REPLACE` must
+    set again `ContentType`, `ContentEncoding`, `CacheControl` and the user metadata (`hash`).
+  - A web server answer that a build makes in memory also has `application/dicom+json`.
+    Express adds `; charset=utf-8` to a string body, so the parameter can differ. The media
+    type is the same.
+  - A successful pass-through query answer of the proxy with the type `application/json` or
+    `application/dicom+json`, or with no type, gets `application/dicom+json`. Another type, for
+    example `multipart/related` with its boundary, stays as it is. `DicomWebFetch.request`
+    throws on a non-ok answer, so an upstream error answer becomes an `errorResponse` with the
+    upstream status. A status outside 400 to 599 becomes 502.
+  - `dicomwebjs` of dcmjs-commands 1.2.0 and later reads `application/dicom+json` (`httprequest`
+    of `src/webRetrieve.js` parses every `+json` type). Version 1.1.0 and earlier parse only
+    `application/json`, and do not parse these answers.
+  - A stored `.gz` object answers with `Content-Encoding: gzip`, also to a request with
+    `Accept-Encoding: identity` or with no `Accept-Encoding`. CloudFront cannot change this:
+    CloudFront compresses an uncompressed origin answer, but it never decompresses an answer.
+    The web server has the same limit (`express.static` of the `.gz` file). Only the Part 10
+    answer of the web server decompresses for a client that does not accept gzip.
+  - An error answer of the proxy (`errorResponse`) has the body `{"status":<status>}` with
+    `Content-Type: application/json`. The proxy always sets a type and a body on an error
+    answer, so that the client never depends on the default of the platform. A successful
+    answer with no body has no type.
+  - The 404 answer of the fallback handler, a failed range request, an error of the Part 10
+    handler, an error of STOW-RS, and a 503 of a build of the web server have a `text/plain`
+    body. An error of a thumbnail or a `rendered` resource of the web server
+    (`createMissingThumbnail`) has a JSON body `{"error":<message>}` with `application/json`.
+    The render paths of the proxy use `errorResponse`.
 - **PRX-IMP-11** The metadata rewrite emits BulkDataURI values in the S3 key form (without
   `.mht.gz`), relative to the metadata document (`PRX-USR-3`). Proxied non-pixel bulkdata has
   the key of D7, for the instance that the upstream URI names. Every other BulkDataURI with no
@@ -389,13 +432,14 @@ Storage format:
   rule decides per frame from the media type and transfer syntax of the response.
 - **PRX-IMP-25** On an upstream error the proxy passes the status to the client and stores
   nothing. CloudFront caches a 404 for 5 minutes, and every other error for 10 seconds (for
-  example a 429, a 5xx, or a 401 or 403 of an upstream auth fault). The proxy passes
-  `Retry-After` through and logs each 429 with the request key. The status is the status of
-  the request that the client made (`PRX-USR-20`). When an upstream request for an instance
-  (the request of the client, or a different request such as the instance metadata request of
-  a frame miss) gives 500 or 502 with no `Retry-After`, the proxy checks whether the series
-  holds the instance: the stored instance metadata first, then the stored series metadata,
-  then the upstream series metadata. When the series has no such instance, or the series does
+  example a 429, a 5xx, or a 401 or 403 of an upstream auth fault). `PRX-IMP-39` gives the
+  body and the type of an error answer (`errorResponse`). The proxy passes `Retry-After`
+  through and logs each 429 with the request key. The status is the status of the request that
+  the client made (`PRX-USR-20`). When an upstream request for an instance (the request of the
+  client, or a different request such as the instance metadata request of a frame miss) gives
+  500 or 502 with no `Retry-After`, the proxy checks whether the series holds the instance:
+  the stored instance metadata first, then the stored series metadata, then the upstream
+  series metadata. When the series has no such instance, or the series does
   not exist (an empty answer or 404), the proxy returns 404. Otherwise, and when the check
   fails, the proxy returns the status of the upstream request. A successful request makes no
   extra upstream request. The check stores the series metadata by the same rule as a client
@@ -406,7 +450,41 @@ Storage format:
   status through, so `PRX-USR-20` holds only for an upstream that answers with one of these
   statuses. Accepted cost: a Part 10 or bulk data request that gets 500 or 502 also reads the
   series metadata, and on a miss stores it and the metadata file of each instance of the
-  series (`PRX-IMP-27`), one time for each series.
+  series (`PRX-IMP-27`), one time for each series. An upstream answer with no record (204,
+  200 with `[]`, or 404) for a query with a stored index form is not an error, and
+  the proxy stores nothing (`PRX-USR-6`, D15, `PRX-IMP-26`). The study query and the series
+  query return 200 with `[]` and `Content-Type: application/dicom+json`. The series list
+  `studies/<s>/series` returns 404 with the body of `errorResponse`. A query that passes
+  through and gets an upstream 204 also returns 200 with `[]`. Each of these answers has
+  `Cache-Control: max-age=60`, the time of a query that passes through; the 404 of the series
+  list does not use the 5 minutes of `errorResponse`. Exception: an upstream 404 of a query
+  that passes through is an upstream error. The proxy sends that 404 on with the cache time
+  of 5 minutes above. CloudFront keeps the 200 for its `max-age` value, by the general
+  expiration rule, because the cache policy of the proxy site has `MinTTL: 0`. CloudFront
+  keeps the 404 of the series list for the larger of `max-age` and the error caching minimum
+  TTL (10 s by default). Confirm with the `X-Cache` header after a deployment. The time is
+  short, so a study that the upstream gets later shows within a minute. A shorter time (10 s)
+  would send more repeats of a wrong UID to the upstream, with no gain for a viewer. The proxy
+  logs each upstream 404 that it answers as no match, with the path and the query, so that an
+  operator can see a wrong upstream URL. The web server returns 200 with `[]` for
+  `studies?StudyInstanceUID=<x>` and `studies/<s>/series?SeriesInstanceUID=<x>` when a build
+  on demand found no data and the directory of the study or the series does not exist
+  (`noMatch` of `indexOnDemandController.mjs`). It keeps `next` (404) for the series list, for
+  a value that is not one UID (a list or a repeated key), for a directory with no readable
+  data, with `createIndexOnDemand: false`, and with `hashStudyUidPath`. With a `proxyAe`
+  configuration (`hasProxyFallback` of `setRoutes` in `routes/server/studies.mjs`), both
+  controllers keep `next`. The study query then gets 404 from `notFoundController`: no route
+  sends a study query to the remote AE. For a series search, `seriesSingleMap` or `qidoMap`
+  sets `req.url` to a path under `/studies/<s>/series/`, so the request reaches the fallback
+  route `/studies/:studyUID/series/{*path}` (`defaultGetProxyController`, bulk). That route
+  runs `cmoveServices.findMove`: a series-level C-FIND of the study at the remote AE, and a
+  C-MOVE of each found series to `staticWadoAe`. It answers 200 with the C-FIND results, and
+  does not apply the SeriesInstanceUID filter. A network error of the remote AE ends the C-FIND
+  with no result, so the answer is 200 `[]`. Another error of `findMove` goes to `next` (404).
+  Known limits (D15): the path forms `studies/<x>` and `studies/<s>/series/<x>` share the
+  CloudFront and S3 key of the query forms (`PRX-IMP-2`), so they also return 200 with `[]`,
+  and not 404. The series query does not check that the study exists, so a series query on a
+  study that does not exist returns 200 with `[]`, in the proxy and in the web server.
 - **PRX-IMP-26** Stored data is final: no TTL, no version marker, no invalidation. An operator
   deletes a study prefix in S3 by hand to get a fresh copy. The proxy never writes over an
   object that S3 holds: the S3 store writes with `If-None-Match: *`, and accepts 412 (the key
@@ -589,7 +667,9 @@ frames of a stored JPEG-LS, JPEG 2000, or HTJ2K instance.
 **dcmjs-commands defect.** `dicomwebjs dump` and `instance` print nothing for an HTTP URL and
 exit 0. `src/webRetrieve.js` sends no `Accept` header, and parses JSON only when the
 `Content-Type` contains `application/json`. The proxy returns `application/dicom+json`, so
-`readDicomWeb` returns a Buffer, and the command dumps nothing.
+`readDicomWeb` returns a Buffer, and the command dumps nothing. dcmjs-commands 1.2.0 fixes
+the `Content-Type` part of this defect: it parses every `+json` type (`PRX-IMP-39`).
+
 ### Facts from the existing code
 
 Paths are under `packages/`. Nobody tested these facts against a live deployment.

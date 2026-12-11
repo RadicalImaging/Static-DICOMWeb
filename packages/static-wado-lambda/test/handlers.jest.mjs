@@ -64,6 +64,10 @@ describe('metadata and query handlers', () => {
     upstream = http.createServer((req, res) => {
       requests.push(req.url);
       const body = responses[req.url];
+      if (body === null) {
+        res.writeHead(204).end();
+        return;
+      }
       if (!body) {
         res.writeHead(404).end();
         return;
@@ -151,6 +155,45 @@ describe('metadata and query handlers', () => {
     expect(await store.exists('studies/9.8.7')).toBe(false);
   });
 
+  // User behaviour: PRX-USR-6, D15, a search with no match answers 200 `[]`, and the series list
+  // of a missing study answers 404; both with a short cache time, and not stored (PRX-IMP-26).
+  // The edge maps the path forms `studies/<x>` and `studies/<s>/series/<x>` to the search keys.
+  // An upstream URL of null makes the upstream answer 404, else it answers 204.
+  it.each([
+    ['studies?StudyInstanceUID=9.9.1', '/studies?StudyInstanceUID=9.9.1', 200],
+    [
+      'studies/9.9.6/series?SeriesInstanceUID=9.9.7',
+      '/studies/9.9.6/series?SeriesInstanceUID=9.9.7',
+      200,
+    ],
+    [
+      'studies/9.9.8/series/9.9.9/instances?SOPInstanceUID=1',
+      '/studies/9.9.8/series/9.9.9/instances?SOPInstanceUID=1',
+      200,
+    ],
+    ['studies/9.9.5', null, 200],
+    ['studies/9.9.2/series', null, 404],
+    ['studies/9.9.3/series/9.9.4', '/studies/9.9.3/series?SeriesInstanceUID=9.9.4', 200],
+  ])('answers %s with no match (upstream %s): %i', async (query, upstreamUrl, status) => {
+    if (upstreamUrl) {
+      responses[upstreamUrl] = null;
+    }
+    requests.length = 0;
+    const response = await fetch(`${proxyUrl}/${query}`);
+    expect(response.status).toBe(status);
+    // The stub answers 204 only for this URL; any other URL gets 404
+    if (upstreamUrl) {
+      expect(requests).toEqual([upstreamUrl]);
+    }
+    expect(response.headers.get('cache-control')).toBe('max-age=60');
+    // The 404 has the error body of every proxy error (PRX-IMP-25)
+    expect(response.headers.get('content-type')).toBe(
+      status === 200 ? 'application/dicom+json' : 'application/json'
+    );
+    expect(await response.text()).toBe(status === 200 ? '[]' : '{"status":404}');
+    expect(await store.exists(`studies/${query.match(/\d+(?:\.\d+)+/)[0]}`)).toBe(false);
+  });
+
   // API contract: PRX-IMP-2, PRX-IMP-26, only the series query forms that the edge maps are stored
   it('stores an exact-UID series query only in the forms that the edge maps', async () => {
     const record = series => [
@@ -225,5 +268,21 @@ describe('metadata and query handlers', () => {
     expect(await status('series?Modality=CT')).toBe(403);
     expect(await status('studies?collection=c&offset=5')).toBe(404);
     expect(requests).toHaveLength(1);
+    // PRX-IMP-39: a successful pass-through answer with no body has no type
+    jest.spyOn(context.upstream, 'request').mockResolvedValueOnce(new Response(''));
+    const empty = await handle(new Request(`http://host/dicomweb/${instances}?limit=1`), context);
+    expect(empty.status).toBe(200);
+    expect(empty.headers.get('content-type')).toBeNull();
+    // PRX-USR-22: a pass-through JSON answer is DICOM JSON
+    const json = new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+    jest.spyOn(context.upstream, 'request').mockResolvedValueOnce(json);
+    const found = await handle(new Request(`http://host/dicomweb/${instances}?limit=2`), context);
+    expect(found.headers.get('content-type')).toBe('application/dicom+json');
+    // Another type, for example multipart with its boundary, stays as it is
+    const multipart = 'multipart/related; type="application/dicom+json"; boundary=x';
+    const part = new Response('--x--', { headers: { 'Content-Type': multipart } });
+    jest.spyOn(context.upstream, 'request').mockResolvedValueOnce(part);
+    const kept = await handle(new Request(`http://host/dicomweb/${instances}?limit=3`), context);
+    expect(kept.headers.get('content-type')).toBe(multipart);
   });
 });

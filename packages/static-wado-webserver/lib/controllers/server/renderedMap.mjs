@@ -1,5 +1,6 @@
 import { handleHomeRelative } from '@radicalimaging/static-wado-util';
 import fs from 'fs';
+import { parseRange, rangeResponse, resolveUnderRoot } from './byteRangeRequest.mjs';
 
 const renderedTypes = {
   'image/jpeg': '/1.jpg',
@@ -33,31 +34,16 @@ export default function byteRangeRequest(options) {
     return '';
   }
 
-  async function rangeResponse(req, res, range, contentType, filePart) {
-    // Better hope the range is a simple - range
-    const bytes = range.substring(6).split('-');
-    const path = `${baseDir}/${req.path}${filePart}`;
-    if (!fs.existsSync(path)) {
-      res.status(404).send('Not found');
+  return (req, res, next) => {
+    const filePath = resolveUnderRoot(baseDir, req.path);
+    if (!filePath) {
+      res.status(404).type('text/plain').send('Not found');
       return;
     }
-    // TODO - read just the range required.
-    const rawdata = await fs.promises.readFile(path);
-    const { length } = rawdata;
-    bytes[0] ||= 0;
-    bytes[1] ||= length - 1;
-    bytes[1] = Math.min(bytes[1], length - 1);
-    // The bytes values are inclusive at both ends, but the slice is exclusive at end
-    const data = rawdata.slice(bytes[0], bytes[1] + 1);
-    res.setHeader('Content-Range', `bytes ${bytes[0]}-${bytes[1]}/${length}`);
-    res.status(206).send(data);
-  }
-
-  return (req, res, next) => {
     const accept = req.header('accept') || '';
     const queryAccept = req.query.accept;
     const contentType = findType(req.path, queryAccept || accept);
-    const range = req.header('Range');
+    const range = parseRange(req.header('Range'));
     const filePart = renderedTypes[contentType];
     if (!filePart) {
       console.log("Didn't find type", filePart, accept);
@@ -72,8 +58,7 @@ export default function byteRangeRequest(options) {
 
     if (range) {
       console.log('Returning rendered byte range request', range, req.path);
-      rangeResponse(req, res, range, contentType, filePart);
-      return;
+      return rangeResponse(`${filePath}${filePart}`, res, range);
     }
     req.url = `${req.path}${filePart}`;
     console.log('Retrieving', filePart, renderedTypes[filePart], req.url);

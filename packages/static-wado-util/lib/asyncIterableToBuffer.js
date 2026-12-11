@@ -53,40 +53,56 @@ const StreamingFunctions = {
     return undefined;
   },
 
-  slice(start, end) {
+  /** Returns [start, end] adjusted as TypedArray.prototype.subarray does: negative from the end, clamped to the length, end >= start. */
+  range(start = 0, end = this.length) {
+    const { length } = this;
+    const clamp = v => {
+      const n = Math.trunc(v) || 0;
+      return n < 0 ? Math.max(length + n, 0) : Math.min(n, length);
+    };
+    const s = clamp(start);
+    return [s, Math.max(s, clamp(end))];
+  },
+
+  /** Returns a new Buffer that holds a copy of the bytes, with the positions adjusted as a native slice does. */
+  slice(startIn, endIn) {
+    const [start, end] = this.range(startIn, endIn);
     const buflen = end - start;
     const ret = Buffer.alloc(buflen);
     let i = 0;
     while (i < buflen) {
       const chunk = this.findChunk(start + i);
-      if (!chunk) {
-        throw new Error(`Start ${start}-${end} is out of bounds`);
-      }
       const chunkI = start + i - chunk.start;
-      const useLen = Math.min(buflen, chunk.length - chunkI);
+      const useLen = Math.min(buflen - i, chunk.length - chunkI);
       chunk.copy(ret, i, chunkI, chunkI + useLen);
       i += useLen;
     }
     return ret;
   },
 
+  /**
+   * The native subarray rejects the Proxy as `this`. A range inside one chunk returns a view of that chunk.
+   * A range that crosses chunks returns a copy, so a write to it does not change this buffer.
+   */
+  subarray(startIn, endIn) {
+    const [start, end] = this.range(startIn, endIn);
+    const chunk = start < end && this.findChunk(start);
+    if (chunk && end <= chunk.start + chunk.length) {
+      return chunk.subarray(start - chunk.start, end - chunk.start);
+    }
+    return this.slice(start, end);
+  },
+
   hexSlice(start, end) {
     return this.slice(start, end).hexSlice();
   },
 
-  /** The internal node copy function is a native that directly accesses internal class details, so over-ride it.
-   * TODO: Make this efficient by using the internal copy function when available rather than copy one at a time.
-   */
-  copy(target, targetStart = 0, srcStart = 0, srcEnd = 0) {
-    const { length } = target;
-    const srcLength = (srcEnd === undefined && Math.min(this.length, srcEnd)) || this.length;
-    const copied = 0;
-    while (targetStart < length && srcStart < srcLength) {
-      target[targetStart] = this[srcStart];
-      targetStart += 1;
-      srcStart += 1;
-    }
-    return copied;
+  /** The native copy reads internal class details, so override it. Returns the number of bytes copied. */
+  copy(target, targetStart = 0, srcStart = 0, srcEnd = this.length) {
+    const end = Math.min(srcEnd, srcStart + Math.max(target.length - targetStart, 0));
+    const bytes = this.slice(srcStart, end);
+    target.set(bytes, targetStart);
+    return bytes.length;
   },
 
   _keys: { then: true, lastChunk: true, chunks: true },

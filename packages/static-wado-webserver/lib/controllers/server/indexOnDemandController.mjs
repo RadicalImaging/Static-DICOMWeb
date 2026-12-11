@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { handleHomeRelative, getStudyUIDPathAndSubPath } from '@radicalimaging/static-wado-util';
 import {
   indexSummary,
@@ -9,7 +10,7 @@ import {
   generationTracker,
   seriesGenerationKey,
 } from '@radicalimaging/create-dicomweb';
-import { studySingleMap, getDicomKey } from '../../adapters/requestAdapters.mjs';
+import { studySingleMap, getDicomKey, DICOM_JSON } from '../../adapters/requestAdapters.mjs';
 import { getBuildJobManager } from '../../util/buildJobManager.mjs';
 import { indexingStaticController } from './staticControllers.mjs';
 
@@ -267,9 +268,27 @@ export function seriesMetadataOf(result) {
  */
 export function sendBuildPayload(res, data) {
   res.status(200);
-  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('content-type', DICOM_JSON);
   res.send(typeof data === 'string' ? data : JSON.stringify(data));
 }
+
+/** One UID, as the router of the Lambda proxy accepts it: not a list, not a repeated key */
+export const UID = /^(?:\d+\.)*\d+$/;
+
+/**
+ * The `next` of a query-key search for which a build looked for the data: a search with no
+ * match answers 200 with an empty list (PS3.18 Table 10.6.3-1), the answer of the Lambda proxy
+ * (PRX-USR-6, D15), and an error goes to `next`. When `dir` (the directory of the study or the
+ * series) exists, the data exists but the build gave none, so the answer stays 404. A caller
+ * keeps `next` when the data can exist with no summary file (no build on demand,
+ * hashStudyUidPath) or at a proxyAe (PRX-IMP-25), for a value that is not one UID, and for a
+ * path that names the study.
+ * @param {string} dir - The directory of the study or the series that the search names
+ */
+export const noMatch = (res, next, dir) => err => {
+  if (err) return next(err);
+  return fs.existsSync(dir) ? next() : sendBuildPayload(res, []);
+};
 
 /** Root directory -> static handler of the stored derived files */
 const staticHandlers = new Map();
@@ -342,7 +361,7 @@ export function handleBuildError(err, res, next, label) {
   if (reason) {
     console.warn(`${label}: ${err.message}`);
     res.setHeader('Retry-After', String(err.retryAfterSeconds ?? 10));
-    res.status(503).send(`Service Unavailable: ${reason}, retry later`);
+    res.status(503).type('text/plain').send(`Service Unavailable: ${reason}, retry later`);
     return;
   }
   console.error(`${label}:`, err?.message || err);
@@ -410,6 +429,10 @@ export function studyQueryController(dir, params = {}) {
       return studySingleMap(req, res, next);
     }
     const build = studyUID && createOnDemand && !hashStudyUidPath && buildStudy;
-    serveStored(root, studySingleMap, req, res, next, build, label);
+    const done =
+      build && typeof studyUID === 'string' && UID.test(studyUID) && !params.hasProxyFallback
+        ? noMatch(res, next, `${root}/studies/${studyUID}`)
+        : next;
+    serveStored(root, studySingleMap, req, res, done, build, label);
   };
 }

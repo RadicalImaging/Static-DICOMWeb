@@ -1,6 +1,6 @@
 {
   "name": "@radicalimaging/static-wado-webserver",
-  "version": "1.11.0",
+  "version": "1.11.4",
   "description": "Webserver to serve a static-wado repo",
   "publishConfig": {
     "access": "public"
@@ -65,10 +65,10 @@
   },
   "dependencies": {
     "@cornerstonejs/dicom-codec": "1.1.6",
-    "@radicalimaging/create-dicomweb": ">=1.11.0",
-    "@radicalimaging/cs3d": ">=1.11.0",
-    "@radicalimaging/static-wado-plugins": ">=1.11.0",
-    "@radicalimaging/static-wado-util": ">=1.11.0",
+    "@radicalimaging/create-dicomweb": ">=1.11.4",
+    "@radicalimaging/cs3d": ">=1.11.4",
+    "@radicalimaging/static-wado-plugins": ">=1.11.4",
+    "@radicalimaging/static-wado-util": ">=1.11.4",
     "@saga-bus/core": "0.2.2",
     "config-point": "0.8.0",
     "content-type": "1.0.5",
@@ -77,6 +77,7 @@
     "dcmjs-dimse": "0.1.31",
     "express": "5.2.1",
     "formidable": "3.5.4",
+    "mime-types": "3.0.2",
     "morgan": "1.10.1",
     "regenerator-runtime": "0.14.1",
     "rxjs": "7.8.2",

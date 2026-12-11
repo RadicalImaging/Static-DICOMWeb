@@ -163,6 +163,103 @@ The [specification](./docs/specs/lambda-proxy.md) gives the user requirements.
 - ~~[Proxy DICOMweb to DICOM DIMSE](./packages/static-wado-webserver/dimse-proxy.md)~~
 - ~~[Proxy Static DICOMweb to DICOMweb](./packages/static-wado-webserver/dicomweb-proxy.md)~~
 
+# Alternate Renditions and Volume Stores
+
+`createdicomweb` has two secondary operations that act on an **already created** DICOMweb tree,
+addressed by study UID rather than by source directory:
+
+- `alternates` writes additional renditions of the pixel data beside the existing `frames/`,
+  and a lossless Zarr volume store under `volumes/` for off-axis (MPR) and 3D display;
+- `transcode` rewrites the primary `frames/` themselves from uncompressed to JPEG-LS lossless.
+
+Neither one touches the `create` operation, and `alternates` never writes or deletes `frames/`,
+so the primary rendition stays byte identical whatever it generates. Both are single threaded,
+idempotent and resumable: `alternates` skips output that already exists and is not older than
+its source frames unless `--force` is passed, and `transcode` skips instances that are already
+JPEG-LS, so a run interrupted part way through a study completes rather than repeating itself. A
+crash in the middle of a swap of `frames/` is repaired by the next `transcode` run, and a crash in
+the middle of a swap of `volumes/` by the next `alternates --zarr` run.
+
+- What the user can do and determine: [Specification: frame renditions and transcode](docs/specs/alternate-renditions.md).
+- The encoder settings, the reduction and the transcode steps:
+  [Implementation: frame renditions and transcode](docs/implementation/alternate-renditions.md).
+
+## Generating alternate renditions
+
+```bash
+createdicomweb alternates <studyUID>   [--dicomdir <path>]            # default ~/dicomweb
+  [--series-uid <seriesUID>]     # default: every series in the study
+  [--jls] [--jls-thumbnail] [--htj2k] [--htj2k-lossy] [--zarr]
+  [--zarr-chunk-size <N>]        # default 64, positive even integer
+  [--force] [--json]
+```
+
+At least one of `--jls`, `--jls-thumbnail`, `--htj2k`, `--htj2k-lossy` or `--zarr` is required.
+They are independent and can all be asked for in one pass, which is what makes a comparison
+across them fair: every one is built from the same decode of the same frames.
+
+Per-frame renditions are written as `multipart/related`, the same shape `frames/` uses, so an
+existing image loader reads them by substituting the path:
+
+| Flag | Directory | Transfer syntax | Contents |
+| --- | --- | --- | --- |
+| `--jls` | `jls/` | `1.2.840.10008.1.2.4.80` | full resolution JPEG-LS lossless |
+| `--jls-thumbnail` | `jlsThumbnail/` | `1.2.840.10008.1.2.4.80` | quarter resolution JPEG-LS lossless |
+| `--htj2k` | `htj2k/` | `1.2.840.10008.1.2.4.202` | full resolution HTJ2K lossless (RPCL) |
+| `--htj2k-lossy` | `htj2kLossy/` | `1.2.840.10008.1.2.4.203` | full resolution HTJ2K lossy |
+| `--zarr` | `volumes/1/` (series level) | none (Zarr codecs) | lossless OME-Zarr 0.5 multiscale volume |
+
+Per-frame renditions are grayscale only; colour instances are skipped with a logged reason and
+the command still exits 0. A non-zero exit means a series or an instance errored, not that a
+series was ineligible.
+
+### Size and compression report
+
+`alternates` finishes with a per-series and per-study summary measured from bytes actually on
+disk. Each rendition's compression ratio is computed against the raw voxel count of **its own**
+dimensions, so a quarter resolution thumbnail is not credited with a 16x ratio it did not earn.
+A series whose instances differ in size reports its dimensions as `mixed`.
+The volume store additionally reports its size as a percentage of `frames/`.
+
+`--json` emits the same figures as a single JSON document on stdout, with the human readable
+progress and summary redirected to stderr, so results can be collected across a corpus without
+scraping.
+
+## The volume store
+
+`--zarr` writes a standard Zarr v3 / OME-Zarr 0.5 multiscale group for each eligible series at
+`studies/{study}/series/{series}/volumes/1/`: JPEG-LS lossless for grayscale, JPEG XL lossless
+for 8-bit RGB, in sharded arrays that a client reads with HTTP range requests. The series
+metadata of each instance gets the private attribute `(0009,10E0) UR ZarrVolumeURI` with the
+relative URI `series/{seriesUID}/volumes/1/zarr.json`.
+
+- What the user can do and determine: [Specification: Zarr volume store](docs/specs/volume-store.md).
+- The layout, the codec chains, the shard format and the level rule:
+  [Implementation: Zarr volume store](docs/implementation/volume-store.md).
+
+## Transcoding the primary frames
+
+```bash
+createdicomweb transcode <studyUID> [--dicomdir <path>] [--series-uid <uid>] [--to jls]
+```
+
+Rewrites `frames/` from uncompressed (`1.2.840.10008.1.2`, `.1.2.1`, `.1.2.2`, `.1.2.1.99`) to
+JPEG-LS lossless, and updates `AvailableTransferSyntaxUID` on the instance. Only grayscale
+(`SamplesPerPixel == 1`, `MONOCHROME1`/`MONOCHROME2`) instances are converted; colour and already
+compressed instances are left untouched. Frames are staged beside the instance and moved into
+place only once every frame of that instance has encoded, so a failure part way through leaves
+the original frames intact.
+
+## Note on thumbnail reduction
+
+Reduction for thumbnail-sized renditions is now a **box average** rather than the previous
+nearest-neighbour `replicate`. This changes existing `jlsThumbnail` and `alternateThumbnail`
+output: nearest-neighbour decimation aliases, folding high frequency content into the displayed
+band. Where the attributes are available, the average is taken over true pixel values rather than
+stored words, pixel padding is left out of the average, and segmentation label maps take the
+first occupied sample of each box instead of a mean - the mean of two labels is a third segment
+that is in neither place.
+
 # Configuration System for Static DICOMweb
 
 The configuration system is based on a combination of [config-point](http://github.com/OHIF/config-point) and commander for the command line settings. The config-point definitions allow mixing default configuration values, with custom settings files, and then over-riding values with command line settings. There is a custom command line setting to load a specific additional configuration file, which is the `-c` setting, applied like this:
