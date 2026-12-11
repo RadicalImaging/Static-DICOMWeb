@@ -20,3 +20,4 @@ each specification states the change rules.
 | [Zarr volume store](volume-store.md) | `VOL-U` | [Zarr volume store](../implementation/volume-store.md) (`VOL-I`) |
 | [Frame renditions and transcode](alternate-renditions.md) | `ALT-U` | [Frame renditions and transcode](../implementation/alternate-renditions.md) (`ALT-I`) |
 | [Results of the command line tools](command-line-tools.md) | `CLI-U` | [Command line tools](../implementation/command-line-tools.md) (`CLI-I`) |
+| [Federated display-set metadata](federated-metadata.md) (draft) | `FED-U` | [Federated display-set metadata](../implementation/federated-metadata.md) (`FED-I`) |

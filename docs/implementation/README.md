@@ -18,3 +18,4 @@ the change in the implementation document.
 | [Zarr volume store](volume-store.md) | `VOL-I` | [Zarr volume store](../specs/volume-store.md) |
 | [Frame renditions and transcode](alternate-renditions.md) | `ALT-I` | [Frame renditions and transcode](../specs/alternate-renditions.md) |
 | [Command line tools](command-line-tools.md) | `CLI-I` | [Results of the command line tools](../specs/command-line-tools.md) |
+| [Federated display-set metadata](federated-metadata.md) (draft) | `FED-I` | [Federated display-set metadata](../specs/federated-metadata.md) |
