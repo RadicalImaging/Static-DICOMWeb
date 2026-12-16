@@ -1,16 +1,16 @@
 import { Tags } from '@radicalimaging/static-wado-util';
 import { planDelete } from '@radicalimaging/static-wado-util/planDelete.mjs';
 import { setStudyCounts } from '@radicalimaging/static-wado-util/setStudyCounts.mjs';
-import { clearVolumeUri } from '@radicalimaging/static-wado-util/volumeUri.mjs';
+import {
+  clearVolumeUri,
+  VOLUME_STORE_DIRECTORIES,
+} from '@radicalimaging/static-wado-util/volumeUri.mjs';
 import DeployGroup from './DeployGroup.mjs';
 
 const { getValue, setValue } = Tags;
 
 /** How many instance metadata objects to update at the same time */
 const PARALLEL_UPDATES = 10;
-
-/** The volume store of a series, and the leftovers of an interrupted run */
-const volumesRe = /^volumes(\.tmp|\.old)?$/;
 
 /**
  * Deletes series or instances of a study, or the whole study, from one deployment. Reads and
@@ -55,12 +55,21 @@ export async function deleteFromOps(ops, studyUID, options) {
     ],
   });
 
+  // mkdicomweb stores these copies of the metadata, which have the patient data too
+  const copies = [`deduplicated/${studyUID}`, `instances/${studyUID}`];
   if (plan.study) {
     await ops.updateJson('studies/index.json.gz', studies =>
       studies.filter(study => getValue(study, Tags.StudyInstanceUID) !== studyUID)
     );
-    await ops.deleteTree(studyPath);
+    for (const tree of [...copies, studyPath]) {
+      await ops.deleteTree(tree);
+    }
     return { missing: plan.missing };
+  }
+  if (plan.emptyStudy) {
+    console.warn(
+      `Study ${studyUID} has no series left. Kept the rest of the study: --all-series deletes it`
+    );
   }
   if (!plan.series.length && !plan.instances.size) {
     return { missing: plan.missing };
@@ -71,7 +80,9 @@ export async function deleteFromOps(ops, studyUID, options) {
   for (const [seriesUID, { deleted, remaining }] of plan.instances) {
     const path = seriesPath(seriesUID);
     const keep = item => !deleted.includes(getValue(item, Tags.SOPInstanceUID));
-    const volumes = (await ops.listDirectories(path)).filter(it => volumesRe.test(it));
+    const volumes = (await ops.listDirectories(path)).filter(it =>
+      VOLUME_STORE_DIRECTORIES.includes(it)
+    );
     if (volumes.length) {
       const clear = data => {
         [data].flat().forEach(clearVolumeUri);
@@ -121,8 +132,6 @@ export async function deleteFromOps(ops, studyUID, options) {
     };
     await ops.updateJson(`${studyPath}/index.json.gz`, updateStudy);
     await ops.updateJson('studies/index.json.gz', updateStudy);
-  } else {
-    console.warn(`No series index for study ${studyUID}, the study counts stay unchanged`);
   }
 
   // After the other index objects: a second run finds an instance with no objects only here
@@ -135,6 +144,20 @@ export async function deleteFromOps(ops, studyUID, options) {
   if (!options.dryRun) {
     console.warn(
       `Kept the bulkdata of study ${studyUID}: objects that only the deleted data used can contain patient data. --all-series deletes them`
+    );
+  }
+  const keptCopies = [];
+  for (const tree of [...copies, `${studyPath}/deduplicated`]) {
+    if (await ops.hasTree(tree)) keptCopies.push(tree);
+  }
+  if (keptCopies.length) {
+    console.warn(
+      `Kept ${keptCopies.join(', ')}: the metadata there still has the deleted data, with patient data. --all-series deletes it`
+    );
+  }
+  if (!seriesQueries) {
+    throw new Error(
+      `Study ${studyUID} has no series index: the data is deleted, but the study counts are not updated`
     );
   }
   return { missing: plan.missing };

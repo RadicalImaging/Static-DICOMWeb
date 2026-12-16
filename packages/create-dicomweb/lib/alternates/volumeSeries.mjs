@@ -32,6 +32,7 @@ import {
   setVolumeUri,
   writeInstanceMetadata,
 } from './instanceMetadata.mjs';
+import { VOLUME_STORE_DIRECTORIES } from '@radicalimaging/static-wado-util/volumeUri.mjs';
 import { recoverReplaceDirectory, replaceDirectory } from './replaceDirectory.mjs';
 
 const { getValue } = Tags;
@@ -47,13 +48,6 @@ export const COMPLETE_JSON = 'complete.json';
 
 /** The writer writes a new store here, then renames it to `volumes/` */
 const STAGING_DIRECTORY = `${VOLUMES_DIRECTORY}.tmp`;
-
-/** Each directory that can hold pixel data of a volume store, with those of an interrupted run */
-export const VOLUME_STORE_DIRECTORIES = [
-  VOLUMES_DIRECTORY,
-  STAGING_DIRECTORY,
-  `${VOLUMES_DIRECTORY}.old`,
-];
 
 /**
  * Packing order of a grayscale level: `z-minor` when the slice spacing is at most sqrt(2) times

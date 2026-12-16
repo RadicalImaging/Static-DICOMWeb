@@ -72,10 +72,41 @@ describe('deleteMain', () => {
     expect(getValue(study, Tags.NumberOfStudyRelatedInstances)).toBe(2);
   });
 
-  it('deletes the study with its last series', async () => {
-    await remove({ series: ['1.2', '1.23'] });
+  it('keeps the rest of a study that has no series left, without deleteEmptyStudy', async () => {
+    expect(await remove({ series: ['1.2', '1.23'] })).toEqual({ missing: [] });
+    expect(await remove({ series: ['1.2'] })).toEqual({ missing: ['1.2'] });
+
+    expect(fs.existsSync(full('1/bulkdata/ab/c.gz'))).toBe(true);
+    expect(fs.readdirSync(full('1/series'))).toEqual(['index.json.gz']);
+    expect(await read('1/series', 'index.json')).toEqual([]);
+    for (const [study] of [await read('', 'index.json'), await read('1', 'index.json')]) {
+      expect(getValue(study, Tags.NumberOfStudyRelatedSeries)).toBe(0);
+      expect(getValue(study, Tags.ModalitiesInStudy)).toBeUndefined();
+    }
+
+    await remove({ series: ['1.2'], deleteEmptyStudy: true });
     expect(fs.existsSync(full('1'))).toBe(false);
     expect(await read('', 'index.json')).toEqual([]);
+  });
+
+  it('completes an interrupted delete of the last instance of a series', async () => {
+    fs.rmSync(full('1/series/1.23/instances'), { recursive: true });
+    fs.rmSync(full('1/series/1.23/metadata.gz'));
+    await remove({ instance: ['6'] });
+    expect(fs.existsSync(full('1/series/1.23'))).toBe(false);
+    expect(await read('1/series', 'index.json')).toHaveLength(1);
+  });
+
+  it('deletes the deduplicated metadata with the study', async () => {
+    write('../deduplicated/1/hash.gz', []);
+    await remove({ allSeries: true });
+    expect(fs.existsSync(path.join(dicomdir, 'deduplicated/1'))).toBe(false);
+  });
+
+  it('gives an error for a study that is a link', async () => {
+    fs.renameSync(full('1'), path.join(dicomdir, 'target'));
+    fs.symlinkSync(path.join(dicomdir, 'target'), full('1'), 'junction');
+    await expect(remove({ allSeries: true })).rejects.toThrow('is a link');
   });
 
   it('completes an interrupted delete in a second run', async () => {

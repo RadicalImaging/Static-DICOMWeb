@@ -18,5 +18,7 @@ export function setStudyCounts(studyQuery, seriesQueries) {
   const modalities = new Set(seriesQueries.map(it => getValue(it, Tags.Modality)).filter(Boolean));
   if (modalities.size > 0) {
     setValue(studyQuery, Tags.ModalitiesInStudy, [...modalities]);
+  } else {
+    delete studyQuery[Tags.ModalitiesInStudy];
   }
 }

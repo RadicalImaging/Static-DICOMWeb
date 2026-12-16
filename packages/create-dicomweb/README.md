@@ -74,7 +74,8 @@ createdicomweb delete <studyUID> --all-series
 
 The command also updates the index files. With `--instance`, `--series` only limits the search.
 `--all-series` deletes the whole study. Any other delete keeps the bulkdata that the series of the
-study share, and that bulkdata can contain patient data.
+study share, and the `deduplicated` metadata of `mkdicomweb`. Both can contain patient data. A study
+that loses its last series also stays, unless you add `--delete-empty-study`.
 `deploydicomweb delete` does the same on a cloud deployment, see the
 [s3-deploy README](../s3-deploy/README.md#deleting-from-the-cloud).
 

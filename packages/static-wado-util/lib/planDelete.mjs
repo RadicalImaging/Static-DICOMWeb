@@ -2,26 +2,29 @@
 const uidRe = /^\d+(\.\d+)*$/;
 
 /**
- * Selects what a delete command removes. A series that loses its last instance is deleted as a
- * series, and a study that loses its last series is deleted as a study, so no empty level stays.
- * A study that already has no series is the rest of an interrupted delete, and is deleted too.
+ * Selects what a delete command removes. A delete by instance also deletes each searched series
+ * that has no instance left, or that had none: the rest of an interrupted delete. A study that
+ * has no series left is deleted only with `allSeries` or `deleteEmptyStudy`.
  *
  * @param {string} studyUID
  * @param {Object} selection
  * @param {string[]} [selection.series] - Series to delete; with `instance`, the series to search
  * @param {boolean} [selection.allSeries] - Delete the whole study
+ * @param {boolean} [selection.deleteEmptyStudy] - Delete the study when no series is left
  * @param {string[]} [selection.instance] - SOP Instance UIDs to delete
  * @param {Object} storage
  * @param {() => Promise<string[]>} storage.listSeries - Series UIDs of the study
- * @param {(seriesUID: string) => Promise<string[]>} storage.listInstances - SOP Instance UIDs
+ * @param {(seriesUID: string) => Promise<string[]|undefined>} storage.listInstances - SOP
+ *   Instance UIDs, or undefined when the storage cannot tell: the series then stays
  * @param {() => Promise<boolean>} storage.hasStudy - False when no data of the study is at its path
- * @returns {Promise<{study: boolean, series: string[],
+ * @returns {Promise<{study: boolean, emptyStudy: boolean, series: string[],
  *   instances: Map<string, {deleted: string[], remaining: string[]}>, missing: string[]}>}
- *   `missing` has the requested UIDs that the storage does not have
+ *   `missing` has the requested UIDs that the storage does not have. `emptyStudy` is true when
+ *   the study stays with no series.
  * @throws {Error} For a selection that is empty, ambiguous, or not a valid UID
  */
 export async function planDelete(studyUID, selection, { listSeries, listInstances, hasStudy }) {
-  const { series = [], allSeries = false, instance = [] } = selection;
+  const { series = [], allSeries = false, deleteEmptyStudy = false, instance = [] } = selection;
   for (const uid of [studyUID, ...series, ...instance]) {
     if (!uidRe.test(uid)) {
       throw new Error(`Invalid UID: ${uid}`);
@@ -38,6 +41,7 @@ export async function planDelete(studyUID, selection, { listSeries, listInstance
   if (allSeries) {
     return {
       study: present.size > 0 || (await hasStudy()),
+      emptyStudy: false,
       series: [],
       instances: new Map(),
       missing: present.size ? [] : [studyUID],
@@ -52,11 +56,13 @@ export async function planDelete(studyUID, selection, { listSeries, listInstance
     const requested = new Set(instance);
     const found = new Set();
     for (const seriesUID of new Set(series.length ? selected : present)) {
-      const all = [...new Set(await listInstances(seriesUID))];
+      const listed = await listInstances(seriesUID);
+      if (!listed) continue;
+      const all = [...new Set(listed)];
       const deleted = all.filter(uid => requested.has(uid));
       const remaining = all.filter(uid => !requested.has(uid));
       deleted.forEach(uid => found.add(uid));
-      if (deleted.length && !remaining.length) {
+      if (!remaining.length) {
         deletedSeries.add(seriesUID);
       } else if (deleted.length) {
         instances.set(seriesUID, { deleted, remaining });
@@ -65,8 +71,10 @@ export async function planDelete(studyUID, selection, { listSeries, listInstance
     missing.push(...[...requested].filter(uid => !found.has(uid)));
   }
 
+  const isEmptied = deletedSeries.size === present.size && (present.size > 0 || (await hasStudy()));
   return {
-    study: deletedSeries.size === present.size && (present.size > 0 || (await hasStudy())),
+    study: isEmptied && deleteEmptyStudy,
+    emptyStudy: isEmptied && !deleteEmptyStudy,
     series: [...deletedSeries],
     instances,
     missing,

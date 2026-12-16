@@ -5,6 +5,7 @@ import retrieveDeduplicatedFilesRemote from './consistent/retrieveDeduplicatedFi
 import metadataDicom from './consistent/metadataDicom.mjs';
 import uploadDicomWeb from './consistent/uploadDicomWeb.mjs';
 import storeDeduplicated from './consistent/storeDeduplicated.mjs';
+import { selectDeployments } from './commonMain.mjs';
 
 /**
  * Make the study eventually consistent.
@@ -57,9 +58,7 @@ export default async function updateConsistencyMain(studyUID, options) {
   const { retries, delay = 5000 } = options;
   const deployPlugin = this.deployPlugin;
   console.log('Store and upload consistent files to', deployPlugin);
-  const deployments = this.deployments;
-  const deployment = deployments.find(it => it.rootGroup && options.deployments.includes(it.name));
-  if (!deployment) throw new Error(`Deployment ${options.deployments} not found`);
+  const [deployment] = selectDeployments(this, 'root', options);
   const notificationService = new NotificationService(options.notificationDir);
 
   for (let retry = 0; retry < retries; retry++) {

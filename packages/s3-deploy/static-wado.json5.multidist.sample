@@ -34,6 +34,8 @@
       },
       {
         name: 'ohif-with-dicomweb',
+        // deploydicomweb uses this deployment when the command has no -d
+        default: true,
         clientDir: '~/ohif',
         rootDir: '~/dicomweb',
         clientGroup: {

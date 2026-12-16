@@ -2,10 +2,13 @@ import fs from 'fs';
 import path from 'path';
 import { Tags } from '@radicalimaging/static-wado-util';
 import { planDelete } from '@radicalimaging/static-wado-util/planDelete.mjs';
+import { setStudyCounts } from '@radicalimaging/static-wado-util/setStudyCounts.mjs';
+import { VOLUME_STORE_DIRECTORIES } from '@radicalimaging/static-wado-util/volumeUri.mjs';
 import { createBuildReader } from '../instance/FileDicomWebReader.mjs';
 import { FileDicomWebWriter } from '../instance/FileDicomWebWriter.mjs';
 import { seriesFilesExist } from '../instance/SeriesSummary.mjs';
-import { removeVolumeStore, VOLUME_STORE_DIRECTORIES } from '../alternates/volumeSeries.mjs';
+import { writeWithRetry } from '../instance/writeWithRetry.mjs';
+import { removeVolumeStore } from '../alternates/volumeSeries.mjs';
 import { studyMain } from './studyMain.mjs';
 import { indexMain } from './indexMain.mjs';
 
@@ -49,6 +52,20 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
       .map(item => getValue(item, tag))
       .filter(Boolean);
 
+  const writeStudyJson = (filename, data) =>
+    writeWithRetry({
+      informationProvider: { studyInstanceUid: studyUID },
+      baseDir: dicomdir,
+      openStream: it => it.openStudyStream(filename, { gzip: true, compareOnClose: true }),
+      generateData: async () => JSON.stringify(data),
+      label: `deleteMain(${studyUID}) ${filename}`,
+    });
+
+  // fs.rm deletes only the link, and the data at its target stays
+  if (fs.lstatSync(path.join(dicomdir, studyPath), { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`${studyPath} is a link, run the delete on the tree that it points to`);
+  }
+
   // The index files also count: they list what an interrupted delete already removed
   const plan = await planDelete(studyUID, selection, {
     listSeries: async () => [
@@ -56,10 +73,15 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
       ...(await indexedUIDs(`${studyPath}/series`, 'index.json', Tags.SeriesInstanceUID)),
     ],
     hasStudy: async () => reader.directoryExists(studyPath),
-    listInstances: async seriesUID => [
-      ...(await reader.listDirectories(instancesPath(seriesUID))),
-      ...(await indexedUIDs(seriesPath(seriesUID), 'metadata', Tags.SOPInstanceUID)),
-    ],
+    listInstances: async seriesUID => {
+      const uids = [
+        ...(await reader.listDirectories(instancesPath(seriesUID))),
+        ...(await indexedUIDs(seriesPath(seriesUID), 'metadata', Tags.SOPInstanceUID)),
+      ];
+      // Metadata that gives no UID can be corrupt, and is no proof that the series is empty
+      const isUnknown = !uids.length && reader.fileExists(seriesPath(seriesUID), 'metadata');
+      return isUnknown ? undefined : uids;
+    },
   });
 
   // A series build keeps only instances with a directory, and mkdicomweb stores some without one.
@@ -82,8 +104,31 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
   }
 
   const isPartial = !plan.study && (plan.series.length > 0 || plan.instances.size > 0);
+  // mkdicomweb stores these copies of the metadata, which have the patient data too
+  const copies = [`deduplicated/${studyUID}`, `instances/${studyUID}`];
   if (plan.study) {
-    await remove(studyPath);
+    for (const directory of [...copies, studyPath]) {
+      await remove(directory);
+    }
+  } else if (plan.emptyStudy) {
+    // studyMain builds nothing for a study with no series. The series index goes last: it has
+    // the UIDs that a second run needs.
+    removeFile(studyPath, 'thumbnail');
+    for (const seriesUID of plan.series) {
+      await remove(seriesPath(seriesUID));
+    }
+    const isStudy = it => getValue(it, Tags.StudyInstanceUID) === studyUID;
+    const study = [
+      (await reader.readJsonFile(studyPath, 'index.json')) ??
+        (await reader.readJsonFile('studies', 'index.json')) ??
+        [],
+    ]
+      .flat()
+      .find(isStudy);
+    if (study) {
+      setStudyCounts(study, []);
+      await writeStudyJson('index.json', [study]);
+    }
   } else {
     // First delete the files that studyMain must build again, so that it also does so in a
     // second run. The series metadata stays: it can be the only copy of an instance's metadata.
@@ -129,6 +174,12 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
   if (isKnown && reader.fileExists('studies', 'index.json')) {
     await indexMain([studyUID], { dicomdir });
   }
+  if (plan.emptyStudy) {
+    await writeStudyJson('series/index.json', []);
+    console.warn(
+      `Study ${studyUID} has no series left. Kept the rest of the study: --all-series deletes it`
+    );
+  }
   // The series build keeps the old metadata when it can read no remaining instance
   for (const [seriesUID, { deleted }] of plan.instances) {
     const listed = await indexedUIDs(seriesPath(seriesUID), 'metadata', Tags.SOPInstanceUID);
@@ -142,6 +193,14 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
     console.warn(
       `Kept the bulkdata of study ${studyUID}: files that only the deleted data used can contain patient data. --all-series deletes them`
     );
+    const keptCopies = [...copies, `${studyPath}/deduplicated`].filter(it =>
+      reader.directoryExists(it)
+    );
+    if (keptCopies.length) {
+      console.warn(
+        `Kept ${keptCopies.join(', ')}: the metadata there still has the deleted data, with patient data. --all-series deletes it`
+      );
+    }
   }
   return { missing: plan.missing };
 }

@@ -9,6 +9,10 @@ import cstoreMain from './cstoreMain.mjs';
 const { dicomWebScpConfig } = ConfigPoint.register({
   dicomWebScpConfig: {
     configBase: staticWadoConfig,
+
+    // `-r a b` was once two values: an error, and not an ignored `b`
+    rejectExcessArguments: true,
+
     isInstance: false,
     isGroup: true,
     isDeduplicate: true,

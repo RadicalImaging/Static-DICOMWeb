@@ -159,10 +159,55 @@ describe('deleteFromOps', () => {
     expect(read(root).map(it => getValue(it, Tags.StudyInstanceUID))).toEqual(['12']);
   });
 
-  it('completes an interrupted delete of all the series in a second run', async () => {
-    keysBelow(`${root}/1/series`).forEach(key => objects.delete(key));
-    await run({ series: ['1.2', '1.23'] });
+  it('keeps the rest of a study that has no series left, without deleteEmptyStudy', async () => {
+    for (let i = 0; i < 2; i++) {
+      await run({ series: ['1.2', '1.23'] });
+      expect(keysBelow(`${root}/1`).sort()).toEqual([
+        `${root}/1`,
+        `${root}/1/bulkdata/ab/c`,
+        `${root}/1/series`,
+        `${root}/12`,
+      ]);
+      expect(getValue(read(root)[0], Tags.NumberOfStudyRelatedSeries)).toBe(0);
+    }
+    await run({ series: ['1.2'], deleteEmptyStudy: true });
     expect([...objects.keys()].sort()).toEqual([root, `${root}/12`]);
+  });
+
+  it('completes an interrupted delete of the last instance of a series', async () => {
+    const { send } = ops._client;
+    ops._client = {
+      send: async command => {
+        const keys = command.input.Delete?.Objects.map(it => it.Key) ?? [];
+        if (keys.some(key => key.includes('/volumes/'))) return { Errors: [{ Key: keys[0] }] };
+        return send(command);
+      },
+    };
+    await expect(run({ instance: ['6'] })).rejects.toThrow('Could not delete');
+    keysBelow(`${root}/1/series/1.23/`)
+      .filter(key => !key.includes('/volumes/'))
+      .forEach(key => objects.delete(key));
+
+    ops._client = { send };
+    expect(await run({ instance: ['6'] })).toEqual({ missing: ['6'] });
+    expect(keysBelow(`${root}/1/series/1.23/`)).toEqual([]);
+  });
+
+  it('deletes the deduplicated metadata with the study, and reports it for a part', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    put('dicomweb/deduplicated/1/hash', {});
+    put('dicomweb/deduplicated/12/hash', {});
+    await run({ series: ['1.2'] });
+    expect(warn.mock.calls.flat().join()).toContain('Kept deduplicated/1:');
+    warn.mockRestore();
+    await run({ allSeries: true });
+    expect(keysBelow('dicomweb/deduplicated')).toEqual(['dicomweb/deduplicated/12/hash']);
+  });
+
+  it('gives an error when the study has no series index to update the counts from', async () => {
+    objects.delete(`${root}/1/series`);
+    await expect(run({ series: ['1.2'] })).rejects.toThrow('counts are not updated');
+    expect(keysBelow(`${root}/1/series/1.2/`)).toEqual([]);
   });
 
   it('keeps the studies list when the study has no data at its path', async () => {

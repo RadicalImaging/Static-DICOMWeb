@@ -471,6 +471,7 @@ program
   .option('--dicomdir <path>', 'Base directory path where DICOMweb structure is located', '~/dicomweb')
   .option('--series <seriesUID>', 'Series to delete, or with --instance, the series to search. Repeat for more series', repeatable())
   .option('--all-series', 'Delete the whole study')
+  .option('--delete-empty-study', 'Delete the rest of the study when the delete leaves no series')
   .option('--instance <sopUID>', 'Instance to delete. Repeat for more instances', repeatable())
   .allowExcessArguments(false)
   .action(async (studyUID, options) => {

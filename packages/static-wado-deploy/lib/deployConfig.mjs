@@ -57,7 +57,7 @@ const { deployConfig } = ConfigPoint.register({
         key: '-d, --deployments <name>',
         repeat: true,
         description:
-          'Deployment from the configuration to use. Repeat the option for more deployments.',
+          'Deployment from the configuration to use. Repeat the option for more deployments. Required when the configuration has several and none has "default: true".',
         defaultValue: undefined,
       },
       {
@@ -130,6 +130,10 @@ const { deployConfig } = ConfigPoint.register({
           {
             key: '--all-series',
             description: 'Delete the whole study',
+          },
+          {
+            key: '--delete-empty-study',
+            description: 'Delete the rest of the study when the delete leaves no series',
           },
           {
             key: '--instance <sopUID>',

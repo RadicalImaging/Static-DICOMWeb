@@ -16,6 +16,9 @@ const { curieStoreConfig } = ConfigPoint.register({
     // This declare the inheritted configuration, don't assume this is directly accessible
     configBase: staticWadoConfig,
 
+    // `-d a b` was once two deployments: an error, and not an ignored `b`
+    rejectExcessArguments: true,
+
     options: [
       {
         key: '--dry-run',

@@ -15,6 +15,9 @@ export const PRIVATE_CREATOR = 'RadicalImaging';
  */
 export const ZARR_VOLUME_URI = { creator: PRIVATE_CREATOR, tag: '000910E0', vr: 'UR' };
 
+/** Each directory that can hold pixel data of a volume store, with those of an interrupted run */
+export const VOLUME_STORE_DIRECTORIES = ['volumes', 'volumes.tmp', 'volumes.old'];
+
 /**
  * Sets the volume URI on an instance's metadata, reserving the private block if needed.
  * @param {Object} instanceMetadata - Instance metadata, mutated in place

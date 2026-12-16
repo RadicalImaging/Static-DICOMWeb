@@ -401,6 +401,19 @@ class S3Ops {
   }
 
   /**
+   * True when the object of a path, or an object below it, exists.
+   * @param {string} directory - Relative to the group directory, as for fileToKey
+   */
+  async hasTree(directory) {
+    const root = this.fileToKey(directory);
+    for await (const { Contents = [], CommonPrefixes = [] } of this.listPages(root, '/')) {
+      if (Contents.some(it => it.Key === root)) return true;
+      if (CommonPrefixes.some(it => it.Prefix === `${root}/`)) return true;
+    }
+    return false;
+  }
+
+  /**
    * Deletes the object of a path and every object below it. `series/1.2` does not delete
    * `series/1.23`.
    * @param {string} directory - Relative to the group directory, as for fileToKey
