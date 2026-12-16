@@ -174,6 +174,33 @@ describe('deleteFromOps', () => {
     expect([...objects.keys()].sort()).toEqual([root, `${root}/12`]);
   });
 
+  it('completes a delete of an instance after a stop at any request', async () => {
+    const before = new Map(objects);
+    const { send } = ops._client;
+    await run({ instance: ['5'] });
+    const after = [...objects.keys()].sort();
+    let isStopped = true;
+    for (let stop = 1; isStopped; stop++) {
+      objects.clear();
+      before.forEach((body, key) => objects.set(key, body));
+      let count = 0;
+      isStopped = false;
+      ops._client = {
+        send: async command => {
+          if (/^(Put|Delete)/.test(command.constructor.name) && ++count === stop) {
+            isStopped = true;
+            throw new Error('stopped');
+          }
+          return send(command);
+        },
+      };
+      await run({ instance: ['5'] }).catch(() => {});
+      ops._client = { send };
+      await run({ instance: ['5'] });
+      expect([...objects.keys()].sort()).toEqual(after);
+    }
+  });
+
   it('completes an interrupted delete of the last instance of a series', async () => {
     const { send } = ops._client;
     ops._client = {

@@ -45,10 +45,7 @@ export async function deleteFromOps(ops, studyUID, options) {
       ...(await ops.listDirectories(`${studyPath}/series`)),
       ...(await items(`${studyPath}/series/index.json.gz`, Tags.SeriesInstanceUID)),
     ],
-    // deleteTree deletes the study object last
-    hasStudy: async () =>
-      (await ops.listDirectories(studyPath)).length > 0 ||
-      (await ops.readJson(`${studyPath}/index.json.gz`)) !== undefined,
+    hasStudy: () => ops.hasTree(studyPath),
     listInstances: async seriesUID => [
       ...(await ops.listDirectories(`${seriesPath(seriesUID)}/instances`)),
       ...(await items(`${seriesPath(seriesUID)}/metadata.gz`, Tags.SOPInstanceUID)),
@@ -71,7 +68,7 @@ export async function deleteFromOps(ops, studyUID, options) {
       `Study ${studyUID} has no series left. Kept the rest of the study: --all-series deletes it`
     );
   }
-  if (!plan.series.length && !plan.instances.size) {
+  if (!plan.series.length && !plan.instances.size && !plan.emptyStudy) {
     return { missing: plan.missing };
   }
 
@@ -114,7 +111,7 @@ export async function deleteFromOps(ops, studyUID, options) {
     staleTrees.push(`${path}/thumbnail`, ...deleted.map(uid => `${path}/instances/${uid}`));
   }
 
-  const seriesQueries = await ops.updateJson(`${studyPath}/series/index.json.gz`, all => {
+  const storedQueries = await ops.updateJson(`${studyPath}/series/index.json.gz`, all => {
     const kept = all.filter(it => !plan.series.includes(getValue(it, Tags.SeriesInstanceUID)));
     for (const it of kept) {
       const change = plan.instances.get(getValue(it, Tags.SeriesInstanceUID));
@@ -122,6 +119,7 @@ export async function deleteFromOps(ops, studyUID, options) {
     }
     return kept;
   });
+  const seriesQueries = storedQueries ?? (plan.emptyStudy ? [] : undefined);
   if (seriesQueries) {
     const updateStudy = data => {
       [data]

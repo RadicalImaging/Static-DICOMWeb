@@ -34,6 +34,16 @@ describe('planDelete', () => {
     });
   });
 
+  it('finds a study with no series for allSeries', async () => {
+    expect(await plan({ allSeries: true }, {})).toMatchObject({ study: true, missing: [] });
+  });
+
+  it('never selects a series name that is not a UID', async () => {
+    const tree = { ...full, '..': [], notes: ['1.1.1'] };
+    const result = await plan({ instance: ['1.1.1', '1.1.2'] }, tree);
+    expect(result).toMatchObject({ study: false, emptyStudy: false, series: ['1.1'] });
+  });
+
   it('deletes a searched series with no instance, and keeps one that it cannot read', async () => {
     const tree = { ...full, 1.3: [], 1.4: undefined };
     expect((await plan({ instance: ['1.9.9'] }, tree)).series).toEqual(['1.3']);

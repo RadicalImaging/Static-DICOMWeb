@@ -39,12 +39,13 @@ export async function planDelete(studyUID, selection, { listSeries, listInstance
 
   const present = new Set(await listSeries());
   if (allSeries) {
+    const study = present.size > 0 || (await hasStudy());
     return {
-      study: present.size > 0 || (await hasStudy()),
+      study,
       emptyStudy: false,
       series: [],
       instances: new Map(),
-      missing: present.size ? [] : [studyUID],
+      missing: study ? [] : [studyUID],
     };
   }
 
@@ -56,6 +57,8 @@ export async function planDelete(studyUID, selection, { listSeries, listInstance
     const requested = new Set(instance);
     const found = new Set();
     for (const seriesUID of new Set(series.length ? selected : present)) {
+      // Storage can have another name here, for example `..` in an index: never select it
+      if (!uidRe.test(seriesUID)) continue;
       const listed = await listInstances(seriesUID);
       if (!listed) continue;
       const all = [...new Set(listed)];

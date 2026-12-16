@@ -22,8 +22,9 @@ export function selectDeployments(config, name, options) {
     return usable.filter(it => requested.includes(it.name));
   }
   if (!usable.length) throw new Error(`No deployment has a ${name}Group`);
-  const marked = usable.filter(it => it.default === true);
-  const selected = marked.length ? marked : usable;
+  // A default without the group must not make the command use a different deployment
+  const hasDefault = config.deployments.some(it => it.default === true);
+  const selected = hasDefault ? usable.filter(it => it.default === true) : usable;
   if (selected.length !== 1) {
     throw new Error(
       `Specify -d <name>, or mark one deployment with "default: true". Available: ${names}`

@@ -73,6 +73,8 @@ because its commands read undeclared arguments.
 - `deleteDeploy` changes the index objects first, and then deletes the data (CLI-U5, CLI-U6).
 - `S3Ops.updateJson` writes with `If-Match`, and reads the object again after a `412` or `409`.
   An update of the studies list thus never loses the change of another writer.
+- `S3Ops.deleteTree` deletes the object of the path before the objects below it, because a second
+  run finds a UID only from the objects below it.
 - A missing series index gives an error after the delete, because the counts stay wrong.
 - `S3Ops.deleteTree` uses the prefix `<key>/` and the exact key, so UID `1.2` never matches
   `1.23`. `listPages` throws each error, and `S3Ops.dir` does not.
@@ -83,7 +85,8 @@ because its commands read undeclared arguments.
 
 `selectDeployments` (`commonMain.mjs` of static-wado-deploy) applies CLI-U8 for all the commands.
 A deployment is the default when it has `default: true`. Only a deployment with the group of the
-command (`rootGroup` or `clientGroup`) counts. Two defaults for one group are an error.
+command (`rootGroup` or `clientGroup`) can be used. Two defaults for one group are an error, and a
+default without the group is an error. The `update` command takes only one deployment.
 
 ## Tests
 

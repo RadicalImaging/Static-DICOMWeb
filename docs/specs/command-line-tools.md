@@ -9,8 +9,10 @@ This specification states what a command line tool tells its caller about its in
 tool reads an option that repeats, and what the delete commands delete. An
 input is a path on the command line, or a file in a directory of such a path. A caller is a
 person, or a script that runs the tool. The specification applies to each tool of this
-repository that reads inputs: `createdicomweb`, `mkdicomweb`, and the healthlake tools. It
-does not apply to a server, for example `dicomwebserver` or `dicomwebscp`.
+repository that reads inputs: `createdicomweb`, `mkdicomweb`, and the healthlake tools. CLI-U3
+applies to each tool that has options that repeat, also `dicomwebscp`. CLI-U4 to CLI-U8 apply to
+the delete commands and to `deploydicomweb`. No other requirement applies to a server, for example
+`dicomwebserver` or `dicomwebscp`.
 
 The specification has one requirement section:
 
@@ -75,7 +77,8 @@ follow this specification.
 - **CLI-U8. `deploydicomweb` never selects more than one deployment on its own.** The rule applies
   to each command that uploads to, retrieves from, or deletes from a deployment.
   - `-d` names each deployment. An unknown name gives an error, and the tool changes nothing.
-  - Without `-d`, the tool uses the deployment that the configuration marks as the default.
+  - Without `-d`, the tool uses the deployment that the configuration marks as the default. When
+    the command cannot use that deployment, the tool gives an error.
   - Without `-d` and without a default, the tool uses the only deployment that the command can
     use. When there are more, the tool gives an error that lists their names, and changes nothing.
     Before, the tool used every deployment.

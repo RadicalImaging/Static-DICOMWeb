@@ -58,7 +58,8 @@ export default async function updateConsistencyMain(studyUID, options) {
   const { retries, delay = 5000 } = options;
   const deployPlugin = this.deployPlugin;
   console.log('Store and upload consistent files to', deployPlugin);
-  const [deployment] = selectDeployments(this, 'root', options);
+  const [deployment, ...others] = selectDeployments(this, 'root', options);
+  if (others.length) throw new Error('The update command takes only one deployment');
   const notificationService = new NotificationService(options.notificationDir);
 
   for (let retry = 0; retry < retries; retry++) {

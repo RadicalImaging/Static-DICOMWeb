@@ -87,6 +87,15 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
   // A series build keeps only instances with a directory, and mkdicomweb stores some without one.
   // studyMain also builds each other series that has a missing file.
   const storedSeries = plan.study ? [] : await reader.listDirectories(`${studyPath}/series`);
+  // The index can also list a series that has no directory: the study is empty without it too
+  if (
+    !plan.study &&
+    reader.directoryExists(studyPath) &&
+    storedSeries.every(uid => plan.series.includes(uid))
+  ) {
+    plan.study = Boolean(selection.deleteEmptyStudy);
+    plan.emptyStudy = !plan.study;
+  }
   for (const seriesUID of storedSeries) {
     const change = plan.instances.get(seriesUID);
     const isBuilt = change || !seriesFilesExist(reader, studyUID, seriesUID);
@@ -180,6 +189,7 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
       `Study ${studyUID} has no series left. Kept the rest of the study: --all-series deletes it`
     );
   }
+  plan.series.forEach(uid => console.log(`Deleted series ${uid}`));
   // The series build keeps the old metadata when it can read no remaining instance
   for (const [seriesUID, { deleted }] of plan.instances) {
     const listed = await indexedUIDs(seriesPath(seriesUID), 'metadata', Tags.SOPInstanceUID);

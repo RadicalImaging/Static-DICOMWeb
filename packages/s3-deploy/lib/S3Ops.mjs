@@ -415,7 +415,8 @@ class S3Ops {
 
   /**
    * Deletes the object of a path and every object below it. `series/1.2` does not delete
-   * `series/1.23`.
+   * `series/1.23`. The object of the path goes first: listDirectories finds only the others,
+   * so a second run could not find it.
    * @param {string} directory - Relative to the group directory, as for fileToKey
    * @returns {Promise<number>} The number of deleted objects
    */
@@ -446,12 +447,12 @@ class S3Ops {
         );
       }
     };
-    for await (const { Contents = [] } of this.listPages(`${root}/`)) {
-      await removeKeys(Contents.map(it => it.Key));
-    }
     // The delimiter keeps the keys below other UIDs with the same start out of the list
     for await (const { Contents = [] } of this.listPages(root, '/')) {
       await removeKeys(Contents.map(it => it.Key).filter(Key => Key === root));
+    }
+    for await (const { Contents = [] } of this.listPages(`${root}/`)) {
+      await removeKeys(Contents.map(it => it.Key));
     }
     if (count && !this.options.dryRun) console.log('Deleted', count, 'objects of', root);
     return count;

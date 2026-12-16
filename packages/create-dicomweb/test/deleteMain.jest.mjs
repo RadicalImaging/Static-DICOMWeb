@@ -89,6 +89,14 @@ describe('deleteMain', () => {
     expect(await read('', 'index.json')).toEqual([]);
   });
 
+  it('updates the counts when the index lists a series that has no directory', async () => {
+    fs.rmSync(full('1/series/1.2'), { recursive: true });
+    await remove({ series: ['1.23'] });
+    expect(await read('1/series', 'index.json')).toEqual([]);
+    const [study] = await read('', 'index.json');
+    expect(getValue(study, Tags.NumberOfStudyRelatedSeries)).toBe(0);
+  });
+
   it('completes an interrupted delete of the last instance of a series', async () => {
     fs.rmSync(full('1/series/1.23/instances'), { recursive: true });
     fs.rmSync(full('1/series/1.23/metadata.gz'));

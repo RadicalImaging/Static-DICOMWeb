@@ -25,5 +25,6 @@ describe('selectDeployments', () => {
     // The default deployment has no group for this command
     const clients = ['b', 'c'].map(name => ({ name, clientGroup: {} }));
     expect(() => select([root('a', marked), ...clients], undefined, 'client')).toThrow('b, c');
+    expect(() => select([root('a', marked), clients[0]], undefined, 'client')).toThrow('b');
   });
 });
