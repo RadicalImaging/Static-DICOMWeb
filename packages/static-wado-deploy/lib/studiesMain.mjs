@@ -5,10 +5,23 @@ import retrieveDeploy from './retrieveDeploy.mjs';
 
 export default async function (studies, options) {
   if (!studies?.length) {
-    throw new Error("No study UIDs specified - provide one or more study UIDs, or '*' for all studies.");
+    throw new Error(
+      "No study UIDs specified - provide one or more study UIDs, or '*' for all studies."
+    );
   }
 
-  if (studies.length === 1 && studies[0] === '*') {
+  // `-d a b` was once two deployments, and `b` is now a study
+  const names = studies.filter(it => this.deployments?.some(({ name }) => name === it));
+  if (names.length) {
+    throw new Error(
+      `${names.join(', ')} is a deployment, not a study: repeat -d for each deployment`
+    );
+  }
+  if (studies.length > 1 && studies.includes('*')) {
+    throw new Error("'*' is all studies: do not give other studies with it");
+  }
+
+  if (studies[0] === '*') {
     return studyMainSingle.call(this, '', options);
   }
   for (const studyUID of studies) {

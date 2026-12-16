@@ -32,6 +32,7 @@ import {
   setVolumeUri,
   writeInstanceMetadata,
 } from './instanceMetadata.mjs';
+import { VOLUME_STORE_DIRECTORIES } from '@radicalimaging/static-wado-util/volumeUri.mjs';
 import { recoverReplaceDirectory, replaceDirectory } from './replaceDirectory.mjs';
 
 const { getValue } = Tags;
@@ -234,11 +235,9 @@ export async function generateSeriesVolumeStore({
   if (!geometry.eligible) {
     // A store of an earlier, eligible form of the series no longer agrees with the frames
     const hadStore = fs.existsSync(volumesDir);
-    await fs.promises.rm(volumesDir, { recursive: true, force: true });
-    const { changed } = await updateInstances({
+    const changed = await removeVolumeStore({
       ...instances,
       select: metadata => getValue(metadata, ZARR_VOLUME_URI) !== undefined,
-      update: clearVolumeUri,
     });
     if (hadStore || changed > 0) {
       await seriesSummary(baseDir, studyUID, seriesUID, { force: true });
@@ -420,6 +419,25 @@ export function storeValueModel(attributes) {
       return plane;
     },
   };
+}
+
+/**
+ * Removes the volume store of a series, also the leftovers of an interrupted run, and the volume
+ * URI of its instances. The caller then builds the series files. The store goes last, so a run
+ * after an interruption finds the store and clears the other instances.
+ * @param {Object} params - Parameters of updateInstances, without `update`
+ * @returns {Promise<number>} - Number of instance files that changed
+ */
+export async function removeVolumeStore(params) {
+  const { changed } = await updateInstances({ ...params, update: clearVolumeUri });
+  const seriesDir = path.join(
+    params.baseDir,
+    params.reader.getSeriesPath(params.studyUID, params.seriesUID)
+  );
+  for (const name of VOLUME_STORE_DIRECTORIES) {
+    await fs.promises.rm(path.join(seriesDir, name), { recursive: true, force: true });
+  }
+  return changed;
 }
 
 /**

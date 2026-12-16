@@ -1,10 +1,10 @@
 import ConfigPoint from 'config-point';
 import { staticWadoConfig } from '@radicalimaging/static-wado-util';
 import studiesMain from './studiesMain.mjs';
+import deleteMain from './deleteMain.mjs';
 import notificationMain from './notificationMain.mjs';
 import clientMain from './clientMain.mjs';
 import deduplicatedMain from './deduplicatedMain.mjs';
-import themeMain from './themeMain.mjs';
 import updateConsistency from './updateConsistencyMain.mjs';
 
 // Define the generic configuration in the base config
@@ -23,6 +23,10 @@ const { deployConfig } = ConfigPoint.register({
   deployConfig: {
     // This declare the inheritted configuration, don't assume this is directly accessible
     configBase: staticWadoConfig,
+
+    // `-d a b` was once two deployments: an error, and not an ignored `b`. The `studies` command
+    // takes each argument, so studiesMain finds a deployment name there
+    rejectExcessArguments: true,
 
     options: [
       {
@@ -50,8 +54,10 @@ const { deployConfig } = ConfigPoint.register({
         description: 'Use a given JSON5 file',
       },
       {
-        key: '-d, --deployments <listvalue...>',
-        description: 'List of deployments from configuration to deploy to. Separated by space.',
+        key: '-d, --deployments <name>',
+        repeat: true,
+        description:
+          'Deployment from the configuration to use. Repeat the option for more deployments. Required when the configuration has several and none has "default: true".',
         defaultValue: undefined,
       },
       {
@@ -110,6 +116,34 @@ const { deployConfig } = ConfigPoint.register({
         main: studiesMain,
       },
       {
+        command: 'delete <studyUID>',
+        helpShort: 'deploydicomweb delete <studyUID>',
+        helpDescription:
+          'Delete series, instances or a whole study from the cloud, and update the index files',
+        options: [
+          {
+            key: '--series <seriesUID>',
+            description:
+              'Series to delete, or with --instance, the series to search. Repeat for more series',
+            repeat: true,
+          },
+          {
+            key: '--all-series',
+            description: 'Delete the whole study',
+          },
+          {
+            key: '--delete-empty-study',
+            description: 'Delete the rest of the study when the delete leaves no series',
+          },
+          {
+            key: '--instance <sopUID>',
+            description: 'Instance to delete. Repeat for more instances',
+            repeat: true,
+          },
+        ],
+        main: deleteMain,
+      },
+      {
         command: 'client',
         helpShort: 'deploydicomweb client',
         helpDescription: 'Deploy client files to the cloud',
@@ -133,12 +167,6 @@ const { deployConfig } = ConfigPoint.register({
         helpShort: 'Scan for notifications',
         helpDescription: 'Scans for notifications to run the specified commands',
         main: notificationMain,
-      },
-      {
-        command: 'theme',
-        helpShort: 'deploydicomweb theme',
-        helpDescription: 'Deploy updated theme files to the cloud',
-        main: themeMain,
       },
     ],
   },

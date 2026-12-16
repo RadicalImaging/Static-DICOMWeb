@@ -13,10 +13,23 @@ function configureBaseProgram(configuration) {
   return program;
 }
 
+/**
+ * Creates a commander parser for an option that takes one value each time, and repeats: `-d a -d b`.
+ * A variadic option (`<value...>`) also takes the arguments of the command that come after it.
+ * The first value replaces the default.
+ * @param {Function} [parseValue] - Checks or converts one value
+ * @param {*} [defaultValue] - The default of the option
+ */
+const repeatable = (parseValue, defaultValue) => (value, previous) => {
+  const parsed = parseValue ? parseValue(value) : value;
+  return previous === defaultValue || !Array.isArray(previous) ? [parsed] : [...previous, parsed];
+};
+
 const addOptions = (cmd, options) => {
   if (options) {
     options.forEach(optionConfig => {
-      const { key, description, defaultValue, choices, isRequired, customParser } = optionConfig;
+      const { key, description, defaultValue, choices, isRequired, customParser, repeat } =
+        optionConfig;
       const option = cmd.createOption(key, description);
       option.default(defaultValue);
       if (customParser) {
@@ -27,6 +40,9 @@ const addOptions = (cmd, options) => {
       }
       if (Array.isArray(choices)) {
         option.choices(choices);
+      }
+      if (repeat) {
+        option.argParser(repeatable(option.parseArg, defaultValue));
       }
 
       cmd.addOption(option);
@@ -49,12 +65,15 @@ function createVerboseLog(verbose, options) {
 }
 
 async function configureCommands(config, configurationFile) {
-  const { programs: programsDefinition, options } = config;
+  const { programs: programsDefinition, options, rejectExcessArguments } = config;
   createVerboseLog(false, options);
 
   for (const item of programsDefinition) {
     const { command, helpDescription, main, isDefault, options: subOptions } = item;
     const cmdConfig = program.command(command, { isDefault }).description(helpDescription);
+    if (rejectExcessArguments) {
+      cmdConfig.allowExcessArguments(false);
+    }
     cmdConfig.action((...args) => {
       createVerboseLog(args[args.length - 2].verbose, args[args.length - 2]);
       return main.call(config, ...args, configurationFile);
@@ -127,5 +146,6 @@ function configureProgram(configuration) {
 exports.configureProgram = configureProgram;
 exports.program = program;
 exports.configureCommands = configureCommands;
+exports.repeatable = repeatable;
 exports.loadConfiguration = loadConfiguration;
 exports.createVerboseLog = createVerboseLog;

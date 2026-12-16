@@ -12,6 +12,7 @@ export { StreamInfo } from './instance/StreamInfo.mjs';
 export { seriesSummary, seriesFilesExist } from './instance/SeriesSummary.mjs';
 export { studyFilesExist } from './instance/StudySummary.mjs';
 export { indexSummary } from './instance/IndexSummary.mjs';
+export { deleteStudyFiles } from './instance/deleteStudyFiles.mjs';
 export { instanceFromStream } from './instance/instanceFromStream.mjs';
 export { readFramePixelData, readFrameBytes } from './instance/readFramePixelData.mjs';
 export * from './alternates/imageAttributes.mjs';

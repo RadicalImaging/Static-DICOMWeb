@@ -61,6 +61,7 @@ An example of a distribution configuration is here:
 The deployments section of the static wado config is a list of named deployments.  They can be created separately or together.  The configuration fields are:
 
 * name - The name of this deployment, used to choose which deployment to create or upload/download from
+* default - set to `true` on one deployment to use it when the command has no `-d`. With more than one deployment and no default, `deploydicomweb` gives an error when `-d` is missing
 * clientDir - the default directory of the Web App used for this deployment
 * rootDir - the DICOMweb file root used for this back end.  Can be shared with multiple deployments.
 * region - the AWS region to deploy teh cloudfront to
@@ -108,6 +109,26 @@ yarn deploy {deployment-name}
 **Optionally setup user access control**
 
 At the end of the deployment, the deploy will spit out a domain name used for your deployment.  It is recommended to store this in the JSON5 configuration file in a comment.
+
+## Deleting from the Cloud
+
+```bash
+deploydicomweb delete <studyUID> --series <seriesUID> --series <seriesUID> -d <YOUR-DEPLOYMENT-NAME>
+deploydicomweb delete <studyUID> --instance <sopUID>
+deploydicomweb delete <studyUID> --all-series
+```
+
+The command needs no local copy. Add `--dry-run` to list the changes first. Without `-d`, the
+command uses the deployment with `default: true`, or the only deployment. Repeat `-d` for more than
+one deployment: `-d a -d b`.
+
+A study that loses its last series stays in the studies list with no series. `--all-series` deletes
+the whole study. `--delete-empty-study` does the same when the other options leave no series.
+
+The credentials need `s3:ListBucket`, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`.
+CloudFront can serve the deleted objects until they expire from its cache, and a bucket with
+versions keeps the old versions. A delete of a part of a study keeps the shared bulkdata of the
+study, and the `deduplicated` metadata of `mkdicomweb`. Both can contain patient data.
 
 ## Setup Access Permissions
 By default, the yarn deploy will create a deployment setup, but it will NOT be accessible for anyone because the s3

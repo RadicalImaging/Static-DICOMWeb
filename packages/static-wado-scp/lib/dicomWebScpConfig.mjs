@@ -9,6 +9,11 @@ import cstoreMain from './cstoreMain.mjs';
 const { dicomWebScpConfig } = ConfigPoint.register({
   dicomWebScpConfig: {
     configBase: staticWadoConfig,
+
+    // `-r a b` was once two values: an error, and not an ignored `b`. Not for `cstore`, where `b`
+    // is a study
+    rejectExcessArguments: true,
+
     isInstance: false,
     isGroup: true,
     isDeduplicate: true,
@@ -34,8 +39,9 @@ const { dicomWebScpConfig } = ConfigPoint.register({
         defaultValue: '1.2.840.10008.1.2.4.80',
       },
       {
-        key: '-r, --recompress <listvalue...>',
-        description: 'List of types to recompress separated by space',
+        key: '-r, --recompress <type>',
+        repeat: true,
+        description: 'Type to recompress. Repeat the option for more types',
         defaultValue: ['uncompressed', 'jp2'],
         choices: ['uncompressed', 'jp2', 'jpeglossless', 'rle', 'none'],
       },
