@@ -1,0 +1,93 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { gzipSync } from 'zlib';
+import { Tags } from '@radicalimaging/static-wado-util';
+import { setVolumeUri } from '@radicalimaging/static-wado-util/volumeUri.mjs';
+import { deleteMain } from '../lib/commands/deleteMain.mjs';
+import { seriesMain } from '../lib/commands/seriesMain.mjs';
+import { studyMain } from '../lib/commands/studyMain.mjs';
+import { indexMain } from '../lib/commands/indexMain.mjs';
+import { FileDicomWebReader } from '../lib/instance/FileDicomWebReader.mjs';
+
+const { getValue, setValue } = Tags;
+const tree = { 1.2: ['5', '55'], 1.23: ['6'] };
+
+describe('deleteMain', () => {
+  let dicomdir;
+  const full = relative => path.join(dicomdir, 'studies', relative);
+  const read = (relative, name) =>
+    new FileDicomWebReader(dicomdir).readJsonFile(`studies/${relative}`, name);
+  const write = (relative, data) => {
+    fs.mkdirSync(path.dirname(full(relative)), { recursive: true });
+    fs.writeFileSync(full(relative), gzipSync(JSON.stringify(data)));
+  };
+  const remove = selection => deleteMain('1', selection, { dicomdir });
+
+  beforeEach(async () => {
+    dicomdir = fs.mkdtempSync(path.join(os.tmpdir(), 'delete-main-'));
+    for (const [series, sops] of Object.entries(tree)) {
+      for (const sop of sops) {
+        const metadata = {};
+        setValue(metadata, Tags.StudyInstanceUID, '1');
+        setValue(metadata, Tags.SeriesInstanceUID, series);
+        setValue(metadata, Tags.SOPInstanceUID, sop);
+        setValue(metadata, Tags.Modality, series === '1.2' ? 'CT' : 'SR');
+        setVolumeUri(metadata, `series/${series}/volumes/1/zarr.json`);
+        write(`1/series/${series}/instances/${sop}/metadata.gz`, [metadata]);
+      }
+      write(`1/series/${series}/volumes/1/zarr.json`, {});
+      write(`1/series/${series}/thumbnail`, {});
+    }
+    write('1/bulkdata/ab/c.gz', {});
+    await seriesMain('1', { dicomdir });
+    await studyMain('1', { dicomdir });
+    await indexMain([], { dicomdir });
+  });
+
+  afterEach(() => fs.rmSync(dicomdir, { recursive: true, force: true }));
+
+  it('deletes a series and updates the study and the studies list', async () => {
+    expect(await remove({ series: ['1.2', '9'] })).toEqual({ missing: ['9'] });
+
+    expect(fs.existsSync(full('1/series/1.2'))).toBe(false);
+    expect(fs.existsSync(full('1/series/1.23/instances/6'))).toBe(true);
+    expect(await read('1/series', 'index.json')).toHaveLength(1);
+    const [study] = await read('', 'index.json');
+    expect(getValue(study, Tags.NumberOfStudyRelatedInstances)).toBe(1);
+    expect(getValue(study, Tags.ModalitiesInStudy)).toBe('SR');
+  });
+
+  it('deletes an instance, and the thumbnail and the volume store that can show it', async () => {
+    await remove({ instance: ['5'] });
+
+    for (const name of ['instances/5', 'thumbnail', 'volumes']) {
+      expect(fs.existsSync(full(`1/series/1.2/${name}`))).toBe(false);
+    }
+    expect(fs.existsSync(full('1/series/1.23/volumes'))).toBe(true);
+    const metadata = await read('1/series/1.2', 'metadata');
+    expect(metadata.map(it => getValue(it, Tags.SOPInstanceUID))).toEqual(['55']);
+    expect(JSON.stringify(metadata)).not.toContain('volumes');
+    const [study] = await read('', 'index.json');
+    expect(getValue(study, Tags.NumberOfStudyRelatedInstances)).toBe(2);
+  });
+
+  it('deletes the study with its last series', async () => {
+    await remove({ series: ['1.2', '1.23'] });
+    expect(fs.existsSync(full('1'))).toBe(false);
+    expect(await read('', 'index.json')).toEqual([]);
+  });
+
+  it('completes an interrupted delete in a second run', async () => {
+    fs.rmSync(full('1/series/1.2/instances/5'), { recursive: true });
+    expect(await remove({ instance: ['5'] })).toEqual({ missing: [] });
+    expect(await read('1/series/1.2', 'metadata')).toHaveLength(1);
+  });
+
+  it('deletes nothing when the new series metadata would lose another instance', async () => {
+    const metadata = await read('1/series/1.2', 'metadata');
+    write('1/series/1.2/metadata.gz', [...metadata, { [Tags.SOPInstanceUID]: { Value: ['7'] } }]);
+    await expect(remove({ instance: ['5'] })).rejects.toThrow('Nothing deleted');
+    expect(fs.existsSync(full('1/series/1.2/instances/5'))).toBe(true);
+  });
+});

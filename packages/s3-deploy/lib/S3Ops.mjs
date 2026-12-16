@@ -3,10 +3,12 @@ import {
   PutObjectCommand,
   ListObjectsV2Command,
   GetObjectCommand,
+  DeleteObjectsCommand,
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import fs from 'fs';
 import path from 'path';
+import { gunzipSync, gzipSync } from 'zlib';
 import { configGroup, endsWith } from '@radicalimaging/static-wado-util';
 import { renameLegacyMultipart } from '@radicalimaging/static-wado-util/multipartFile.mjs';
 import {
@@ -26,6 +28,9 @@ const bulkdataRe = /(^|[\\/])bulkdata[\\/]/;
 const multipartRelated = 'multipart/related';
 
 const isRenderedName = fileName => path.win32.basename(fileName) === 'rendered';
+
+/** How often updateJson reads the object again after another writer changed it */
+const MAX_UPDATE_ATTEMPTS = 5;
 
 /** Key patterns to not cache */
 const noCachePattern =
@@ -360,6 +365,145 @@ class S3Ops {
   }
 
   /**
+   * Lists one prefix page by page. Unlike dir, an error throws: a delete must not take a part
+   * of the list for the whole list.
+   * @param {string} Prefix - Full key prefix in the bucket
+   * @param {string} [Delimiter]
+   */
+  async *listPages(Prefix, Delimiter) {
+    let ContinuationToken;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.group.Bucket,
+          Prefix,
+          Delimiter,
+          ContinuationToken,
+        })
+      );
+      yield page;
+      ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (ContinuationToken);
+  }
+
+  /**
+   * The names of the directories in a directory, for example the series UIDs of a study.
+   * @param {string} directory - Relative to the group directory, as for fileToKey
+   * @returns {Promise<string[]>}
+   */
+  async listDirectories(directory) {
+    const prefix = `${this.fileToKey(directory)}/`;
+    const names = [];
+    for await (const { CommonPrefixes = [] } of this.listPages(prefix, '/')) {
+      names.push(...CommonPrefixes.map(it => it.Prefix.slice(prefix.length, -1)));
+    }
+    return names;
+  }
+
+  /**
+   * Deletes the object of a path and every object below it. `series/1.2` does not delete
+   * `series/1.23`.
+   * @param {string} directory - Relative to the group directory, as for fileToKey
+   * @returns {Promise<number>} The number of deleted objects
+   */
+  async deleteTree(directory) {
+    const root = this.fileToKey(directory);
+    let count = 0;
+    const removeKeys = async keys => {
+      count += keys.length;
+      if (this.options.dryRun) {
+        keys.forEach(Key => console.log('Dry run - not deleted', Key));
+        return;
+      }
+      if (!keys.length) return;
+      const { Errors = [] } = await this.client.send(
+        new DeleteObjectsCommand({
+          Bucket: this.group.Bucket,
+          Delete: { Objects: keys.map(Key => ({ Key })), Quiet: true },
+        })
+      );
+      if (Errors.length) {
+        const [{ Key, Code, Message }] = Errors;
+        throw new Error(
+          `Could not delete ${Errors.length} objects, first ${Key}: ${Code} ${Message}`
+        );
+      }
+    };
+    for await (const { Contents = [] } of this.listPages(`${root}/`)) {
+      await removeKeys(Contents.map(it => it.Key));
+    }
+    // The delimiter keeps the keys below other UIDs with the same start out of the list
+    for await (const { Contents = [] } of this.listPages(root, '/')) {
+      await removeKeys(Contents.map(it => it.Key).filter(Key => Key === root));
+    }
+    if (count && !this.options.dryRun) console.log('Deleted', count, 'objects of', root);
+    return count;
+  }
+
+  /**
+   * Reads a JSON object. Any error other than a missing object throws.
+   * @param {string} file - As for fileToKey
+   * @returns {Promise<{data: *, response: Object}|undefined>} undefined when it does not exist
+   */
+  async readJson(file) {
+    let response;
+    try {
+      response = await this.client.send(
+        new GetObjectCommand({ Bucket: this.group.Bucket, Key: this.fileToKey(file) })
+      );
+    } catch (e) {
+      if (e.name === 'NoSuchKey' || e.$metadata?.httpStatusCode === 404) return undefined;
+      throw e;
+    }
+    const body = Buffer.from(await response.Body.transformToByteArray());
+    const isGzip = body[0] === 0x1f && body[1] === 0x8b;
+    return { data: JSON.parse((isGzip ? gunzipSync(body) : body).toString('utf-8')), response };
+  }
+
+  /**
+   * Changes a JSON object. The write has the condition that the object did not change since the
+   * read, so it never loses the change of another writer: it then reads the object again.
+   * @param {string} file - As for fileToKey
+   * @param {(data: *) => *} update - Gives the new data; can change its argument
+   * @returns {Promise<*>} The new data, or undefined when the object does not exist
+   */
+  async updateJson(file, update) {
+    const Key = this.fileToKey(file);
+    for (let attempt = 1; ; attempt++) {
+      const current = await this.readJson(file);
+      if (!current) return undefined;
+      const { ETag, ContentType, ContentEncoding, CacheControl } = current.response;
+      const before = JSON.stringify(current.data);
+      const data = update(current.data);
+      const json = JSON.stringify(data);
+      if (json === before) return data;
+      if (this.options.dryRun) {
+        console.log('Dry run - not updated', Key);
+        return data;
+      }
+      try {
+        await this.client.send(
+          new PutObjectCommand({
+            Bucket: this.group.Bucket,
+            Key,
+            Body: ContentEncoding === 'gzip' ? gzipSync(json) : json,
+            ContentType,
+            ContentEncoding,
+            CacheControl,
+            IfMatch: ETag,
+          })
+        );
+        console.verbose('Updated', Key);
+        return data;
+      } catch (e) {
+        // 412: the object changed. 409: a concurrent conditional write.
+        const status = e.$metadata?.httpStatusCode;
+        if ((status !== 412 && status !== 409) || attempt >= MAX_UPDATE_ATTEMPTS) throw e;
+      }
+    }
+  }
+
+  /**
    * The name to upload for an older `rendered` file with no extension (PRX-IMP-37): renamed to
    * the extension of its signature, so that the upload sets the content type of an image
    * (`rendered.png` gets `image/png`). A `rendered` file with an extension next to it wins.
@@ -384,7 +528,13 @@ class S3Ops {
     try {
       await fs.promises.rename(fileName, `${fileName}${found.extension}`);
     } catch (e) {
-      console.warn('Cannot rename', fileName, e.code || e.message, '- upload as', found.contentType);
+      console.warn(
+        'Cannot rename',
+        fileName,
+        e.code || e.message,
+        '- upload as',
+        found.contentType
+      );
       return { file, contentType: found.contentType };
     }
     console.noQuiet?.('Renamed', fileName, 'to', `${fileName}${found.extension}`);

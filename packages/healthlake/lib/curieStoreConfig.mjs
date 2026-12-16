@@ -24,8 +24,9 @@ const { curieStoreConfig } = ConfigPoint.register({
         defaultValue: false,
       },
       {
-        key: '-d, --deployments <listvalue...>',
-        description: 'List of deployments from configuration to deploy to. Separated by space.',
+        key: '-d, --deployments <name>',
+        repeat: true,
+        description: 'Deployment from the configuration to use. Repeat the option for more deployments.',
         defaultValue: undefined,
       },
       {

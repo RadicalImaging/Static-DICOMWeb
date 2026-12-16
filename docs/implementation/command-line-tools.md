@@ -1,6 +1,6 @@
 # Implementation: results of the command line tools
 
-Status: CLI-I1 to CLI-I3 implemented.
+Status: CLI-I1 to CLI-I6 implemented.
 
 This document applies the user requirements of
 [Results of the command line tools](../specs/command-line-tools.md) (`CLI-U`) to the code.
@@ -46,6 +46,34 @@ the import stopped. A file with a temporary `EIO` was deleted.
 the first count did not see takes the processed count above the total. Before, `'-'.repeat()`
 then threw a `RangeError`, and that error gave the exit code `1` by accident.
 
+### CLI-I4. Options that repeat (static-wado-util)
+
+An option definition with `repeat: true` gets the parser `repeatable` (`program/index.js`). A
+commander variadic option (`<value...>`) also takes the arguments of the command, so no option
+uses it (CLI-U3). `rejectExcessArguments` of a configuration makes an unused argument an error.
+Only `deployConfig` sets it, because the commands of `mkdicomweb` read undeclared arguments.
+
+### CLI-I5. `createdicomweb delete`
+
+- `planDelete` (static-wado-util) applies the selection rules of CLI-U4 for both commands. It
+  counts the UIDs of the directories and of the index files, so a second run finds what an
+  interrupted run removed (CLI-U5).
+- `deleteMain` deletes `series-singleton.json` and the study `index.json` first, then the data.
+  `studyMain` then builds each missing file. The series `metadata` stays until the build,
+  because it can be the only copy of the metadata of an instance.
+- `removeVolumeStore` deletes the volume store and clears the volume URI of the instances.
+- The command updates `studies/index.json` only when the file exists.
+
+### CLI-I6. `deploydicomweb delete`
+
+- `deleteDeploy` changes the index objects first, and then deletes the data (CLI-U5, CLI-U6).
+- `S3Ops.updateJson` writes with `If-Match`, and reads the object again after a `412` or `409`.
+  An update of the studies list thus never loses the change of another writer.
+- `S3Ops.deleteTree` uses the prefix `<key>/` and the exact key, so UID `1.2` never matches
+  `1.23`. `listPages` throws each error, and `S3Ops.dir` does not.
+- The command needs the permissions `s3:ListBucket`, `s3:GetObject`, `s3:PutObject` and
+  `s3:DeleteObject`.
+
 ## Tests
 
 1. `processFiles.jest.js`, "exits with 1 after an unreadable path" (CLI-U1). The real
@@ -54,6 +82,8 @@ then threw a `RangeError`, and that error gave the exit code `1` by accident.
 2. `processFiles.jest.js`, "deletes only a file with bad data for --delete-failed" (CLI-U2).
    One file is unreadable (`EACCES`), one file fails with a parse error, and one file fails
    with `EIO`. Only the file with the parse error is deleted.
+3. `repeatOptions.jest.mjs` (CLI-U3), `planDelete.jest.mjs` (CLI-U4), `deleteMain.jest.mjs` and
+   `deleteDeploy.jest.mjs` (CLI-U4 to CLI-U6). The last one uses an S3 client in memory.
 
 A probe with `bun mkdicomweb instance -o out in`, where `in` holds a DICOM file, a file that is
 not DICOM, and a directory that the user cannot read: the exit code is `1` with `--quiet`,

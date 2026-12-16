@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 import { createRequire } from 'module';
 import { Command } from 'commander';
-import { storeInstanceFiles, seriesMain, studyMain, createMain, stowMain, thumbnailMain, indexMain, part10Main, alternatesMain, transcodeMain } from '../lib/index.mjs';
+import { storeInstanceFiles, seriesMain, studyMain, createMain, stowMain, thumbnailMain, indexMain, part10Main, alternatesMain, transcodeMain, deleteMain } from '../lib/index.mjs';
 import {
   handleHomeRelative,
   createVerboseLog,
   parseTimeoutToMs,
   parseSizeToBytes,
+  repeatable,
 } from '@radicalimaging/static-wado-util';
 
 const require = createRequire(import.meta.url);
@@ -156,7 +157,8 @@ program
   )
   .option(
     '--header <header>',
-    'Additional HTTP header in format "Key: Value" (can be specified multiple times)'
+    'Additional HTTP header in format "Key: Value" (can be specified multiple times)',
+    repeatable()
   )
   .option(
     '--max-group-size <size>',
@@ -460,6 +462,31 @@ program
       part10Options.continueOnError = true;
     }
     await part10Main(studyUID, part10Options);
+  });
+
+program
+  .command('delete')
+  .description('Delete series, instances or a whole study, and update the index files')
+  .argument('<studyUID>', 'Study Instance UID')
+  .option('--dicomdir <path>', 'Base directory path where DICOMweb structure is located', '~/dicomweb')
+  .option('--series <seriesUID>', 'Series to delete, or with --instance, the series to search. Repeat for more series', repeatable())
+  .option('--all-series', 'Delete the whole study')
+  .option('--instance <sopUID>', 'Instance to delete. Repeat for more instances', repeatable())
+  .allowExcessArguments(false)
+  .action(async (studyUID, options) => {
+    updateVerboseLog();
+    try {
+      const { missing } = await deleteMain(studyUID, options, {
+        dicomdir: handleHomeRelative(options.dicomdir),
+      });
+      if (missing.length > 0) {
+        console.error(`Not found: ${missing.join(', ')}`);
+        process.exitCode = 1;
+      }
+    } catch (error) {
+      console.error(`delete failed: ${error?.message ?? error}`);
+      process.exitCode = 1;
+    }
   });
 
 program.parse();

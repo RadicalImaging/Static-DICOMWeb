@@ -8,3 +8,4 @@ export * from './indexMain.mjs';
 export * from './part10Main.mjs';
 export * from './alternatesMain.mjs';
 export * from './transcodeMain.mjs';
+export * from './deleteMain.mjs';

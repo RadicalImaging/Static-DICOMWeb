@@ -34,8 +34,9 @@ const { mkdicomwebConfig } = ConfigPoint.register({
         defaultValue: false,
       },
       {
-        key: '-d, --deployments <listvalue...>',
-        description: 'List of deployments from configuration to deploy to. Separated by space.',
+        key: '-d, --deployments <name>',
+        repeat: true,
+        description: 'Deployment from the configuration to use. Repeat the option for more deployments.',
         defaultValue: undefined,
       },
       {
@@ -112,8 +113,9 @@ const { mkdicomwebConfig } = ConfigPoint.register({
         defaultValue: 64,
       },
       {
-        key: '-r, --recompress <listvalue...>',
-        description: 'List of types to recompress separated by space',
+        key: '-r, --recompress <type>',
+        repeat: true,
+        description: 'Type to recompress. Repeat the option for more types',
         defaultValue: ['uncompressed', 'jp2', 'jls', 'jll'],
         choices: [
           'uncompressed',
@@ -128,8 +130,9 @@ const { mkdicomwebConfig } = ConfigPoint.register({
         ],
       },
       {
-        key: '--recompress-color <listvalue...>',
-        description: 'List of types to recompress for color images, separated by space',
+        key: '--recompress-color <type>',
+        repeat: true,
+        description: 'Type to recompress for color images. Repeat the option for more types',
         defaultValue: ['uncompressed'],
         choices: [
           'uncompressed',
@@ -159,8 +162,9 @@ const { mkdicomwebConfig } = ConfigPoint.register({
         defaultValue: false,
       },
       {
-        key: '--recompress-thumb <listvalue...>',
-        description: 'List of types to recompress thumb separated by space',
+        key: '--recompress-thumb <type>',
+        repeat: true,
+        description: 'Type to recompress for thumbnails. Repeat the option for more types',
         defaultValue: ['uncompressed', 'jp2'],
         choices: ['uncompressed', 'jp2', 'jpeglossless', 'rle', 'none'],
       },

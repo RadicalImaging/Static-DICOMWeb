@@ -109,6 +109,23 @@ yarn deploy {deployment-name}
 
 At the end of the deployment, the deploy will spit out a domain name used for your deployment.  It is recommended to store this in the JSON5 configuration file in a comment.
 
+## Deleting from the Cloud
+
+```bash
+deploydicomweb delete <studyUID> --series <seriesUID> --series <seriesUID> -d <YOUR-DEPLOYMENT-NAME>
+deploydicomweb delete <studyUID> --instance <sopUID>
+deploydicomweb delete <studyUID> --all-series
+```
+
+The command needs no local copy. Add `--dry-run` to list the changes first. Without `-d`, the
+command deletes from **every** deployment of the configuration. Repeat `-d` for more than one
+deployment: `-d a -d b`.
+
+The credentials need `s3:ListBucket`, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`.
+CloudFront can serve the deleted objects until they expire from its cache, and a bucket with
+versions keeps the old versions. A delete of a part of a study keeps the shared bulkdata of the
+study, which can contain patient data.
+
 ## Setup Access Permissions
 By default, the yarn deploy will create a deployment setup, but it will NOT be accessible for anyone because the s3
 bucket isn't setup to be accessible.  You will need to add support for `Origin Access Control`.  The script previously had support for `Origin Access Identity`, and will almost have that setup, but the previous setup would start failing after more than  couple of deployments were completed, and AWS has not fixed CDK to allow deployment to `OAC` yet.

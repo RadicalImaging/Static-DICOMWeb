@@ -1,4 +1,4 @@
-const { program, configureProgram, configureCommands, createVerboseLog } = require('./program');
+const { program, configureProgram, configureCommands, createVerboseLog, repeatable } = require('./program');
 const { Stats } = require('./stats');
 const { bilinear, replicate, boxAverage } = require('./image/bilinear');
 module.exports.handleHomeRelative = require('./handleHomeRelative');
@@ -32,6 +32,7 @@ module.exports.configureProgram = configureProgram;
 module.exports.configureCommands = configureCommands;
 module.exports.program = program;
 module.exports.createVerboseLog = createVerboseLog;
+module.exports.repeatable = repeatable;
 module.exports.Stats = Stats;
 module.exports.getStudyUIDPathAndSubPath = require('./getStudyUIDPathAndSubPath');
 module.exports.createStudyDirectories = require('./createStudyDirectories');

@@ -2,8 +2,9 @@ import { FileDicomWebReader, createBuildReader } from './FileDicomWebReader.mjs'
 import { writeMultipleWithRetry } from './writeWithRetry.mjs';
 import { generationTracker } from './generationTracker.mjs';
 import { Tags, TagLists } from '@radicalimaging/static-wado-util';
+import { setStudyCounts } from '@radicalimaging/static-wado-util/setStudyCounts.mjs';
 
-const { getValue, setValue } = Tags;
+const { getValue } = Tags;
 
 /**
  * Reads the first available instance metadata in the study (contains full patient/study data)
@@ -54,7 +55,6 @@ async function readStudyData(reader, studyUID, pendingSeries = new Map()) {
   // Read all series singleton files
   const seriesQueryArray = [];
   let firstSeriesSingleton = null;
-  let totalInstances = 0;
   const unreadSeries = [];
   const missingSeries = [];
 
@@ -79,10 +79,6 @@ async function readStudyData(reader, studyUID, pendingSeries = new Map()) {
         firstSeriesSingleton = seriesSingleton;
       }
       seriesQueryArray.push(seriesSingleton);
-      const numberOfInstances = getValue(seriesSingleton, Tags.NumberOfSeriesRelatedInstances);
-      if (numberOfInstances !== undefined) {
-        totalInstances += Number(numberOfInstances) || 0;
-      }
     } else {
       console.verbose('studySummary: series singleton file not found:', seriesSingletonPath);
       if (!stored && !pendingSeries.has(seriesUID)) {
@@ -116,19 +112,7 @@ async function readStudyData(reader, studyUID, pendingSeries = new Map()) {
     studyQuery = TagLists.extract(firstSeriesSingleton, 'study', TagLists.StudyQuery);
   }
   if (studyQuery) {
-    setValue(studyQuery, Tags.NumberOfStudyRelatedSeries, seriesQueryArray.length);
-    setValue(studyQuery, Tags.NumberOfStudyRelatedInstances, totalInstances);
-
-    const modalitiesInStudy = [];
-    for (const seriesQuery of seriesQueryArray) {
-      const modality = getValue(seriesQuery, Tags.Modality);
-      if (modality && modalitiesInStudy.indexOf(modality) === -1) {
-        modalitiesInStudy.push(modality);
-      }
-    }
-    if (modalitiesInStudy.length > 0) {
-      setValue(studyQuery, Tags.ModalitiesInStudy, modalitiesInStudy);
-    }
+    setStudyCounts(studyQuery, seriesQueryArray);
   }
 
   return { actualSeriesUIDs, seriesQueryArray, studyQuery, unreadSeries, missingSeries };
