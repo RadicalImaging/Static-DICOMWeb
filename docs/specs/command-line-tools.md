@@ -80,6 +80,8 @@ follow this specification.
   a series again and an instance of that series has no directory. `mkdicomweb` can make such a
   series. The delete of the whole study has no such limit.
 - The delete commands accept only a UID of digits and dots.
+- A local delete that names every series can stop after it deleted the study, and before it
+  updated the studies list. Run the delete again with `--all-series` to remove the entry.
 - The delete commands do not support a tree that `mkdicomweb` made with
   `--hash-study-uid-path`. They do not find the study. A local delete with `--all-series` then
   removes the entry of the study from the studies list, and keeps the data.
