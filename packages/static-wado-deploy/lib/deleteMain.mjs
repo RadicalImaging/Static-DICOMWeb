@@ -1,3 +1,4 @@
+import { keptDataWarnings } from '@radicalimaging/static-wado-util/planDelete.mjs';
 import commonMain from './commonMain.mjs';
 import deleteDeploy from './deleteDeploy.mjs';
 
@@ -8,7 +9,9 @@ import deleteDeploy from './deleteDeploy.mjs';
 export default async function deleteMain(studyUID, options) {
   const deleteOne = async (config, ...args) => {
     try {
-      const { missing } = await deleteDeploy(studyUID, config, ...args);
+      const result = await deleteDeploy(studyUID, config, ...args);
+      const { missing } = result;
+      keptDataWarnings(studyUID, result).forEach(it => console.warn(it));
       if (missing.length) {
         console.error(`Not found in ${config.name ?? 'the deployment'}: ${missing.join(', ')}`);
         process.exitCode = 1;

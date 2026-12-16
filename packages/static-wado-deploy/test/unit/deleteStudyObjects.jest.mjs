@@ -1,10 +1,8 @@
 import { gunzipSync, gzipSync } from 'zlib';
-import { Tags, createVerboseLog } from '@radicalimaging/static-wado-util';
+import { Tags } from '@radicalimaging/static-wado-util';
 import S3Ops from '@radicalimaging/s3-deploy';
 import { setVolumeUri } from '@radicalimaging/static-wado-util/volumeUri.mjs';
-import { deleteFromOps } from '../../lib/deleteDeploy.mjs';
-
-createVerboseLog(false, { quiet: true });
+import { deleteStudyObjects } from '@radicalimaging/static-wado-util/deleteStudyObjects.mjs';
 
 const { getValue, setValue } = Tags;
 const root = 'dicomweb/studies';
@@ -58,7 +56,8 @@ const item = values =>
     return it;
   }, {});
 
-describe('deleteFromOps', () => {
+// No createVerboseLog: a lambda does not call it
+describe('deleteStudyObjects', () => {
   let objects;
   let ops;
   const put = (key, data) => objects.set(key, gzipSync(JSON.stringify(data)));
@@ -66,7 +65,7 @@ describe('deleteFromOps', () => {
   const keysBelow = prefix => [...objects.keys()].filter(key => key.startsWith(prefix));
   const run = (options, studyUID = '1') => {
     ops.options = options;
-    return deleteFromOps(ops, studyUID, options);
+    return deleteStudyObjects(ops, studyUID, options);
   };
 
   beforeEach(() => {
@@ -118,7 +117,7 @@ describe('deleteFromOps', () => {
 
   it('deletes a series, and not a series whose UID starts with its UID', async () => {
     const other = keysBelow(`${root}/1/series/1.23/`);
-    expect(await run({ series: ['1.2', '9'] })).toEqual({ missing: ['9'] });
+    expect(await run({ series: ['1.2', '9'] })).toMatchObject({ missing: ['9'] });
 
     expect(keysBelow(`${root}/1/series/1.2/`)).toEqual([]);
     expect(keysBelow(`${root}/1/series/1.23/`)).toEqual(other);
@@ -216,17 +215,17 @@ describe('deleteFromOps', () => {
       .forEach(key => objects.delete(key));
 
     ops._client = { send };
-    expect(await run({ instance: ['6'] })).toEqual({ missing: ['6'] });
+    expect(await run({ instance: ['6'] })).toMatchObject({ missing: ['6'] });
     expect(keysBelow(`${root}/1/series/1.23/`)).toEqual([]);
   });
 
   it('deletes the deduplicated metadata with the study, and reports it for a part', async () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     put('dicomweb/deduplicated/1/hash', {});
     put('dicomweb/deduplicated/12/hash', {});
-    await run({ series: ['1.2'] });
-    expect(warn.mock.calls.flat().join()).toContain('Kept deduplicated/1:');
-    warn.mockRestore();
+    expect(await run({ series: ['1.2'] })).toMatchObject({
+      keptBulkdata: true,
+      keptCopies: ['deduplicated/1'],
+    });
     await run({ allSeries: true });
     expect(keysBelow('dicomweb/deduplicated')).toEqual(['dicomweb/deduplicated/12/hash']);
   });
@@ -239,7 +238,7 @@ describe('deleteFromOps', () => {
 
   it('keeps the studies list when the study has no data at its path', async () => {
     put(root, [...read(root), item({ StudyInstanceUID: '77' })]);
-    expect(await run({ series: ['1'] }, '77')).toEqual({ missing: ['1'] });
+    expect(await run({ series: ['1'] }, '77')).toMatchObject({ missing: ['1'] });
     await run({ allSeries: true }, '77');
     expect(read(root)).toHaveLength(3);
   });

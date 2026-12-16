@@ -84,7 +84,7 @@ class S3Ops {
   fileToKey(file) {
     let fileName = file.replaceAll('\\', '/');
     if (fileName === this.config.indexFullName) {
-      console.verbose('Is index', fileName);
+      console.verbose?.('Is index', fileName);
       const lastSlash = fileName.lastIndexOf('/');
       fileName = `${fileName.substring(0, lastSlash + 1)}index.json.gz`;
     }
@@ -511,7 +511,7 @@ class S3Ops {
             IfMatch: ETag,
           })
         );
-        console.verbose('Updated', Key);
+        console.verbose?.('Updated', Key);
         return data;
       } catch (e) {
         // 412: the object changed. 409: a concurrent conditional write.

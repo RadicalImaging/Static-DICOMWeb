@@ -2,6 +2,44 @@
 const uidRe = /^\d+(\.\d+)*$/;
 
 /**
+ * The result of deleteStudyObjects and of deleteStudyFiles
+ * @typedef {Object} DeleteResult
+ * @property {string[]} missing - Requested UIDs that are not in the study
+ * @property {string[]} series - Deleted series; empty when the whole study is deleted
+ * @property {boolean} emptyStudy - The study stays, and has no series with data
+ * @property {boolean} keptBulkdata - The shared bulkdata stays, and can have patient data of the
+ *   deleted data
+ * @property {string[]} keptCopies - Paths of the mkdicomweb metadata copies that stay, with
+ *   patient data of the deleted data
+ */
+
+/**
+ * The messages of a delete command about the data that stays (CLI-U7).
+ * @param {string} studyUID
+ * @param {DeleteResult} result
+ * @returns {string[]}
+ */
+export function keptDataWarnings(studyUID, { emptyStudy, keptBulkdata, keptCopies }) {
+  const warnings = [];
+  if (emptyStudy) {
+    warnings.push(
+      `Study ${studyUID} has no series with data left. Kept the rest of the study: --all-series deletes it`
+    );
+  }
+  if (keptBulkdata) {
+    warnings.push(
+      `Kept the bulkdata of study ${studyUID}: files that only the deleted data used can contain patient data. --all-series deletes them`
+    );
+  }
+  if (keptCopies.length) {
+    warnings.push(
+      `Kept ${keptCopies.join(', ')}: the metadata there still has the deleted data, with patient data. --all-series deletes it`
+    );
+  }
+  return warnings;
+}
+
+/**
  * Selects what a delete command removes. A delete by instance also deletes each searched series
  * that has no instance left, or that had none: the rest of an interrupted delete. A study that
  * has no series left is deleted only with `allSeries` or `deleteEmptyStudy`.

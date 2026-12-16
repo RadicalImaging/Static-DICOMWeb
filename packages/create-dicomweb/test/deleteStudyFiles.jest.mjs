@@ -4,7 +4,7 @@ import path from 'path';
 import { gzipSync } from 'zlib';
 import { Tags } from '@radicalimaging/static-wado-util';
 import { setVolumeUri } from '@radicalimaging/static-wado-util/volumeUri.mjs';
-import { deleteMain } from '../lib/commands/deleteMain.mjs';
+import { deleteStudyFiles } from '../lib/instance/deleteStudyFiles.mjs';
 import { seriesMain } from '../lib/commands/seriesMain.mjs';
 import { studyMain } from '../lib/commands/studyMain.mjs';
 import { indexMain } from '../lib/commands/indexMain.mjs';
@@ -13,7 +13,7 @@ import { FileDicomWebReader } from '../lib/instance/FileDicomWebReader.mjs';
 const { getValue, setValue } = Tags;
 const tree = { 1.2: ['5', '55'], 1.23: ['6'] };
 
-describe('deleteMain', () => {
+describe('deleteStudyFiles', () => {
   let dicomdir;
   const full = relative => path.join(dicomdir, 'studies', relative);
   const read = (relative, name) =>
@@ -22,7 +22,7 @@ describe('deleteMain', () => {
     fs.mkdirSync(path.dirname(full(relative)), { recursive: true });
     fs.writeFileSync(full(relative), gzipSync(JSON.stringify(data)));
   };
-  const remove = selection => deleteMain('1', selection, { dicomdir });
+  const remove = selection => deleteStudyFiles(dicomdir, '1', selection);
 
   beforeEach(async () => {
     dicomdir = fs.mkdtempSync(path.join(os.tmpdir(), 'delete-main-'));
@@ -48,7 +48,7 @@ describe('deleteMain', () => {
   afterEach(() => fs.rmSync(dicomdir, { recursive: true, force: true }));
 
   it('deletes a series and updates the study and the studies list', async () => {
-    expect(await remove({ series: ['1.2', '9'] })).toEqual({ missing: ['9'] });
+    expect(await remove({ series: ['1.2', '9'] })).toMatchObject({ missing: ['9'] });
 
     expect(fs.existsSync(full('1/series/1.2'))).toBe(false);
     expect(fs.existsSync(full('1/series/1.23/instances/6'))).toBe(true);
@@ -73,8 +73,8 @@ describe('deleteMain', () => {
   });
 
   it('keeps the rest of a study that has no series left, without deleteEmptyStudy', async () => {
-    expect(await remove({ series: ['1.2', '1.23'] })).toEqual({ missing: [] });
-    expect(await remove({ series: ['1.2'] })).toEqual({ missing: ['1.2'] });
+    expect(await remove({ series: ['1.2', '1.23'] })).toMatchObject({ missing: [] });
+    expect(await remove({ series: ['1.2'] })).toMatchObject({ missing: ['1.2'] });
 
     expect(fs.existsSync(full('1/bulkdata/ab/c.gz'))).toBe(true);
     expect(fs.readdirSync(full('1/series'))).toEqual(['index.json.gz']);
@@ -137,14 +137,14 @@ describe('deleteMain', () => {
 
   it('completes an interrupted delete in a second run', async () => {
     fs.rmSync(full('1/series/1.2/instances/5'), { recursive: true });
-    expect(await remove({ instance: ['5'] })).toEqual({ missing: [] });
+    expect(await remove({ instance: ['5'] })).toMatchObject({ missing: [] });
     expect(await read('1/series/1.2', 'metadata')).toHaveLength(1);
   });
 
   it('keeps the studies list when the study has no data at its path', async () => {
     fs.renameSync(full('1'), full('hashed'));
     const index = fs.readFileSync(full('index.json.gz'));
-    expect(await remove({ series: ['1.2'] })).toEqual({ missing: ['1.2'] });
+    expect(await remove({ series: ['1.2'] })).toMatchObject({ missing: ['1.2'] });
     expect(fs.readFileSync(full('index.json.gz'))).toEqual(index);
   });
 
