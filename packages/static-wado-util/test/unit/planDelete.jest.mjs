@@ -32,5 +32,7 @@ describe('planDelete', () => {
     ]) {
       await expect(plan(selection)).rejects.toThrow();
     }
+    // The storage key of this name is the key of all the studies
+    await expect(planDelete('index.json', { allSeries: true }, {})).rejects.toThrow('Invalid UID');
   });
 });

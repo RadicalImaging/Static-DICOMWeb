@@ -9,6 +9,9 @@ const { getValue, setValue } = Tags;
 /** How many instance metadata objects to update at the same time */
 const PARALLEL_UPDATES = 10;
 
+/** The volume store of a series, and the leftovers of an interrupted run */
+const volumesRe = /^volumes(\.tmp|\.old)?$/;
+
 /**
  * Deletes series or instances of a study, or the whole study, from one deployment. Reads and
  * writes only the deployment, and no local file. Updates the index objects before it deletes
@@ -60,11 +63,12 @@ export async function deleteFromOps(ops, studyUID, options) {
   }
 
   const staleTrees = [`${studyPath}/thumbnail`];
+  const metadataUpdates = [];
   for (const [seriesUID, { deleted, remaining }] of plan.instances) {
     const path = seriesPath(seriesUID);
     const keep = item => !deleted.includes(getValue(item, Tags.SOPInstanceUID));
-    const hasVolumes = (await ops.listDirectories(path)).includes('volumes');
-    if (hasVolumes) {
+    const volumes = (await ops.listDirectories(path)).filter(it => volumesRe.test(it));
+    if (volumes.length) {
       const clear = data => {
         [data].flat().forEach(clearVolumeUri);
         return data;
@@ -76,13 +80,14 @@ export async function deleteFromOps(ops, studyUID, options) {
             .map(uid => ops.updateJson(`${path}/instances/${uid}/metadata.gz`, clear))
         );
       }
-      staleTrees.push(`${path}/volumes`);
     }
-    await ops.updateJson(`${path}/metadata.gz`, instances => {
-      const kept = instances.filter(keep);
-      if (hasVolumes) kept.forEach(clearVolumeUri);
-      return kept;
-    });
+    metadataUpdates.push(() =>
+      ops.updateJson(`${path}/metadata.gz`, instances => {
+        const kept = instances.filter(keep);
+        if (volumes.length) kept.forEach(clearVolumeUri);
+        return kept;
+      })
+    );
     await ops.updateJson(`${path}/instances/index.json.gz`, instances => instances.filter(keep));
     await ops.updateJson(`${path}/series-singleton.json.gz`, data => {
       [data]
@@ -90,6 +95,7 @@ export async function deleteFromOps(ops, studyUID, options) {
         .forEach(it => setValue(it, Tags.NumberOfSeriesRelatedInstances, remaining.length));
       return data;
     });
+    staleTrees.push(...volumes.map(it => `${path}/${it}`));
     staleTrees.push(`${path}/thumbnail`, ...deleted.map(uid => `${path}/instances/${uid}`));
   }
 
@@ -115,11 +121,17 @@ export async function deleteFromOps(ops, studyUID, options) {
     console.warn(`No series index for study ${studyUID}, the study counts stay unchanged`);
   }
 
+  // After the other index objects: a second run finds an instance with no objects only here
+  for (const update of metadataUpdates) {
+    await update();
+  }
   for (const tree of [...staleTrees, ...plan.series.map(seriesPath)]) {
     await ops.deleteTree(tree);
   }
-  console.warn(
-    `Kept the bulkdata of study ${studyUID}: objects that only the deleted data used can contain patient data. --all-series deletes them`
-  );
+  if (!options.dryRun) {
+    console.warn(
+      `Kept the bulkdata of study ${studyUID}: objects that only the deleted data used can contain patient data. --all-series deletes them`
+    );
+  }
   return { missing: plan.missing };
 }

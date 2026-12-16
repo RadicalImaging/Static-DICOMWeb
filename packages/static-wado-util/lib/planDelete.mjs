@@ -1,9 +1,10 @@
-/** A UID, or the identifier of older data: one path segment, and never `.` or `..` */
-const uidRe = /^[\w-]+(\.[\w-]+)*$/;
+/** Only a UID: a name such as `..` or `index.json` gives the path of other data */
+const uidRe = /^\d+(\.\d+)*$/;
 
 /**
  * Selects what a delete command removes. A series that loses its last instance is deleted as a
  * series, and a study that loses its last series is deleted as a study, so no empty level stays.
+ * A study that already has no series is the rest of an interrupted delete, and is deleted too.
  *
  * @param {string} studyUID
  * @param {Object} selection
@@ -64,7 +65,7 @@ export async function planDelete(studyUID, selection, { listSeries, listInstance
   }
 
   return {
-    study: present.size > 0 && deletedSeries.size === present.size,
+    study: deletedSeries.size === present.size,
     series: [...deletedSeries],
     instances,
     missing,

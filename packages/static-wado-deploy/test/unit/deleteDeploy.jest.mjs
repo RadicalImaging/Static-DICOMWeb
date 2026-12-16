@@ -159,6 +159,18 @@ describe('deleteFromOps', () => {
     expect(read(root).map(it => getValue(it, Tags.StudyInstanceUID))).toEqual(['12']);
   });
 
+  it('completes an interrupted delete of all the series in a second run', async () => {
+    keysBelow(`${root}/1/series`).forEach(key => objects.delete(key));
+    await run({ series: ['1.2', '1.23'] });
+    expect([...objects.keys()].sort()).toEqual([root, `${root}/12`]);
+  });
+
+  it('never takes the parent of a name for the name', async () => {
+    const before = new Map(objects);
+    await expect(ops.deleteTree('studies/index.json')).rejects.toThrow('Not a directory');
+    expect(objects).toEqual(before);
+  });
+
   it('changes nothing in a dry run', async () => {
     const before = new Map(objects);
     await run({ allSeries: true, dryRun: true });

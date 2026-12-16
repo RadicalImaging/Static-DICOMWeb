@@ -1,17 +1,32 @@
 import commonMain from './commonMain.mjs';
 import deleteDeploy from './deleteDeploy.mjs';
 
-/** Deletes series, instances or a study from each selected deployment (CLI-I6) */
+/**
+ * Deletes series, instances or a study from each selected deployment (CLI-I6). An error in one
+ * deployment does not stop the delete in the others.
+ */
 export default async function deleteMain(studyUID, options) {
-  const results = [
-    await commonMain(this, 'root', options, deleteDeploy.bind(null, studyUID)),
-  ].flat();
-  const missing = results.filter(Boolean).flatMap(result => result.missing);
-  if (!results.some(Boolean)) {
-    throw new Error('No deployment matches, nothing deleted');
+  const known = (this.deployments ?? []).filter(it => it.rootGroup).map(it => it.name);
+  const unknown = (options.deployments ?? []).filter(name => !known.includes(name));
+  if (unknown.length) {
+    throw new Error(`Nothing deleted, unknown deployment: ${unknown.join(', ')}`);
   }
-  if (missing.length) {
-    console.error('Not found:', [...new Set(missing)].join(', '));
-    process.exitCode = 1;
+
+  const deleteOne = async (config, ...args) => {
+    try {
+      const { missing } = await deleteDeploy(studyUID, config, ...args);
+      if (missing.length) {
+        console.error(`Not found in ${config.name ?? 'the deployment'}: ${missing.join(', ')}`);
+        process.exitCode = 1;
+      }
+    } catch (e) {
+      console.error(`Delete failed in ${config.name ?? 'the deployment'}:`, e);
+      process.exitCode = 1;
+    }
+    return true;
+  };
+  const results = await commonMain(this, 'root', options, deleteOne);
+  if (![results].flat().some(Boolean)) {
+    throw new Error('Nothing deleted, the configuration has no deployment with a rootGroup');
   }
 }

@@ -56,6 +56,7 @@ follow this specification.
     deleted.
   - A command with none of these options, or with `--all-series` and one of the other options,
     gives an error and deletes nothing.
+  - An unknown name for `-d` gives an error, and deletes nothing from the other deployments.
 - **CLI-U5. After a delete, no query lists the deleted data.** The metadata, the index files and
   the counts of the series, of the study and of the studies list agree with the data that stays.
   The tool also deletes a thumbnail or a volume store that can show a deleted instance. When a
@@ -74,9 +75,10 @@ follow this specification.
   expire. A bucket with versions keeps the old versions of the deleted objects.
 - The delete commands do not change the `deduplicated/` and `instances/` directories that
   `mkdicomweb` uses. A later `mkdicomweb` run can make the deleted data again from them.
-- `createdicomweb delete --instance` gives an error, and deletes nothing, for a series with a
-  different instance that has no directory. `mkdicomweb` can make such a series.
-
+- `createdicomweb delete` gives an error, and deletes nothing, when it must build the metadata of
+  a series again and an instance of that series has no directory. `mkdicomweb` can make such a
+  series. The delete of the whole study has no such limit.
+- The delete commands accept only a UID of digits and dots.
 - The exit codes of `deploydicomweb` and of the `curiestore` commands other than `lei` are
   not checked against CLI-U1.
 - The `healthlakestore` bin does not start, and `commonMain` does not wait for a deployment

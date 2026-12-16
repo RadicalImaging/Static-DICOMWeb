@@ -408,6 +408,10 @@ class S3Ops {
    */
   async deleteTree(directory) {
     const root = this.fileToKey(directory);
+    // fileToKey gives the parent for some names, for example `index.json`
+    if (!root.endsWith(`/${directory}`) && root !== directory) {
+      throw new Error(`Not a directory to delete: ${directory}`);
+    }
     let count = 0;
     const removeKeys = async keys => {
       count += keys.length;
@@ -528,13 +532,7 @@ class S3Ops {
     try {
       await fs.promises.rename(fileName, `${fileName}${found.extension}`);
     } catch (e) {
-      console.warn(
-        'Cannot rename',
-        fileName,
-        e.code || e.message,
-        '- upload as',
-        found.contentType
-      );
+      console.warn('Cannot rename', fileName, e.code || e.message, '- upload as', found.contentType);
       return { file, contentType: found.contentType };
     }
     console.noQuiet?.('Renamed', fileName, 'to', `${fileName}${found.extension}`);

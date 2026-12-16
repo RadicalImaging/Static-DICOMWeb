@@ -4,6 +4,7 @@ import { Tags } from '@radicalimaging/static-wado-util';
 import { planDelete } from '@radicalimaging/static-wado-util/planDelete.mjs';
 import { createBuildReader } from '../instance/FileDicomWebReader.mjs';
 import { FileDicomWebWriter } from '../instance/FileDicomWebWriter.mjs';
+import { seriesFilesExist } from '../instance/SeriesSummary.mjs';
 import { removeVolumeStore, VOLUME_STORE_DIRECTORIES } from '../alternates/volumeSeries.mjs';
 import { studyMain } from './studyMain.mjs';
 import { indexMain } from './indexMain.mjs';
@@ -35,6 +36,13 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
       force: true,
       maxRetries: 3,
     });
+  // writer.delete only logs an error, and studyMain would then keep the stale file
+  const removeFile = (relativePath, filename) => {
+    writer.delete(relativePath, filename);
+    if (reader.fileExists(relativePath, filename)) {
+      throw new Error(`Could not delete ${relativePath}/${filename}`);
+    }
+  };
   const indexedUIDs = async (relativePath, filename, tag) =>
     [(await reader.readJsonFile(relativePath, filename)) ?? []]
       .flat()
@@ -53,9 +61,17 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
     ],
   });
 
-  // The series build keeps only instances with a directory. mkdicomweb stores some without one.
-  for (const [seriesUID, { remaining }] of plan.instances) {
+  // A series build keeps only instances with a directory, and mkdicomweb stores some without one.
+  // studyMain also builds each other series that has a missing file.
+  const storedSeries = plan.study ? [] : await reader.listDirectories(`${studyPath}/series`);
+  for (const seriesUID of storedSeries) {
+    const change = plan.instances.get(seriesUID);
+    const isBuilt = change || !seriesFilesExist(reader, studyUID, seriesUID);
+    if (plan.series.includes(seriesUID) || !isBuilt) continue;
     const stored = new Set(await reader.listDirectories(instancesPath(seriesUID)));
+    const remaining =
+      change?.remaining ??
+      (await indexedUIDs(seriesPath(seriesUID), 'metadata', Tags.SOPInstanceUID));
     const unstored = remaining.filter(uid => !stored.has(uid));
     if (unstored.length) {
       throw new Error(
@@ -64,16 +80,19 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
     }
   }
 
+  const isPartial = !plan.study && (plan.series.length > 0 || plan.instances.size > 0);
   if (plan.study) {
     await remove(studyPath);
   } else {
     // First delete the files that studyMain must build again, so that it also does so in a
     // second run. The series metadata stays: it can be the only copy of an instance's metadata.
-    writer.delete(studyPath, 'index.json');
-    writer.delete(studyPath, 'thumbnail');
+    removeFile(studyPath, 'index.json');
+    if (isPartial) {
+      removeFile(studyPath, 'thumbnail');
+    }
     for (const [seriesUID, { deleted, remaining }] of plan.instances) {
-      writer.delete(seriesPath(seriesUID), 'series-singleton.json');
-      writer.delete(seriesPath(seriesUID), 'thumbnail');
+      removeFile(seriesPath(seriesUID), 'series-singleton.json');
+      removeFile(seriesPath(seriesUID), 'thumbnail');
       if (
         VOLUME_STORE_DIRECTORIES.some(name =>
           reader.directoryExists(`${seriesPath(seriesUID)}/${name}`)
@@ -103,11 +122,18 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
       }
     }
   }
+  // The series build keeps the old metadata when it can read no remaining instance
+  for (const [seriesUID, { deleted }] of plan.instances) {
+    const listed = await indexedUIDs(seriesPath(seriesUID), 'metadata', Tags.SOPInstanceUID);
+    if (!plan.study && listed.some(uid => deleted.includes(uid))) {
+      throw new Error(`The metadata of series ${seriesUID} still lists the deleted instances`);
+    }
+  }
   // Do not start a studies list in a tree that does not have one (create --no-study-index)
   if (reader.fileExists('studies', 'index.json')) {
     await indexMain([studyUID], { dicomdir });
   }
-  if (!plan.study && (plan.series.length || plan.instances.size)) {
+  if (isPartial) {
     console.warn(
       `Kept the bulkdata of study ${studyUID}: files that only the deleted data used can contain patient data. --all-series deletes them`
     );

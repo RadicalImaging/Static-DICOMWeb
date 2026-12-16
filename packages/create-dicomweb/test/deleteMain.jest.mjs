@@ -84,10 +84,26 @@ describe('deleteMain', () => {
     expect(await read('1/series/1.2', 'metadata')).toHaveLength(1);
   });
 
+  it('reports a stale file that it cannot delete, and keeps the data', async () => {
+    const unlink = jest.spyOn(fs, 'unlinkSync').mockImplementation(() => {
+      throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    });
+    try {
+      await expect(remove({ instance: ['5'] })).rejects.toThrow('Could not delete');
+    } finally {
+      unlink.mockRestore();
+    }
+    expect(fs.existsSync(full('1/series/1.2/instances/5'))).toBe(true);
+  });
+
   it('deletes nothing when the new series metadata would lose another instance', async () => {
     const metadata = await read('1/series/1.2', 'metadata');
     write('1/series/1.2/metadata.gz', [...metadata, { [Tags.SOPInstanceUID]: { Value: ['7'] } }]);
     await expect(remove({ instance: ['5'] })).rejects.toThrow('Nothing deleted');
+    // Also for a series that the caller does not name, when a missing file starts its build
+    fs.rmSync(full('1/series/1.2/series-singleton.json.gz'));
+    await expect(remove({ series: ['1.23'] })).rejects.toThrow('Nothing deleted');
+    expect(fs.existsSync(full('1/series/1.23'))).toBe(true);
     expect(fs.existsSync(full('1/series/1.2/instances/5'))).toBe(true);
   });
 });
