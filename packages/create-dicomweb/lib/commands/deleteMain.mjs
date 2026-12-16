@@ -55,6 +55,7 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
       ...(await reader.listDirectories(`${studyPath}/series`)),
       ...(await indexedUIDs(`${studyPath}/series`, 'index.json', Tags.SeriesInstanceUID)),
     ],
+    hasStudy: async () => reader.directoryExists(studyPath),
     listInstances: async seriesUID => [
       ...(await reader.listDirectories(instancesPath(seriesUID))),
       ...(await indexedUIDs(seriesPath(seriesUID), 'metadata', Tags.SOPInstanceUID)),
@@ -75,7 +76,7 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
     const unstored = remaining.filter(uid => !stored.has(uid));
     if (unstored.length) {
       throw new Error(
-        `Nothing deleted: instances ${unstored.join(', ')} of series ${seriesUID} have no directory, and the new series metadata would lose them`
+        `Nothing deleted: instances ${unstored.join(', ')} of series ${seriesUID} have no directory, and the new series metadata would lose them. After an interrupted delete, run that delete again first`
       );
     }
   }
@@ -122,16 +123,20 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
       }
     }
   }
+  // Do not start a studies list in a tree that does not have one (create --no-study-index)
+  // A study with no data here can have its data at a different path: keep its entry
+  const isKnown = plan.study || selection.allSeries || reader.directoryExists(studyPath);
+  if (isKnown && reader.fileExists('studies', 'index.json')) {
+    await indexMain([studyUID], { dicomdir });
+  }
   // The series build keeps the old metadata when it can read no remaining instance
   for (const [seriesUID, { deleted }] of plan.instances) {
     const listed = await indexedUIDs(seriesPath(seriesUID), 'metadata', Tags.SOPInstanceUID);
     if (!plan.study && listed.some(uid => deleted.includes(uid))) {
-      throw new Error(`The metadata of series ${seriesUID} still lists the deleted instances`);
+      throw new Error(
+        `The metadata of series ${seriesUID} still lists the deleted instances, because no other instance has readable metadata. Store the other instances again, or delete the series`
+      );
     }
-  }
-  // Do not start a studies list in a tree that does not have one (create --no-study-index)
-  if (reader.fileExists('studies', 'index.json')) {
-    await indexMain([studyUID], { dicomdir });
   }
   if (isPartial) {
     console.warn(

@@ -60,8 +60,8 @@ follow this specification.
 - **CLI-U5. After a delete, no query lists the deleted data.** The metadata, the index files and
   the counts of the series, of the study and of the studies list agree with the data that stays.
   The tool also deletes a thumbnail or a volume store that can show a deleted instance. When a
-  delete stops before the end, the caller can run the same command again to complete it. A UID
-  that the study does not have gives a non-zero exit code (CLI-U1).
+  delete stops before the end, the caller can run the same command again to complete it. Thus a
+  delete also deletes the rest of a study that has no series, with its bulkdata. A UID that the study does not have gives a non-zero exit code (CLI-U1).
 - **CLI-U6. The delete from a deployment needs no local copy.** `deploydicomweb delete` reads and
   changes only the deployment. With `--dry-run`, it changes nothing and lists the changes.
 - **CLI-U7. The tool tells the caller which data stays.** The series of a study share the
@@ -79,6 +79,9 @@ follow this specification.
   a series again and an instance of that series has no directory. `mkdicomweb` can make such a
   series. The delete of the whole study has no such limit.
 - The delete commands accept only a UID of digits and dots.
+- The delete commands do not support a tree that `mkdicomweb` made with
+  `--hash-study-uid-path`. They do not find the study. A local delete with `--all-series` then
+  removes the entry of the study from the studies list, and keeps the data.
 - The exit codes of `deploydicomweb` and of the `curiestore` commands other than `lei` are
   not checked against CLI-U1.
 - The `healthlakestore` bin does not start, and `commonMain` does not wait for a deployment

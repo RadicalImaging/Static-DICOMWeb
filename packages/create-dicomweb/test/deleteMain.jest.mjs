@@ -84,6 +84,13 @@ describe('deleteMain', () => {
     expect(await read('1/series/1.2', 'metadata')).toHaveLength(1);
   });
 
+  it('keeps the studies list when the study has no data at its path', async () => {
+    fs.renameSync(full('1'), full('hashed'));
+    const index = fs.readFileSync(full('index.json.gz'));
+    expect(await remove({ series: ['1.2'] })).toEqual({ missing: ['1.2'] });
+    expect(fs.readFileSync(full('index.json.gz'))).toEqual(index);
+  });
+
   it('reports a stale file that it cannot delete, and keeps the data', async () => {
     const unlink = jest.spyOn(fs, 'unlinkSync').mockImplementation(() => {
       throw Object.assign(new Error('EPERM'), { code: 'EPERM' });

@@ -165,6 +165,13 @@ describe('deleteFromOps', () => {
     expect([...objects.keys()].sort()).toEqual([root, `${root}/12`]);
   });
 
+  it('keeps the studies list when the study has no data at its path', async () => {
+    put(root, [...read(root), item({ StudyInstanceUID: '77' })]);
+    expect(await run({ series: ['1'] }, '77')).toEqual({ missing: ['1'] });
+    await run({ allSeries: true }, '77');
+    expect(read(root)).toHaveLength(3);
+  });
+
   it('never takes the parent of a name for the name', async () => {
     const before = new Map(objects);
     await expect(ops.deleteTree('studies/index.json')).rejects.toThrow('Not a directory');

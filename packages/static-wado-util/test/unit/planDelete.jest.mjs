@@ -5,6 +5,7 @@ const plan = selection =>
   planDelete('1', selection, {
     listSeries: async () => Object.keys(tree),
     listInstances: async uid => tree[uid],
+    hasStudy: async () => true,
   });
 
 describe('planDelete', () => {

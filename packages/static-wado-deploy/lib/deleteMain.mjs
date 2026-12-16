@@ -9,7 +9,9 @@ export default async function deleteMain(studyUID, options) {
   const known = (this.deployments ?? []).filter(it => it.rootGroup).map(it => it.name);
   const unknown = (options.deployments ?? []).filter(name => !known.includes(name));
   if (unknown.length) {
-    throw new Error(`Nothing deleted, unknown deployment: ${unknown.join(', ')}`);
+    console.error(`Nothing deleted, unknown deployment: ${unknown.join(', ')}`);
+    process.exitCode = 1;
+    return;
   }
 
   const deleteOne = async (config, ...args) => {
@@ -20,7 +22,8 @@ export default async function deleteMain(studyUID, options) {
         process.exitCode = 1;
       }
     } catch (e) {
-      console.error(`Delete failed in ${config.name ?? 'the deployment'}:`, e);
+      console.error(`Delete failed in ${config.name ?? 'the deployment'}: ${e.message}`);
+      console.verbose(e);
       process.exitCode = 1;
     }
     return true;

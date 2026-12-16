@@ -14,12 +14,13 @@ const uidRe = /^\d+(\.\d+)*$/;
  * @param {Object} storage
  * @param {() => Promise<string[]>} storage.listSeries - Series UIDs of the study
  * @param {(seriesUID: string) => Promise<string[]>} storage.listInstances - SOP Instance UIDs
+ * @param {() => Promise<boolean>} storage.hasStudy - False when no data of the study is at its path
  * @returns {Promise<{study: boolean, series: string[],
  *   instances: Map<string, {deleted: string[], remaining: string[]}>, missing: string[]}>}
  *   `missing` has the requested UIDs that the storage does not have
  * @throws {Error} For a selection that is empty, ambiguous, or not a valid UID
  */
-export async function planDelete(studyUID, selection, { listSeries, listInstances }) {
+export async function planDelete(studyUID, selection, { listSeries, listInstances, hasStudy }) {
   const { series = [], allSeries = false, instance = [] } = selection;
   for (const uid of [studyUID, ...series, ...instance]) {
     if (!uidRe.test(uid)) {
@@ -36,7 +37,7 @@ export async function planDelete(studyUID, selection, { listSeries, listInstance
   const present = new Set(await listSeries());
   if (allSeries) {
     return {
-      study: true,
+      study: present.size > 0 || (await hasStudy()),
       series: [],
       instances: new Map(),
       missing: present.size ? [] : [studyUID],
@@ -65,7 +66,7 @@ export async function planDelete(studyUID, selection, { listSeries, listInstance
   }
 
   return {
-    study: deletedSeries.size === present.size,
+    study: deletedSeries.size === present.size && (present.size > 0 || (await hasStudy())),
     series: [...deletedSeries],
     instances,
     missing,

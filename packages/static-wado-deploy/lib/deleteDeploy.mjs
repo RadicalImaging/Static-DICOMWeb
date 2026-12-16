@@ -45,6 +45,10 @@ export async function deleteFromOps(ops, studyUID, options) {
       ...(await ops.listDirectories(`${studyPath}/series`)),
       ...(await items(`${studyPath}/series/index.json.gz`, Tags.SeriesInstanceUID)),
     ],
+    // deleteTree deletes the study object last
+    hasStudy: async () =>
+      (await ops.listDirectories(studyPath)).length > 0 ||
+      (await ops.readJson(`${studyPath}/index.json.gz`)) !== undefined,
     listInstances: async seriesUID => [
       ...(await ops.listDirectories(`${seriesPath(seriesUID)}/instances`)),
       ...(await items(`${seriesPath(seriesUID)}/metadata.gz`, Tags.SOPInstanceUID)),
