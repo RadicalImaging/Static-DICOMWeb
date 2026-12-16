@@ -98,7 +98,13 @@ http {
     location ~ ^/dicomweb/studies/([0-9.]+)/bulkdata/([0-9a-f/]+?)(?:\.mht\.gz)?$ {
       add_header 'Content-Encoding' 'gzip';
       default_type multipart/related;
-      try_files /dicomweb/studies/$1/bulkdata/$2.mht.gz /dicomweb/studies/$1/bulkdata/$2.gz =404;
+      try_files /dicomweb/studies/$1/bulkdata/$2.mht.gz /dicomweb/studies/$1/bulkdata/$2.gz @bulkdata;
+    }
+    
+    # static-wado-creator does not compress small bulkdata
+    location @bulkdata {
+      default_type multipart/related;
+      try_files $uri =404;
     }
     
     location ~ ^/dicomweb/studies/([0-9.]+)/series/([0-9.]+)/instances/([0-9.]+)/rendered/$ {
