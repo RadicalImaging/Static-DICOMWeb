@@ -33,5 +33,8 @@ describe('readBulkData', () => {
     const { binaryData } = await readBulkData(dir, 'index.mht');
 
     expect(Buffer.from(binaryData).equals(payload)).toBe(true);
+    // A bulkdata URI names the file without its extension
+    const bare = await readBulkData(dir, 'index');
+    expect(Buffer.from(bare.binaryData).equals(payload)).toBe(true);
   });
 });

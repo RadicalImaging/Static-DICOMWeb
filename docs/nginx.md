@@ -95,6 +95,12 @@ http {
       try_files /dicomweb/studies/$1/series/$2/instances/$3/frames/$4 /dicomweb/studies/$1/series/$2/instances/$3/frames/$4.mht =404;
     }
     
+    location ~ ^/dicomweb/studies/([0-9.]+)/bulkdata/([0-9a-f/]+)$ {
+      add_header 'Content-Encoding' 'gzip';
+      default_type multipart/related;
+      try_files /dicomweb/studies/$1/bulkdata/$2.mht.gz /dicomweb/studies/$1/bulkdata/$2.gz =404;
+    }
+    
     location ~ ^/dicomweb/studies/([0-9.]+)/series/([0-9.]+)/instances/([0-9.]+)/rendered/$ {
       try_files /dicomweb/studies/$1/series/$2/instances/$3/rendered/index.mp4 =404;
     }

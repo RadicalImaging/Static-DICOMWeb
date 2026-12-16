@@ -27,8 +27,10 @@ const readBulkData = async (dirSrc, baseName, frame) => {
   const dir = handleHomeRelative(dirSrc);
   const name = frame ? `${baseName}/${frame}.mht` : baseName;
   let pathName = path.join(dir, name);
-  if (fsBase.existsSync(pathName + '.gz')) {
-    pathName = pathName + '.gz';
+  // create-dicomweb stores the bulkdata URI `<hash>` as `<hash>.mht.gz`
+  const extension = ['.gz', '.mht.gz'].find(ext => fsBase.existsSync(pathName + ext));
+  if (extension) {
+    pathName += extension;
   }
   try {
     const rawdata = await fs.readFile(pathName);

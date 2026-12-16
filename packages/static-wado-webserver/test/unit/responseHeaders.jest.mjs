@@ -24,6 +24,7 @@ describe('response content types', () => {
     // The root folder name (.dcm, frames) must not change the type of a file
     store('studies/1.2/other.gz', {});
     store('client/frames/app.js.gz', {});
+    store('studies/1.2/bulkdata/ab/cd/ef.mht.gz', {});
     const app = express();
     app.use((req, res, next) => {
       req.staticWadoPath = req.path;
@@ -49,6 +50,13 @@ describe('response content types', () => {
       ]);
       expect(await typeOf('/studies/1.2/metadataTree.json')).toEqual([200, 'application/json']);
       expect(await typeOf('/studies/1.2/other')).toEqual([200, 'application/json']);
+      // The BulkDataURI has no extension; metadata of older releases has `.mht.gz`
+      for (const name of ['ef', 'ef.mht.gz']) {
+        expect(await typeOf(`/studies/1.2/bulkdata/ab/cd/${name}`)).toEqual([
+          200,
+          'multipart/related',
+        ]);
+      }
       const [, script] = await typeOf('/client/frames/app.js.gz');
       expect(script).toMatch(/javascript/);
       // A route whose handler set a type keeps it

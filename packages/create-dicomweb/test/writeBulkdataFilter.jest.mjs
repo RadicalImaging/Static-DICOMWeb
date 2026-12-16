@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { constants } from 'dcmjs';
+import { fileToKey } from '@radicalimaging/static-wado-util/storageFormat/index.mjs';
 import { instanceFromStream } from '../lib/instance/instanceFromStream.mjs';
 
 const { TagHex } = constants;
@@ -114,9 +115,12 @@ describe('writeBulkdataFilter', () => {
     const { studyInstanceUid: studyUid, seriesInstanceUid: seriesUid, sopInstanceUid: sopUid, numberOfFrames } = result.information;
     const bulkdata = result.dict['50003000'];
     expect(bulkdata).not.toBeUndefined();
-    expect(bulkdata.BulkDataURI).toBe('../../../../bulkdata/ec/61/2cb6a152c80ca5de04faf017d4ac2b52c44308b14d5f98e6ca5915d8ec16.mht.gz');
+    expect(bulkdata.BulkDataURI).toBe('../../../../bulkdata/ec/61/2cb6a152c80ca5de04faf017d4ac2b52c44308b14d5f98e6ca5915d8ec16');
     const imageBase = `studies/${studyUid}/series/${seriesUid}/instances/${sopUid}`;
-    expect(fs.existsSync(path.join(tempDir, imageBase, bulkdata.BulkDataURI))).toBe(true);
+    const uriPath = path.posix.join(imageBase, bulkdata.BulkDataURI);
+    expect(fs.existsSync(path.join(tempDir, `${uriPath}.mht.gz`))).toBe(true);
+    // The URI must name the key that the upload gives to the file
+    expect(fileToKey(`${uriPath}.mht.gz`)).toBe(uriPath);
   });
 
   test('should not write short bulkdata', () => {
