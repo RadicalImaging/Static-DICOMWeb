@@ -58,6 +58,23 @@ describe('deleteStudyFiles', () => {
     expect(getValue(study, Tags.ModalitiesInStudy)).toBe('SR');
   });
 
+  it('changes nothing when no UID matches and no series has data', async () => {
+    write('1/thumbnail', {});
+    for (const series of Object.keys(tree)) {
+      fs.rmSync(full(`1/series/${series}`), { recursive: true });
+      fs.mkdirSync(full(`1/series/${series}`));
+    }
+
+    expect(await remove({ series: ['9'] })).toMatchObject({ missing: ['9'], emptyStudy: false });
+
+    expect(fs.existsSync(full('1/thumbnail'))).toBe(true);
+    expect(await read('1/series', 'index.json')).toHaveLength(2);
+    for (const directory of ['1', '']) {
+      const [study] = await read(directory, 'index.json');
+      expect(getValue(study, Tags.NumberOfStudyRelatedInstances)).toBe(3);
+    }
+  });
+
   it('deletes an instance, and the thumbnail and the volume store that can show it', async () => {
     await remove({ instance: ['5'] });
 

@@ -52,7 +52,8 @@ An option definition with `repeat: true` gets the parser `repeatable` (`program/
 commander variadic option (`<value...>`) also takes the arguments of the command, so no option
 uses it (CLI-U3). `rejectExcessArguments` of a configuration makes an unused argument an error.
 `deployConfig`, `dicomWebScpConfig` and `curieStoreConfig` set it. `mkdicomwebConfig` does not,
-because its commands read undeclared arguments.
+because its commands read undeclared arguments. The option has no effect on a command that takes a
+list of arguments, so `studiesMain` compares each study with the names of the deployments.
 
 ### CLI-I5. `createdicomweb delete`
 
@@ -64,6 +65,7 @@ because its commands read undeclared arguments.
   metadata that gives no UID can be corrupt, so that series stays.
 - When no series with data is left, `deleteStudyFiles` sets the counts of the study to 0, because `studyMain`
   builds nothing for such a study. It writes `series/index.json` last, for a second run.
+  When the delete also selects nothing, it changes no file.
 - `deleteStudyFiles` deletes `series-singleton.json` and the study `index.json` first, then the data.
   `studyMain` then builds each missing file. The series `metadata` stays until the build,
   because it can be the only copy of the metadata of an instance.

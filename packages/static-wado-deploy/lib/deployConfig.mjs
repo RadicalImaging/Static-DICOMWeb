@@ -5,7 +5,6 @@ import deleteMain from './deleteMain.mjs';
 import notificationMain from './notificationMain.mjs';
 import clientMain from './clientMain.mjs';
 import deduplicatedMain from './deduplicatedMain.mjs';
-import themeMain from './themeMain.mjs';
 import updateConsistency from './updateConsistencyMain.mjs';
 
 // Define the generic configuration in the base config
@@ -25,7 +24,8 @@ const { deployConfig } = ConfigPoint.register({
     // This declare the inheritted configuration, don't assume this is directly accessible
     configBase: staticWadoConfig,
 
-    // `-d a b` was once two deployments: an error, and not an ignored `b`
+    // `-d a b` was once two deployments: an error, and not an ignored `b`. The `studies` command
+    // takes each argument, so studiesMain finds a deployment name there
     rejectExcessArguments: true,
 
     options: [
@@ -167,12 +167,6 @@ const { deployConfig } = ConfigPoint.register({
         helpShort: 'Scan for notifications',
         helpDescription: 'Scans for notifications to run the specified commands',
         main: notificationMain,
-      },
-      {
-        command: 'theme',
-        helpShort: 'deploydicomweb theme',
-        helpDescription: 'Deploy updated theme files to the cloud',
-        main: themeMain,
       },
     ],
   },

@@ -46,7 +46,8 @@ follow this specification.
   `deploydicomweb studies A -d prod B` deploys the studies A and B. The first value replaces the
   default values of the option. `deploydicomweb`, `dicomwebscp` and `curiestore` give an error for
   an argument that their command does not use. Before, `-d a b` gave two values: a script that uses this form must change to
-  `-d a -d b`.
+  `-d a -d b`. `deploydicomweb studies` gives an error for a study that has the name of a
+  deployment, and for `*` together with other studies.
 - **CLI-U4. A delete command deletes only the data that the caller names.** `createdicomweb
   delete <studyUID>` deletes from a local tree, and `deploydicomweb delete <studyUID>` deletes
   from a deployment.

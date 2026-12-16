@@ -101,7 +101,18 @@ export async function deleteStudyFiles(baseDir, studyUID, selection) {
     (await reader.listDirectories(instancesPath(uid))).length > 0;
   if (!plan.study && !plan.emptyStudy && storedSeries.length) {
     const kept = storedSeries.filter(uid => !plan.series.includes(uid));
-    plan.emptyStudy = !(await Promise.all(kept.map(hasData))).some(Boolean);
+    const isEmpty = !(await Promise.all(kept.map(hasData))).some(Boolean);
+    // Nothing to delete, and studyMain could not build the study files again: change nothing
+    if (isEmpty && !plan.series.length && !plan.instances.size) {
+      return {
+        missing: plan.missing,
+        series: [],
+        emptyStudy: false,
+        keptBulkdata: false,
+        keptCopies: [],
+      };
+    }
+    plan.emptyStudy = isEmpty;
   }
   for (const seriesUID of storedSeries) {
     const change = plan.instances.get(seriesUID);
