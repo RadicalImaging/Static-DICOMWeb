@@ -701,7 +701,9 @@ Paths are under `packages/`. Nobody tested these facts against a live deployment
     from `<hash>`.
   - Release 1.11.4 and earlier wrote the BulkDataURI `.../<hash>.mht.gz`. A deployment has no
     object with that key, so the request fails. The local web server still serves these URIs.
-    To correct a deployed study, create the study again from its Part 10 files and deploy it.
+    To correct a deployed study, create the study again from its Part 10 files, run
+    `createdicomweb series <studyUID> --force`, and deploy the study. Without `--force`, the
+    series metadata of an existing study keeps the old URIs.
 - **Thumbnail.** `create-dicomweb thumbnail` (`thumbnailMain.mjs`) reads metadata plus one
   frame, decodes, and renders a 256x256 JPEG through `cs3d` (`getRenderedBuffer.ts`). `cs3d`
   renders on the CPU, but uses the native `canvas` addon (node-cairo) and `jsdom`. Video and
