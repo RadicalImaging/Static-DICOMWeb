@@ -60,13 +60,14 @@ because its commands read undeclared arguments.
   counts the UIDs of the directories and of the index files, so a second run finds what an
   interrupted run removed (CLI-U5). A series with no instance is the rest of such a run. Local
   metadata that gives no UID can be corrupt, so that series stays.
-- When no series is left, `deleteMain` sets the counts of the study to 0, because `studyMain`
+- When no series with data is left, `deleteMain` sets the counts of the study to 0, because `studyMain`
   builds nothing for such a study. It writes `series/index.json` last, for a second run.
 - `deleteMain` deletes `series-singleton.json` and the study `index.json` first, then the data.
   `studyMain` then builds each missing file. The series `metadata` stays until the build,
   because it can be the only copy of the metadata of an instance.
 - `removeVolumeStore` deletes the volume store and clears the volume URI of the instances.
-- The command updates `studies/index.json` only when the file exists.
+- The command updates `studies/index.json` only when the file exists. It changes only the entry of
+  its study (`keepOthers` of `indexSummary`).
 
 ### CLI-I6. `deploydicomweb delete`
 

@@ -7,10 +7,10 @@ import { VOLUME_STORE_DIRECTORIES } from '@radicalimaging/static-wado-util/volum
 import { createBuildReader } from '../instance/FileDicomWebReader.mjs';
 import { FileDicomWebWriter } from '../instance/FileDicomWebWriter.mjs';
 import { seriesFilesExist } from '../instance/SeriesSummary.mjs';
+import { indexSummary } from '../instance/IndexSummary.mjs';
 import { writeWithRetry } from '../instance/writeWithRetry.mjs';
 import { removeVolumeStore } from '../alternates/volumeSeries.mjs';
 import { studyMain } from './studyMain.mjs';
-import { indexMain } from './indexMain.mjs';
 
 const { getValue } = Tags;
 
@@ -96,6 +96,14 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
     plan.study = Boolean(selection.deleteEmptyStudy);
     plan.emptyStudy = !plan.study;
   }
+  // An incomplete upload can leave a series with no data: studyMain then builds no study file
+  const hasData = async uid =>
+    reader.fileExists(seriesPath(uid), 'metadata') ||
+    (await reader.listDirectories(instancesPath(uid))).length > 0;
+  if (!plan.study && !plan.emptyStudy && storedSeries.length) {
+    const kept = storedSeries.filter(uid => !plan.series.includes(uid));
+    plan.emptyStudy = !(await Promise.all(kept.map(hasData))).some(Boolean);
+  }
   for (const seriesUID of storedSeries) {
     const change = plan.instances.get(seriesUID);
     const isBuilt = change || !seriesFilesExist(reader, studyUID, seriesUID);
@@ -120,7 +128,7 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
       await remove(directory);
     }
   } else if (plan.emptyStudy) {
-    // studyMain builds nothing for a study with no series. The series index goes last: it has
+    // studyMain builds nothing for such a study. The series index goes last: it has
     // the UIDs that a second run needs.
     removeFile(studyPath, 'thumbnail');
     for (const seriesUID of plan.series) {
@@ -181,12 +189,12 @@ export async function deleteMain(studyUID, selection, { dicomdir }) {
   // A study with no data here can have its data at a different path: keep its entry
   const isKnown = plan.study || selection.allSeries || reader.directoryExists(studyPath);
   if (isKnown && reader.fileExists('studies', 'index.json')) {
-    await indexMain([studyUID], { dicomdir });
+    await indexSummary(dicomdir, [studyUID], { keepOthers: true });
   }
   if (plan.emptyStudy) {
     await writeStudyJson('series/index.json', []);
     console.warn(
-      `Study ${studyUID} has no series left. Kept the rest of the study: --all-series deletes it`
+      `Study ${studyUID} has no series with data left. Kept the rest of the study: --all-series deletes it`
     );
   }
   plan.series.forEach(uid => console.log(`Deleted series ${uid}`));

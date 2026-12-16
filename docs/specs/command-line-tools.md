@@ -59,8 +59,8 @@ follow this specification.
   - A study that loses its last series stays, with its bulkdata and its entry in the studies list.
     The entry shows no series. The tool tells the caller how to delete the rest: with
     `--all-series`, or with `--delete-empty-study` in addition to the other options.
-  - A command with none of these options, or with `--all-series` and one of the other options,
-    gives an error and deletes nothing.
+  - A command with none of these options, or with `--all-series` and `--series` or
+    `--instance`, gives an error and deletes nothing.
 - **CLI-U5. After a delete, no query lists the deleted data.** The metadata, the index files and
   the counts of the series, of the study and of the studies list agree with the data that stays.
   The tool also deletes a thumbnail or a volume store that can show a deleted instance. When a

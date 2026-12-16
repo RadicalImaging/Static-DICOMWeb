@@ -97,6 +97,24 @@ describe('deleteMain', () => {
     expect(getValue(study, Tags.NumberOfStudyRelatedSeries)).toBe(0);
   });
 
+  it('updates the counts when the series that stays has no data', async () => {
+    fs.mkdirSync(full('1/series/1.9'));
+    await remove({ series: ['1.2', '1.23'], deleteEmptyStudy: true });
+    expect(fs.existsSync(full('1/series/1.9'))).toBe(true);
+    expect(await read('1/series', 'index.json')).toEqual([]);
+    const [study] = await read('', 'index.json');
+    expect(getValue(study, Tags.NumberOfStudyRelatedSeries)).toBe(0);
+  });
+
+  it('keeps the entry of another study that has no directory at its path', async () => {
+    const other = { [Tags.StudyInstanceUID]: { vr: 'UI', Value: ['2'] } };
+    write('index.json.gz', [...(await read('', 'index.json')), other]);
+    await remove({ series: ['1.2'] });
+    expect(await read('', 'index.json')).toHaveLength(2);
+    await remove({ allSeries: true });
+    expect(await read('', 'index.json')).toEqual([other]);
+  });
+
   it('completes an interrupted delete of the last instance of a series', async () => {
     fs.rmSync(full('1/series/1.23/instances'), { recursive: true });
     fs.rmSync(full('1/series/1.23/metadata.gz'));

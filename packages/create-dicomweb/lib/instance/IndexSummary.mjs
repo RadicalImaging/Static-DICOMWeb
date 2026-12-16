@@ -9,9 +9,10 @@ const { getValue } = Tags;
  * the final sorted studies index array as JSON.
  * @param {FileDicomWebReader} reader
  * @param {Set<string>} studiesToProcess
+ * @param {boolean} [keepOthers] - See indexSummary
  * @returns {Promise<string>} - JSON string of the final studies index
  */
-async function buildStudiesIndex(reader, studiesToProcess) {
+async function buildStudiesIndex(reader, studiesToProcess, keepOthers = false) {
   const studiesIndexPath = 'studies';
 
   // Read existing studies/index.json.gz
@@ -58,7 +59,8 @@ async function buildStudiesIndex(reader, studiesToProcess) {
 
   for (const [studyUID, studyQuery] of existingStudyUIDs.entries()) {
     if (!processedUIDs.has(studyUID)) {
-      if (reader.directoryExists(reader.getStudyPath(studyUID))) {
+      const isOther = keepOthers && !studiesToProcess.has(studyUID);
+      if (isOther || reader.directoryExists(reader.getStudyPath(studyUID))) {
         finalStudiesIndex.push(studyQuery);
       } else {
         console.noQuiet(
@@ -86,6 +88,8 @@ async function buildStudiesIndex(reader, studiesToProcess) {
  *   list, and write nothing when it lists all of them or when the index does not exist
  * @param {Set<string>} [options.exclude] - Studies to leave out, for example studies whose
  *   build failed
+ * @param {boolean} [options.keepOthers] - Keep the entry of each study that is not in
+ *   `studyUIDs`, also when the study has no directory at its path
  * @param {boolean} [options.write=true] - False: return the index, and write no file
  * @returns {Promise<string|undefined>} - JSON of the studies index; undefined when nothing
  *   was written for `onlyMissing`
@@ -149,7 +153,7 @@ export async function indexSummary(baseDir, studyUIDs = [], options = {}) {
     openStream: writer =>
       writer.openStream(studiesIndexPath, 'index.json', { gzip: true, compareOnClose: true }),
     generateData: async () => {
-      data = await buildStudiesIndex(reader, studiesToProcess);
+      data = await buildStudiesIndex(reader, studiesToProcess, options.keepOthers);
       return data;
     },
     label: 'indexSummary studies/index.json',
