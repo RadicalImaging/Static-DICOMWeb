@@ -52,8 +52,8 @@ async function readLeadingBytes(filePath, length = SNIFF_BYTES) {
  *
  * The caller decides the base name and whether a rename is safe. Content alone cannot
  * tell the two bulkdata layouts apart: both static-wado-creator (<hash>.gz) and
- * create-dicomweb (<hash>.mht.gz) write gzipped multipart bulkdata, and the BulkDataURI
- * in the metadata fixes the name, so bulkdata must never be passed here.
+ * create-dicomweb (<hash>.mht.gz) write gzipped multipart bulkdata, and older
+ * metadata names the file with its extension, so bulkdata must never be passed here.
  * @param {string} existingPath - Full path of the file stored under the guessed name
  * @param {string} base - Path without extension that the corrected name is built on
  * @returns {Promise<string|undefined>} The corrected path, if renamed

@@ -67,7 +67,7 @@ function shouldStoreRawPart10(dict) {
  * leaves the instance itself stored.
  *
  * The rendition reads bulkdata and frames through their BulkDataURIs ('./frames',
- * '../../../../bulkdata/<hash>.mht.gz'), which are relative to the instance directory.
+ * '../../../../bulkdata/<hash>'), which are relative to the instance directory.
  * It is written in 1 MiB zero-copy chunks so the stream's highWaterMark applies.
  *
  * Memory: dcmjs' DicomDict.write() returns the whole instance as one buffer, so a full

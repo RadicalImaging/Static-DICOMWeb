@@ -6,7 +6,8 @@ export function indexingStaticController(staticFilesDir) {
   return express.static(staticFilesDir, {
     index: 'index.json.gz',
     setHeaders: gzipHeaders(staticFilesDir),
-    extensions: ['gz'],
+    // create-dicomweb stores the bulkdata URI `<hash>` as `<hash>.mht.gz`
+    extensions: ['gz', 'mht.gz'],
     maxAge: 0,
     etag: false,
     redirect: false,

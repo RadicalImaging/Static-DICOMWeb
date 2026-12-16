@@ -695,10 +695,15 @@ Paths are under `packages/`. Nobody tested these facts against a live deployment
   - Legacy `static-wado-creator` writes non-pixel bulkdata as `bulkdata/xxx/yy/<hash>.gz`,
     with the BulkDataURI `.../<hash>` (`static-wado-creator/lib/writer/HashDataWriter.js:62-70`).
     The upload strips `.gz`, so the key and the URI match.
-  - `create-dicomweb` writes `bulkdata/xx/yy/<hash>.mht.gz` with the BulkDataURI
-    `.../<hash>.mht.gz` (`create-dicomweb/lib/instance/writeBulkdataFilter.mjs:240`). The key
-    is `<hash>`, so this URI does not match. The mismatch affects only non-pixel bulkdata that
-    `create-dicomweb` wrote. Not checked against a deployment.
+  - `create-dicomweb` writes `bulkdata/xx/yy/<hash>.mht.gz` with the BulkDataURI `.../<hash>`
+    (`create-dicomweb/lib/instance/writeBulkdataFilter.mjs`). The upload strips `.mht.gz`, so
+    the key and the URI match. The local web server and `readBulkData` find `<hash>.mht.gz`
+    from `<hash>`.
+  - Release 1.11.4 and earlier wrote the BulkDataURI `.../<hash>.mht.gz`. A deployment has no
+    object with that key, so the request fails. The local web server still serves these URIs.
+    To correct a deployed study, create the study again from its Part 10 files, run
+    `createdicomweb series <studyUID> --force`, and deploy the study. Without `--force`, the
+    series metadata of an existing study keeps the old URIs.
 - **Thumbnail.** `create-dicomweb thumbnail` (`thumbnailMain.mjs`) reads metadata plus one
   frame, decodes, and renders a 256x256 JPEG through `cs3d` (`getRenderedBuffer.ts`). `cs3d`
   renders on the CPU, but uses the native `canvas` addon (node-cairo) and `jsdom`. Video and

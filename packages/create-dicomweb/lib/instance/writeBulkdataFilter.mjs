@@ -41,7 +41,7 @@ function generateHashPath(data) {
 
   const digest = hash.digest('hex');
   // Create a hierarchical path structure: first 2 chars / next 2 chars / rest
-  return `${digest.substring(0, 2)}/${digest.substring(2, 4)}/${digest.substring(4)}.mht`;
+  return `${digest.substring(0, 2)}/${digest.substring(2, 4)}/${digest.substring(4)}`;
 }
 
 /**
@@ -237,7 +237,8 @@ export function writeBulkdataFilter(options = {}) {
 
     // Replace Value array with BulkDataURI immediately (synchronously)
     delete dest.Value;
-    dest.BulkDataURI = `../../../../bulkdata/${hashPath}.gz`;
+    // No extension: the upload strips `.mht.gz` from the key, so the URI must not have it
+    dest.BulkDataURI = `../../../../bulkdata/${hashPath}`;
 
     // Only write bulkdata file if the value is an array of ArrayBuffers or Buffers
     if (!isWritableData) {
@@ -251,7 +252,7 @@ export function writeBulkdataFilter(options = {}) {
 
     try {
       const relativePath = `studies/${studyUID}/bulkdata/${hashPath.substring(0, hashPath.lastIndexOf('/'))}`;
-      const filename = hashPath.substring(hashPath.lastIndexOf('/') + 1);
+      const filename = `${hashPath.substring(hashPath.lastIndexOf('/') + 1)}.mht`;
 
       const contentType = 'application/octet-stream';
       const boundary = `BOUNDARY_${crypto.randomUUID()}`;
