@@ -36,7 +36,8 @@ const { mkdicomwebConfig } = ConfigPoint.register({
       {
         key: '-d, --deployments <name>',
         repeat: true,
-        description: 'Deployment from the configuration to use. Repeat the option for more deployments.',
+        description:
+          'Deployment from the configuration to use. Repeat the option for more deployments.',
         defaultValue: undefined,
       },
       {
