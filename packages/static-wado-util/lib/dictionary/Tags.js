@@ -35,6 +35,9 @@ const findPrivate = (item, tagObject, create) => {
 
 const DeduppedCreator = 'dedupped';
 
+/** Private creator of the private attributes of this repository */
+const RadicalImagingCreator = 'RadicalImaging';
+
 const Tags = {
   // Raw tags have the x before them, not parsed yet
   RawMinTag: 'x00000000',
@@ -58,6 +61,18 @@ const Tags = {
 
   // Type of hash instance
   DeduppedType: { creator: DeduppedCreator, tag: '00091012', vr: 'LO' },
+
+  RadicalImagingCreator,
+
+  // Series level: the sum of NumberOfFrames (0028,0008) of the instances of the series, where
+  // an instance with no NumberOfFrames counts as 1. Private, because NumberOfFrames is an
+  // instance attribute; a standard series related attribute would replace it.
+  SeriesRelatedNumberOfFramesPrivate: {
+    creator: RadicalImagingCreator,
+    tag: '00091020',
+    vr: 'IS',
+  },
+
   InstanceType: 'instance',
   DeletedType: 'deleted',
   InfoType: 'info',

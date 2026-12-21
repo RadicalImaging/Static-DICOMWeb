@@ -28,6 +28,22 @@ function updateLocation(instanceMetadata, instanceUID) {
 }
 
 /**
+ * The number of frames of a series: the sum of NumberOfFrames of its instances. An instance
+ * with no valid NumberOfFrames (a single frame image, or an instance with no pixel data)
+ * counts as 1 frame.
+ * @param {Object[]} instanceMetadataArray - Instance metadata of the series
+ * @returns {number}
+ */
+export function seriesNumberOfFrames(instanceMetadataArray) {
+  let total = 0;
+  for (const instanceMetadata of instanceMetadataArray) {
+    const frames = Number(getValue(instanceMetadata, Tags.NumberOfFrames));
+    total += Number.isInteger(frames) && frames > 0 ? frames : 1;
+  }
+  return total;
+}
+
+/**
  * Reads all instance metadata and derives series query data for a series.
  * An instance whose own metadata is missing or corrupt keeps its entry from the
  * current series metadata. An instance with neither is left out (`droppedCount`).
@@ -117,6 +133,11 @@ async function readSeriesData(reader, studyUID, seriesUID, actualInstanceUIDs) {
     const firstInstance = instanceMetadataArray[0];
     seriesQuery = TagLists.extract(firstInstance, 'series', TagLists.SeriesQuery);
     setValue(seriesQuery, Tags.NumberOfSeriesRelatedInstances, instanceMetadataArray.length);
+    setValue(
+      seriesQuery,
+      Tags.SeriesRelatedNumberOfFramesPrivate,
+      seriesNumberOfFrames(instanceMetadataArray)
+    );
 
     for (const instanceMetadata of instanceMetadataArray) {
       const instanceQuery = TagLists.extract(instanceMetadata, 'instance', TagLists.InstanceQuery);
