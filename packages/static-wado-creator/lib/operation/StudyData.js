@@ -385,6 +385,12 @@ class StudyData {
         vr: 'IS',
         Value: [instances.length],
       };
+      // An instance with no valid NumberOfFrames counts as 1 frame
+      const numberOfFrames = instances.reduce((total, instance) => {
+        const frames = Number(getValue(instance, Tags.NumberOfFrames));
+        return total + (Number.isInteger(frames) && frames > 0 ? frames : 1);
+      }, 0);
+      setValue(seriesQuery, Tags.SeriesRelatedNumberOfFramesPrivate, numberOfFrames);
       numberOfInstances += instances.length;
       numberOfSeries += 1;
       const modality = getValue(seriesQuery, Tags.Modality);
